@@ -43,7 +43,10 @@ $('etqExemplo').classList.toggle('oculto', FOLHA_NO_BANCO);
 const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, placeholder: 'Colaborador, evento, observação… (atalho: /)' });
 // Consumo interno (559) tem tela própria (limite e autorização): RH › Consumo interno
 // Lançáveis à mão: eventos de horas, dias ou valor (código do contador; nome do cadastro RH › Eventos)
-const MANUAIS = () => EVENTOS.filter(e => e.codigo !== C.consumo && ['horas', 'dias', 'valor'].includes(e.forma)).map(e => FOLHA.evento(e.codigo)).filter(e => e.ativo);
+// Eventos com tela própria NÃO se lançam aqui (senão desconta ou paga duas vezes):
+const TELA_PROPRIA = { [C.consumo]: ['consumo_interno', 'RH › Consumo interno'], [C.faltas]: ['escala', 'Escala (marcar falta no dia)'],
+  [C.quebraCaixa]: ['colaboradores', 'cadastro do colaborador (valor fixo do mês)'], [C.adiantamento]: ['adiantamento', 'Adiantamento salarial'] };
+const MANUAIS = () => EVENTOS.filter(e => !TELA_PROPRIA[e.codigo] && ['horas', 'dias', 'valor'].includes(e.forma)).map(e => FOLHA.evento(e.codigo)).filter(e => e.ativo);
 const ev = cod => FOLHA.evento(cod);
 const fechada = () => FECHAMENTOS_FOLHA.find(f => f.comp === comp && !f.reabertaEm);
 const doFiltro = l => { const c = colab(l.colab); return noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) &&
@@ -87,10 +90,12 @@ function lancar(l) {
       <label class="c6">Evento<select name="evento" class="campo">${MANUAIS().map(e => `<option value="${e.codigo}"${e.codigo === l.evento ? ' selected' : ''}>${e.codigo} · ${esc(e.nome)}</option>`).join('')}</select></label>
       <label class="c4" id="rotQtd">Quantidade<input name="qtd" class="campo" inputmode="decimal" value="${l.qtd ? numero(l.qtd, 1) : ''}"></label>
       <label class="c8">Observação<input name="obs" class="campo" maxlength="80" value="${esc(l.obs)}"></label>
-    </div><div class="form-nota" id="calc"></div>`, 'Salvar', f => {
+    </div><div class="form-nota" id="calc"></div>
+    <div class="form-nota">Não entram aqui: ${Object.values(TELA_PROPRIA).map(([, t]) => esc(t)).join(' · ')}. Salário, DSR, INSS, IRRF, VT, uniforme, gorjeta, salário-família e arredondamento saem sozinhos.</div>`, 'Salvar', f => {
     if (fechada()) return 'A competência foi fechada em outra tela. Nada foi lançado.';
     if (!novo) { const m = mudouDesde(foto, LANCAMENTOS.find(x => x.id === foto.id), ['colab', 'evento', 'qtd', 'valor'], 'Este lançamento'); if (m) return m; }
     const n = Number(f.qtd.value.replace(/\./g, '').replace(',', '.')), forma = ev(f.evento.value).forma;
+    if (TELA_PROPRIA[f.evento.value]) return `Este evento se lança em ${TELA_PROPRIA[f.evento.value][1]}.`;
     if (!f.colab.value) return 'Escolha o colaborador.';
     if (!(n > 0)) return 'Informe a quantidade ou o valor.';
     const d = { colab: f.colab.value, evento: f.evento.value, qtd: forma === 'valor' ? 0 : n, valor: forma === 'valor' ? n : 0, obs: f.obs.value.trim() };
@@ -110,6 +115,7 @@ $('compAnt').onclick = () => mudaComp(-1); $('compProx').onclick = () => mudaCom
 $('btnNovo').onclick = () => lancar();
 $('tab').onclick = e => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; const l = LANCAMENTOS.find(x => x.id === tr.dataset.id);
   if (!l) return; if (l.evento === C.consumo) return abrirTela('consumo_interno');
+  if (TELA_PROPRIA[l.evento] && !e.target.closest('[data-tirar]')) return janela('Lançamento de outra tela', `<p>${esc(ev(l.evento).nome)} se lança em ${esc(TELA_PROPRIA[l.evento][1])}. Este lançamento antigo pode ser excluído aqui (botão ×).</p>`, 'Entendi', () => {});
   if (e.target.closest('[data-tirar]')) { if (fechada()) return; janela('Excluir lançamento', `<p>Excluir ${esc(ev(l.evento).nome)} de ${esc(colab(l.colab).nome)}?</p>`, 'Excluir', () => {
     if (fechada()) return 'A competência foi fechada em outra tela.'; LANCAMENTOS.splice(LANCAMENTOS.indexOf(l), 1); desenhar(); avisarMudanca('lancamentos'); }); return; }
   lancar(l); };
