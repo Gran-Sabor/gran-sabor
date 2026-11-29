@@ -70,6 +70,11 @@
 <script src="../assets/js/cadastro.js?v=7"></script>
 <script src="../assets/js/rescisao.js?v=3"></script>
 <script>
+// Só para quem tem acesso à rescisão (Fernanda e Alexandre). Sem acesso o banco não entrega nada; aqui só avisa.
+if (casca().ACESSO_RESCISAO === false) {
+  document.body.innerHTML = '<div class="vazio" style="padding:40px">A tela de rescisão é só para o usuário com acesso à rescisão.</div>';
+  throw new Error('sem acesso à rescisão');
+}
 /* Rescisão: nada aqui guarda número calculado. A cada mudança (cadastro, lançamentos, escala, férias,
    contas a pagar, rescisões) a tela refaz a conta pela regra única (rescisao.js). Registrar relê tudo
    na hora de confirmar e só grava se bater com o que a pessoa viu. */
