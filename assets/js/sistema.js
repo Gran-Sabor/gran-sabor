@@ -20,9 +20,13 @@ async function iniciar() {
     const { data: { session } } = await db.auth.getSession();
     if (!session) { location.replace('index.html'); return; }
     // Só entra quem está cadastrado e ativo na tabela de usuários
-    const { data: cad } = await db.from('usuarios').select('nome, ativo').eq('id', session.user.id).maybeSingle();
+    // select('*'): se a coluna acesso_rescisao ainda não existir no banco, ninguém fica de fora do sistema
+    const { data: cad } = await db.from('usuarios').select('*').eq('id', session.user.id).maybeSingle();
     if (!cad?.ativo) { await db.auth.signOut(); location.replace('index.html?sem-acesso'); return; }
     usuario = { nome: cad.nome || session.user.email.split('@')[0], email: session.user.email };
+    // Rescisão: só a pessoa marcada no banco (Fernanda e Alexandre), acima de qualquer perfil. O banco também barra (RLS).
+    window.ACESSO_RESCISAO = cad.acesso_rescisao === true;
+    if (!ACESSO_RESCISAO) esconderTela('rescisao');
   }
   $('usuarioNome').textContent = usuario.nome;
   $('avatar').textContent = usuario.nome.slice(0, 2).toUpperCase();
@@ -37,6 +41,12 @@ async function iniciar() {
   abas.forEach(a => criarQuadro(a.id));
   ativar(lembrar('ativa', 'inicio'));
   carregarAlertas();
+}
+
+// Tira a tela do menu, da busca e das abas lembradas (o bloqueio de verdade é no banco)
+function esconderTela(id) {
+  MENU.forEach(m => { const i = m.itens?.findIndex(t => t.id === id); if (i >= 0) m.itens.splice(i, 1); });
+  const i = TELAS.findIndex(t => t.id === id); if (i >= 0) TELAS.splice(i, 1);
 }
 
 async function sair() {

@@ -2,6 +2,8 @@
    Gran Sabor · menu.js — mapa das telas (menu lateral)
    arquivo: null → tela ainda não feita (abre o aviso "em construção").
    O id de cada tela será o mesmo usado nas permissões por perfil (fase final).
+   Exceção que perfil nenhum muda: 'rescisao' só aparece para quem tem
+   usuarios.acesso_rescisao (Fernanda e Alexandre); a casca esconde e o banco barra.
    ===================================================================== */
 const MENU = [
   { id: 'inicio', nome: 'Início', icone: 'inicio', arquivo: 'pages/inicio.html' },
