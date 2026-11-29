@@ -10,7 +10,7 @@
 <body>
 <div class="tela">
   <div class="tela-cab"><h1>Folha e holerites</h1><span class="sub">Calculada na hora pelos cadastros e lançamentos · fechamento gera as contas a pagar por empresa</span>
-    <div class="dir"><span class="etiqueta exemplo" title="Dados fictícios: nada é gravado">exemplo</span>
+    <div class="dir"><span class="etiqueta exemplo oculto" id="etqExemplo" title="Dados fictícios: nada é gravado">exemplo</span>
       <span class="comp-nav"><button type="button" class="btn btn-ico" id="compAnt" aria-label="Mês anterior">‹</button><b id="compTxt"></b><button type="button" class="btn btn-ico" id="compProx" aria-label="Próximo mês">›</button></span>
       <button type="button" class="btn" id="btnExportar">Exportar</button>
       <button type="button" class="btn btn-pri" id="btnFechar">Fechar folha</button></div></div>
@@ -24,11 +24,14 @@
   </div>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="../assets/js/config.js?v=2"></script>
+<script src="../assets/js/banco.js?v=1"></script>
 <script src="../assets/js/menu.js?v=16"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=5"></script>
-<script src="../assets/js/exemplo.js?v=12"></script>
-<script src="../assets/js/folha.js?v=3"></script>
+<script src="../assets/js/exemplo.js?v=13"></script>
+<script src="../assets/js/folha.js?v=4"></script>
 <script src="../assets/js/escala.js?v=2"></script>
 <script src="../assets/js/cadastro.js?v=7"></script>
 <script>
@@ -39,10 +42,12 @@
    - Depois de fechada, se algo mudar (ex.: salário no cadastro), aparece a diferença em destaque.
      Conta ainda não paga é ajustada; conta já paga vira acerto visível, nunca ajuste escondido. */
 let comp = COMPETENCIA_ATUAL;
+janela.nota = FOLHA_NO_BANCO ? 'Grava no banco e aparece na hora nas outras telas' : 'Exemplo: as alterações somem ao recarregar';
+$('etqExemplo').classList.toggle('oculto', FOLHA_NO_BANCO);
 const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, placeholder: 'Colaborador, matrícula, cargo… (atalho: /)' });
 const fechamento = () => FECHAMENTOS_FOLHA.find(f => f.comp === comp && !f.reabertaEm);
 const naTela = c => noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) && casaBusca([c.nome, c.matricula, CARGOS[c.cargo]].join(' '), filtro.busca);
-const contasDo = fe => (fe?.contas || []).map(id => CONTAS_PAGAR.find(c => c.id === id)).filter(Boolean);
+const contasDo = fe => (fe?.contas || []).map(id => FOLHA.conta(id)).filter(Boolean);
 function quintoDiaUtil(comp) {
   const [a, m] = comp.split('-').map(Number); const d = new Date(a, m, 1, 12); let n = 0;   // mês seguinte
   while (true) { const iso = d.toISOString().slice(0, 10); if (d.getDay() !== 0 && !FERIADOS[iso] && ++n === 5) return iso; d.setDate(d.getDate() + 1); }
@@ -84,9 +89,9 @@ function desenhar() {
 }
 
 /* ---------- Holerite ---------- */
-// Detalhe do consumo interno (evento 110), para o funcionário conferir cada refeição descontada
+// Detalhe do consumo interno (evento 559), para o funcionário conferir cada refeição descontada
 function consumosTxt(c) {
-  const ls = LANCAMENTOS.filter(l => l.evento === '110' && l.colab === c.id && l.comp === comp).sort((a, b) => (a.data || a.criadoEm || '').localeCompare(b.data || b.criadoEm || ''));
+  const ls = LANCAMENTOS.filter(l => l.evento === COD_FOLHA.consumo && l.colab === c.id && l.comp === comp).sort((a, b) => (a.data || a.criadoEm || '').localeCompare(b.data || b.criadoEm || ''));
   if (!ls.length) return '';
   return `<div class="form-nota"><b>Consumo interno descontado (${ls.length}):</b> ${ls.map(l => `${esc(l.obs || 'Consumo')} ${reais(l.valor)}`).join(' · ')}. Detalhe em <a href="#" data-abrir="consumo_interno">RH › Consumo interno</a>.</div>`;
 }
@@ -99,7 +104,7 @@ function holerite(c) {
     <tfoot><tr><td colspan="2">Totais</td><td class="num">${reais(h.bruto)}</td><td class="num">${reais(h.descontos)}</td></tr>
     <tr><td colspan="2"><b>Líquido a receber</b></td><td colspan="2" class="num"><b>${reais(h.liquido)}</b></td></tr></tfoot></table>
     ${consumosTxt(c)}
-    <div class="form-nota">Base INSS ${reais(h.baseInss)} · FGTS do mês ${reais(h.fgts)} · Tabelas de INSS e IRRF de exemplo (o contador confirma). Férias saem em recibo à parte.</div>`;
+    <div class="form-nota">Base INSS ${reais(h.baseInss)} · FGTS do mês ${reais(h.fgts)} · INSS 2026 e regras conferidas com os holerites do contador. Férias saem em recibo à parte.</div>`;
   janela(`Holerite ${nomeComp(comp)} · ${c.nome}`, corpo, 'Imprimir', () => {
     const w = window.open('', '_blank'); if (!w) return 'O navegador bloqueou a janela de impressão.';
     w.document.write(`<!doctype html><meta charset="utf-8"><title>Holerite ${nomeComp(comp)} · ${esc(c.nome)}</title><link rel="stylesheet" href="../assets/css/estilo.css?v=11"><body style="padding:20px;background:#fff"><h2>Holerite ${nomeComp(comp)} · ${esc(c.nome)}</h2>${corpo}<script>setTimeout(()=>print(),300)<\/script>`);
@@ -113,9 +118,9 @@ function fechar() {
   if (fe) {
     const pagas = contasDo(fe).filter(c => c.pagoEm);
     if (pagas.length) return janela('Não dá para reabrir', `<p>Já existem ${pagas.length} conta(s) desta folha pagas no financeiro. Lance a correção na próxima competência (acerto) para manter o histórico certo.</p>`, 'Entendi', () => {});
-    return janela(`Reabrir folha ${nomeComp(comp)}`, `<p>As ${contasDo(fe).length} contas a pagar geradas (ainda não pagas) serão retiradas e os lançamentos voltam a aceitar alterações.</p>`, 'Reabrir', () => {
-      if (contasDo(fe).some(c => c.pagoEm)) { desenhar(); return 'Uma conta desta folha acabou de ser paga em outra tela. Nada foi reaberto.'; }
-      fe.contas.forEach(id => { const i = CONTAS_PAGAR.findIndex(c => c.id === id); if (i >= 0) CONTAS_PAGAR.splice(i, 1); });
+    return janela(`Reabrir folha ${nomeComp(comp)}`, `<p>As ${contasDo(fe).length} contas a pagar geradas (ainda não pagas) serão retiradas e os lançamentos voltam a aceitar alterações.</p>`, 'Reabrir', async () => {
+      if (fechamento() !== fe) { desenhar(); return 'A folha mudou em outra tela. Nada foi reaberto.'; }
+      const e = await FOLHA.apagarContas(fe.contas); if (e) { desenhar(); return e + ' Nada foi reaberto.'; }
       fe.reabertaEm = hojeISO(); desenhar(); avisarMudanca('fechamentos_folha', 'contas_pagar');
     });
   }
@@ -123,39 +128,45 @@ function fechar() {
   janela(`Fechar folha ${nomeComp(comp)}`, `
     <table class="tabela"><thead><tr><th>Empresa</th><th class="num">Pessoas</th><th class="num">Líquido</th><th class="num">INSS</th><th class="num">FGTS</th></tr></thead><tbody>
     ${EMPRESAS.map(e => { const t = f.porEmpresa[e.id]; return `<tr><td>${etqEmpresa(e.id)}</td><td class="num">${t.pessoas}</td><td class="num">${reais(t.liquido)}</td><td class="num">${reais(t.inss)}</td><td class="num">${reais(t.fgts)}</td></tr>`; }).join('')}</tbody></table>
-    <div class="form-nota">Gera, para cada empresa, 3 contas a pagar: salários (${dataBR(quintoDiaUtil(comp) + 'T12:00')}), INSS e FGTS (${dataBR(dia20(comp) + 'T12:00')}). Os lançamentos de ${nomeComp(comp)} ficam travados.</div>`, 'Fechar e gerar contas', () => {
+    <div class="form-nota">Gera, para cada empresa, 3 contas a pagar: salários (${dataBR(quintoDiaUtil(comp) + 'T12:00')}), INSS e FGTS (${dataBR(dia20(comp) + 'T12:00')}). Os lançamentos de ${nomeComp(comp)} ficam travados.</div>`, 'Fechar e gerar contas', async () => {
     // Refaz a conta na hora: se algo mudou desde que a janela abriu, não fecha com o valor velho
     const agora = FOLHA.folha(comp);
     if (JSON.stringify(agora.porEmpresa) !== foto) { desenhar(); return 'A folha mudou enquanto esta janela estava aberta (lançamento ou cadastro). Nada foi fechado: feche e confira de novo.'; }
     if (fechamento()) return 'Esta folha acabou de ser fechada em outra tela.';
-    const contas = gerarContas(agora);
-    FECHAMENTOS_FOLHA.push({ comp, fechadaEm: hojeISO(), totais: JSON.parse(foto), contas });
+    const n = FECHAMENTOS_FOLHA.filter(x => x.comp === comp).length + 1;
+    const r = await gerarContas(agora, `:${n}`);
+    if (r.erro) { desenhar(); return r.erro; }
+    FECHAMENTOS_FOLHA.push({ id: `fe${comp}-${n}`, comp, fechadaEm: hojeISO(), totais: JSON.parse(foto), contas: r.ids });
     desenhar(); avisarMudanca('fechamentos_folha', 'contas_pagar');
   });
 }
-function gerarContas(f, sufixo = '') {
-  const ids = [];
+// Contas a pagar de uma folha (ou de um acerto), por empresa. chave fixa: não duplica se fechar em dois computadores.
+function gerarContas(f, chave, sufixo = '') {
+  const itens = [];
   EMPRESAS.forEach(e => { const t = f.porEmpresa[e.id]; if (!t.pessoas) return;
-    const un = (COLABORADORES.find(c => c.empresa === e.id) || {}).unidade, centro = (CENTROS.find(c => c.unidade === un) || {}).id;
-    [['Salários', t.liquido, quintoDiaUtil(comp), '4.01'], ['INSS (GPS)', t.inss, dia20(comp), '4.02'], ['FGTS', t.fgts, dia20(comp), '4.02']].forEach(([nome, valor, venc, cat], k) => {
-      if (Math.abs(valor) < 0.01) return; const id = `fo${comp}${e.id}${k}${sufixo}${Date.now()}`; ids.push(id);
-      CONTAS_PAGAR.push({ id, favorecido: nome === 'Salários' ? 'Folha de pagamento' : nome.startsWith('INSS') ? 'Receita Federal (INSS)' : 'Caixa (FGTS)', documento: `${nome} ${nomeComp(comp)}${sufixo}`,
-        unidade: un, empresa: e.id, centro, categoria: cat, valor: FOLHA.r2(valor), vencimento: venc, pagoEm: null, folha: comp }); }); });
-  return ids;
+    const un = (COLABORADORES.find(c => c.empresa === e.id) || {}).unidade;
+    [['Salários', 'salario', t.liquido, quintoDiaUtil(comp)], ['INSS (GPS)', 'inss', t.inss, dia20(comp)], ['FGTS', 'fgts', t.fgts, dia20(comp)]].forEach(([nome, tipo, valor, venc]) => {
+      if (Math.abs(valor) < 0.01) return;
+      itens.push({ chave: `folha:${comp}:${e.id}:${tipo}${chave}`, tipo, favorecido: tipo === 'salario' ? 'Folha de pagamento' : tipo === 'inss' ? 'Receita Federal (INSS)' : 'Caixa (FGTS)',
+        documento: `${nome} ${nomeComp(comp)}${sufixo}`, unidade: un, valor, vencimento: venc }); }); });
+  return FOLHA.criarContas(itens);
 }
 // Depois do fechamento algo mudou: ajusta o que não foi pago; o que já foi pago vira conta de acerto separada
 function ajustar(fe, f, difs) {
   janela('Ajustar a folha fechada', `<p>${difs.map(d => `${esc(d.e.nome)}: líquido ${reais(d.antes.liquido)} → <b>${reais(d.agora.liquido)}</b>`).join('<br>')}</p>
-    <div class="form-nota">Contas ainda não pagas recebem o valor novo. Se a conta já foi paga, entra uma conta separada só com a diferença ("acerto"), para o histórico ficar claro.</div>`, 'Ajustar', () => {
+    <div class="form-nota">Contas ainda não pagas recebem o valor novo. Se a conta já foi paga, entra uma conta separada só com a diferença ("acerto"), para o histórico ficar claro.</div>`, 'Ajustar', async () => {
     const agora = FOLHA.folha(comp);
     if (JSON.stringify(agora.porEmpresa) !== JSON.stringify(f.porEmpresa)) { desenhar(); return 'A folha mudou de novo enquanto esta janela estava aberta. Confira e tente de novo.'; }
-    difs.forEach(({ e }) => { const a = fe.totais[e.id], n = agora.porEmpresa[e.id];
-      [['Salários', 'liquido'], ['INSS (GPS)', 'inss'], ['FGTS', 'fgts']].forEach(([nome, k]) => {
-        const dif = FOLHA.r2(n[k] - a[k]); if (Math.abs(dif) < 0.01) return;
+    for (const { e } of difs) { const a = fe.totais[e.id], n = agora.porEmpresa[e.id];
+      for (const [nome, k] of [['Salários', 'liquido'], ['INSS (GPS)', 'inss'], ['FGTS', 'fgts']]) {
+        const dif = FOLHA.r2(n[k] - a[k]); if (Math.abs(dif) < 0.01) continue;
         const conta = contasDo(fe).find(c => c.empresa === e.id && c.documento.startsWith(nome));
-        if (conta && !conta.pagoEm) conta.valor = n[k];
-        else { const sub = { porEmpresa: { [e.id]: { pessoas: 1, liquido: k === 'liquido' ? dif : 0, inss: k === 'inss' ? dif : 0, fgts: k === 'fgts' ? dif : 0 } } };
-          EMPRESAS.forEach(x => sub.porEmpresa[x.id] ||= { pessoas: 0 }); fe.contas.push(...gerarContas(sub, ' · acerto')); } }); });
+        if (conta && !conta.pagoEm) { const er = await FOLHA.ajustarConta(conta.id, n[k]); if (er) { desenhar(); return er; } continue; }
+        if (dif < 0) continue;   // pago a mais: a diferença é descontada na próxima folha (lançamento), não vira conta
+        const sub = { porEmpresa: { [e.id]: { pessoas: 1, liquido: k === 'liquido' ? dif : 0, inss: k === 'inss' ? dif : 0, fgts: k === 'fgts' ? dif : 0 } } };
+        EMPRESAS.forEach(x => sub.porEmpresa[x.id] ||= { pessoas: 0 });
+        const r = await gerarContas(sub, `:acerto${Date.now().toString(36)}`, ' · acerto'); if (r.erro) { desenhar(); return r.erro; }
+        fe.contas.push(...r.ids); } }
     fe.totais = agora.porEmpresa; desenhar(); avisarMudanca('fechamentos_folha', 'contas_pagar');
   });
 }

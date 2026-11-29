@@ -105,28 +105,49 @@ const INSUMOS = dadoComum('INSUMOS', () => [
   catFin: { Carnes: '3.01', 'Hortifrúti': '3.02', Mercearia: '3.03', Bebidas: '3.04', Embalagens: '3.05', 'Gás': '3.06' }[categoria] || '' })));
 
 /* ---------- Eventos da folha (proventos e descontos) ---------- */
+// Códigos do CONTADOR (conferidos nos holerites "Folha de Pagamento Analítica"): o holerite do sistema
+// sai com os mesmos números do holerite do contador, e o comparativo casa linha a linha.
+// Com o banco, o cadastro RH › Eventos (eventos_folha) manda no nome e, depois de "revisado", nas incidências.
+const COD_FOLHA = {
+  salario: '001', quebraCaixa: '006', noturno: '020', he50: '024', he100: '025', gratificacao: '030', dsrHe: '090',
+  adiantamentoVale: '100', uniforme: '140', gorjeta: '173', salarioFamilia: '249', arredondamento: '299', cargoConfianca: '330',
+  decimo1: '200', decimoFinal: '111', ferias: '120', feriasTerco: '122', abono: '123', abonoTerco: '125',
+  faltas: '501', atrasos: '502', dsrFaltas: '503', vt: '510', consumo: '559', gorjetaDesconto: '561', adiantamento: '600',
+  inss: '770', inssFerias: '771', inss13: '772', irrf: '780', fgts: '924'
+};
 // inc: incide em INSS / FGTS / IRRF
 const EVENTOS = dadoComum('EVENTOS', () => [
-  ['001', 'Salário base',                 'provento', 'fixo',       [1, 1, 1]],
-  ['010', 'Hora extra 50%',               'provento', 'horas',      [1, 1, 1]],
-  ['011', 'Hora extra 100% (domingo/feriado)', 'provento', 'horas', [1, 1, 1]],
-  ['015', 'DSR sobre horas extras',       'provento', 'calculado',  [1, 1, 1]],
-  ['020', 'Adicional noturno 20%',        'provento', 'horas',      [1, 1, 1]],
-  ['030', 'Gratificação',                 'provento', 'valor',      [1, 1, 1]],
-  ['040', 'Quebra de caixa',              'provento', 'valor',      [1, 1, 1]],
-  ['100', 'Adiantamento salarial (vale)', 'desconto', 'valor',      [0, 0, 0]],
-  ['101', 'INSS',                         'desconto', 'calculado',  [0, 0, 0]],
-  ['102', 'IRRF',                         'desconto', 'calculado',  [0, 0, 0]],
-  ['103', 'Vale-transporte (até 6%)',     'desconto', 'calculado',  [0, 0, 0]],
-  ['104', 'Faltas',                       'desconto', 'dias',       [1, 1, 1]],
-  ['105', 'Atrasos',                      'desconto', 'horas',      [1, 1, 1]],
-  ['106', 'DSR sobre faltas',             'desconto', 'calculado',  [1, 1, 1]],
-  ['110', 'Consumo na loja',              'desconto', 'valor',      [0, 0, 0]],
-  ['200', '13º salário · 1ª parcela',     'provento', 'calculado',  [0, 1, 0]],
-  ['201', '13º salário · 2ª parcela',     'provento', 'calculado',  [1, 1, 1]],
-  ['300', 'Férias',                       'provento', 'calculado',  [1, 1, 1]],
-  ['301', '1/3 constitucional de férias', 'provento', 'calculado',  [1, 1, 1]],
-  ['900', 'FGTS do mês (8%)',             'informativo', 'calculado', [0, 0, 0]]
+  ['001', 'Salário base mensalistas',      'provento', 'fixo',       [1, 1, 1]],
+  ['006', 'Quebra de caixa',               'provento', 'valor',      [1, 1, 1]],
+  ['020', 'Adicional noturno 20%',         'provento', 'horas',      [1, 1, 1]],
+  ['024', 'Hora extra 50%',                'provento', 'horas',      [1, 1, 1]],
+  ['025', 'Hora extra 100% (domingo/feriado)', 'provento', 'horas',  [1, 1, 1]],
+  ['030', 'Gratificação',                  'provento', 'valor',      [1, 1, 1]],
+  ['090', 'Média variáveis (DSR sobre horas extras)', 'provento', 'calculado', [1, 1, 1]],
+  ['100', 'Adiantamento de salário (vale)', 'provento', 'calculado', [0, 0, 0]],
+  ['140', 'Taxa de uniforme',              'provento', 'calculado',  [0, 0, 0]],
+  ['173', 'Estimativa de gorjetas',        'provento', 'calculado',  [1, 1, 1]],
+  ['249', 'Salário-família',               'provento', 'calculado',  [0, 0, 0]],
+  ['299', 'Arredondamento',                'provento', 'calculado',  [0, 0, 0]],
+  ['330', 'Adicional de cargo de confiança', 'provento', 'calculado', [1, 1, 1]],
+  ['200', '13º salário · 1ª parcela',      'provento', 'calculado',  [0, 1, 0]],
+  ['111', '13º salário · parcela final',   'provento', 'calculado',  [1, 1, 1]],
+  ['120', 'Férias normais',                'provento', 'calculado',  [1, 1, 1]],
+  ['122', 'Férias normais · 1/3',          'provento', 'calculado',  [1, 1, 1]],
+  ['123', 'Abono pecuniário',              'provento', 'calculado',  [0, 0, 0]],
+  ['125', 'Abono pecuniário · 1/3',        'provento', 'calculado',  [0, 0, 0]],
+  ['501', 'Faltas',                        'desconto', 'dias',       [1, 1, 1]],
+  ['502', 'Atrasos',                       'desconto', 'horas',      [1, 1, 1]],
+  ['503', 'Faltas (DSR)',                  'desconto', 'calculado',  [1, 1, 1]],
+  ['510', 'Vale-transporte (6%)',          'desconto', 'calculado',  [0, 0, 0]],
+  ['559', 'Consumo',                       'desconto', 'valor',      [0, 0, 0]],
+  ['561', 'Desconto estimativa de gorjetas', 'desconto', 'calculado', [0, 0, 0]],
+  ['600', 'Adiantamento de salário',       'desconto', 'calculado',  [0, 0, 0]],
+  ['770', 'INSS folha',                    'desconto', 'calculado',  [0, 0, 0]],
+  ['771', 'INSS férias',                   'desconto', 'calculado',  [0, 0, 0]],
+  ['772', 'INSS 13º salário',              'desconto', 'calculado',  [0, 0, 0]],
+  ['780', 'IRRF folha',                    'desconto', 'calculado',  [0, 0, 0]],
+  ['924', 'FGTS do mês (8%)',              'informativo', 'calculado', [0, 0, 0]]
 ].map(([codigo, nome, tipo, forma, [inss, fgts, irrf]]) => ({ id: codigo, codigo, nome, tipo, forma, inss: !!inss, fgts: !!fgts, irrf: !!irrf, ativo: true })));
 
 /* ---------- Datas relativas a hoje (para o exemplo parecer vivo) ---------- */
@@ -412,24 +433,28 @@ const LANCAMENTOS = lancamento('LANCAMENTOS', () => {
   const l = (comp, c, ev, qtd, valor, obs = '') => r.push({ id: 'l' + n++, comp, colab: 'c' + c, evento: ev, qtd, valor, obs, criadoEm: comp + '-25' });
   const ant = compAnterior(COMPETENCIA_ATUAL), at = COMPETENCIA_ATUAL;
   [[ant, 1], [at, 0.6]].forEach(([comp, k]) => {
-    l(comp, '0101', '010', Math.round(12 * k), 0, 'Evento corporativo'); l(comp, '0201', '010', Math.round(8 * k), 0);
-    l(comp, '0401', '010', Math.round(16 * k), 0, 'Recebimento de carga'); l(comp, '0401', '011', 6, 0, 'Feriado');
-    l(comp, '0103', '040', 0, 120); l(comp, '0203', '040', 0, 120);
-    l(comp, '0102', '110', 0, 64.5, 'Consumo no restaurante'); l(comp, '0204', '110', 0, 38.9);
-    l(comp, '0304', '104', 1, 0, 'Falta sem atestado'); l(comp, '0302', '105', 2, 0);
+    l(comp, '0101', '024', Math.round(12 * k), 0, 'Evento corporativo'); l(comp, '0201', '024', Math.round(8 * k), 0);
+    l(comp, '0401', '024', Math.round(16 * k), 0, 'Recebimento de carga'); l(comp, '0401', '025', 6, 0, 'Feriado');
+    l(comp, '0103', '006', 0, 120); l(comp, '0203', '006', 0, 120);
+    l(comp, '0102', '559', 0, 64.5, 'Consumo no restaurante'); l(comp, '0204', '559', 0, 38.9);
+    l(comp, '0304', '501', 1, 0, 'Falta sem atestado'); l(comp, '0302', '502', 2, 0);
   });
   l(COMPETENCIA_ATUAL, '0501', '030', 0, 500, 'Meta do trimestre');
   return r;
 });
 
 /* ---------- Adiantamento salarial (vale do dia 20) ---------- */
-const REGRA_ADIANTAMENTO = { pct: 40, dia: 20, minimoDiasCasa: 15 };   // exemplo: 40% do salário, pago dia 20
+// Conferido nos holerites do contador: 40% do salário, pago no dia 20 (fim de semana/feriado: dia útil anterior),
+// líquido arredondado para cima até o real inteiro (o centavo do arredondamento não é descontado depois)
+const REGRA_ADIANTAMENTO = { pct: 40, dia: 20, minimoDiasCasa: 15, arredondar: true };
 const ADIANTAMENTOS = dadoComum('ADIANTAMENTOS', () => RH_DO_BANCO ? [] : COLABORADORES.filter(c => c.admissao <= compAnterior(COMPETENCIA_ATUAL) + '-05' && c.situacao !== 'afastado')
-  .map(c => ({ id: 'a' + c.id + compAnterior(COMPETENCIA_ATUAL), comp: compAnterior(COMPETENCIA_ATUAL), colab: c.id, valor: +(c.salario * REGRA_ADIANTAMENTO.pct / 100).toFixed(2), pagoEm: compAnterior(COMPETENCIA_ATUAL) + '-20' })));
+  .map(c => ({ id: 'a' + c.id + compAnterior(COMPETENCIA_ATUAL), comp: compAnterior(COMPETENCIA_ATUAL), colab: c.id, valor: +(c.salario * REGRA_ADIANTAMENTO.pct / 100).toFixed(2), arred: +(Math.ceil(c.salario * REGRA_ADIANTAMENTO.pct / 100) - c.salario * REGRA_ADIANTAMENTO.pct / 100).toFixed(2), pagoEm: compAnterior(COMPETENCIA_ATUAL) + '-20' })));
 
 /* ---------- Fechamentos da folha (uma linha por competência) ---------- */
 // totais: foto do que foi fechado, por empresa, para comparar com a conta de agora
 const FECHAMENTOS_FOLHA = dadoComum('FECHAMENTOS_FOLHA', () => []);
+// Lançamentos, adiantamentos, fechamento e autorizações de consumo gravados no banco (casca: folha-banco.js)
+const FOLHA_NO_BANCO = !!dadoComum('FOLHA_BANCO', () => false);
 
 /* ---------- 13º e férias ---------- */
 const PAGAMENTOS_13 = dadoComum('PAGAMENTOS_13', () => []);   // { colab, ano, parcela: 1|2, bruto, inss, irrf, liquido, pagoEm }
@@ -501,7 +526,7 @@ const VENDAS = dadoComum('VENDAS', () => PRODUTOS_DO_BANCO ? [] : (() => {
   const semNota = (v, extra) => Object.assign(v, { pagamentos: [], troco: 0, nota: null, cpf: '' }, extra);
   if (ontem.length > 20) {
     const f = semNota(ontem[10], { tipo: 'funcionario', colab: 'c0102' }), tot = Math.round(f.itens.reduce((a, i) => a + i.qtd * i.preco, 0) * 100) / 100;
-    if (!LANCAMENTOS.some(l => l.venda === f.id)) LANCAMENTOS.push({ id: 'l' + f.id, comp: f.data.slice(0, 7), colab: f.colab, evento: '110', qtd: 0, valor: tot, obs: `Consumo na loja · Loja 1 ${f.data.split('-').reverse().join('/')} ${f.hora}`, venda: f.id, criadoEm: f.data });
+    if (!LANCAMENTOS.some(l => l.venda === f.id)) LANCAMENTOS.push({ id: 'l' + f.id, comp: f.data.slice(0, 7), colab: f.colab, evento: '559', qtd: 0, valor: tot, obs: `Consumo na loja · Loja 1 ${f.data.split('-').reverse().join('/')} ${f.hora}`, venda: f.id, criadoEm: f.data });
     semNota(ontem[20], { tipo: 'cortesia', motivoCortesia: 'Degustação: cliente provou o prato novo antes de pesar', autorizadoPor: ontem[20].operador });
   }
   return r;

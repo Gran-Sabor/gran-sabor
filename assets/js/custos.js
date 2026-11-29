@@ -15,7 +15,7 @@ const CUSTO = (() => {
   const PATRONAL = { simples: 0, normal: 0.278 };
   const NOME_REGIME = { simples: 'Simples Nacional (CPP no DAS)', normal: 'Regime normal (INSS 20% + RAT + terceiros)' };
   const FGTS = 0.08;
-  const AUSENCIA = ['104', '105', '106'];          // falta, atraso e DSR perdido: a empresa deixa de pagar
+  const AUSENCIA = [COD_FOLHA.faltas, COD_FOLHA.atrasos, COD_FOLHA.dsrFaltas];          // falta, atraso e DSR perdido: a empresa deixa de pagar
   const AUS_PAGA = ['atestado', 'abonada'];        // ausência que a empresa paga sem ter o trabalho
 
   const regimeDe = emp => REGIME[emp] || 'simples';
@@ -42,21 +42,21 @@ const CUSTO = (() => {
     const ds = diasEscala(c, comp);
     // Faltas e atrasos lançados à mão (Lançamentos do mês) também contam como ausência
     const lancs = LANCAMENTOS.filter(l => l.comp === comp && l.colab === c.id);
-    const faltasLanc = lancs.filter(l => l.evento === '104').reduce((a, l) => a + Number(l.qtd || 0), 0);
-    const atrasoHoras = lancs.filter(l => l.evento === '105').reduce((a, l) => a + Number(l.qtd || 0), 0);
+    const faltasLanc = lancs.filter(l => l.evento === COD_FOLHA.faltas).reduce((a, l) => a + Number(l.qtd || 0), 0);
+    const atrasoHoras = lancs.filter(l => l.evento === COD_FOLHA.atrasos).reduce((a, l) => a + Number(l.qtd || 0), 0);
     const faltas = ds.faltas + faltasLanc, pagas = ds.atestados + ds.abonadas;
     const trabalhados = Math.max(0, ds.trabalhados - faltasLanc);
     const previstos = trabalhados + faltas + pagas;
     const diaria = c.salario / 30;
 
     const descontoAusencia = soma(AUSENCIA);                     // falta + DSR + atraso descontados no holerite
-    const salario = r2(h.bruto - descontoAusencia);              // o que a empresa paga de salário e adicionais
+    const salario = r2(h.bruto - descontoAusencia - soma([COD_FOLHA.gorjeta]));   // o que a empresa paga de salário e adicionais (gorjeta estimada sai: é provento e desconto do mesmo valor)
     const inssPatronal = r2(h.baseInss * aliq);
     const fgts = h.fgts;
     const baseProv = h.afastado ? 0 : diaria * h.dias;           // 1/12 de 13º e 1/12 de férias + 1/3 por mês
     const prov13 = r2(baseProv / 12), provFerias = r2(baseProv / 12 * 4 / 3);
     const encProvisoes = r2((prov13 + provFerias) * (FGTS + aliq));
-    const vtEmpresa = c.optanteVT ? r2(Math.max(0, c.vt * trabalhados - soma(['103']))) : 0;
+    const vtEmpresa = c.optanteVT ? r2(Math.max(0, c.vt * trabalhados - soma([COD_FOLHA.vt]))) : 0;
     const cobertura = typeof ESC === 'undefined' ? [] : ESC.diarias().filter(x => x.cobre_colaborador_id === c.id && x.data.slice(0, 7) === comp && ESC.valeDiaria(x));
     const freelancer = r2(cobertura.reduce((a, x) => a + Number(x.valor || 0), 0));
 

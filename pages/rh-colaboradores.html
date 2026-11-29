@@ -14,8 +14,8 @@
 <script src="../assets/js/menu.js?v=16"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=5"></script>
-<script src="../assets/js/exemplo.js?v=12"></script>
-<script src="../assets/js/folha.js?v=3"></script>
+<script src="../assets/js/exemplo.js?v=13"></script>
+<script src="../assets/js/folha.js?v=4"></script>
 <script src="../assets/js/escala.js?v=2"></script>
 <script src="../assets/js/cadastro.js?v=7"></script>
 <script>
@@ -34,8 +34,11 @@ if (REAL) COLABORADORES.forEach(c => c.admissaoInformada = c.semAdmissao ? '' : 
 const linhaBanco = d => ({ nome: d.nome, matricula: d.matricula, cpf: d.cpf || null, cargo: d.cargo, unidade_id: ESC.unId(d.unidade), admissao: d[campoAdm] || null,
   salario: d.salario, vt: d.vt || 0, optante_vt: !!d.optanteVT, dependentes: d.dependentes || 0, turno: d.turno, situacao: d.situacao, pix: d.pix || '',
   // matrícula no contador e CNPJ de quem registra: só depois que a migração dos holerites do contador chegou ao banco
-  ...(COM_CONTADOR() ? { matricula_contador: d.matriculaContador || null, empresa_cnpj: String(d.empresaCnpj || '').replace(/\D/g, '') || null } : {}) });
+  ...(COM_CONTADOR() ? { matricula_contador: d.matriculaContador || null, empresa_cnpj: String(d.empresaCnpj || '').replace(/\D/g, '') || null } : {}),
+  ...(COM_FOLHA() ? { filhos_salario_familia: d.filhosSF || 0, cargo_confianca: !!d.cargoConfianca, quebra_caixa: d.quebraCaixa || 0 } : {}) });
 const COM_CONTADOR = () => REAL && COLABORADORES.some(c => c.temContador);
+// Campos da folha do contador (salário-família, cargo de confiança, quebra de caixa): sem banco, o exemplo também mostra
+const COM_FOLHA = () => !REAL || COLABORADORES.some(c => c.temFolhaContador);
 
 montarCadastro({
   titulo: 'Colaboradores', sub: 'Cadastro de funcionários · a empresa que registra vem da unidade',
@@ -79,6 +82,10 @@ montarCadastro({
     { campo: 'turno', titulo: 'Turno padrão', tipo: 'select', opcoes: () => Object.entries(TURNOS).filter(([k]) => k !== 'F').map(([k, [n, h]]) => [k, `${n} ${h}`]), larg: 'c4', secao: 'Contrato' },
     { campo: 'vt', titulo: 'Vale-transporte por dia (R$)', tipo: 'dinheiro', larg: 'c4', dica: '0 = não usa', secao: 'Benefícios' },
     { campo: 'optanteVT', titulo: 'Optante do VT (desconta até 6%)', tipo: 'check', larg: 'c8', secao: 'Benefícios' },
+    ...(COM_FOLHA() ? [
+      { campo: 'filhosSF', titulo: 'Filhos (salário-família)', tipo: 'numero', larg: 'c4', dica: 'até 14 anos', secao: 'Benefícios' },
+      { campo: 'quebraCaixa', titulo: 'Quebra de caixa (R$/mês)', tipo: 'dinheiro', larg: 'c4', dica: 'evento 006 · 0 = não recebe', secao: 'Benefícios' },
+      { campo: 'cargoConfianca', titulo: 'Cargo de confiança (+40%, evento 330)', tipo: 'check', larg: 'c4', secao: 'Benefícios' }] : []),
     { campo: 'situacao', titulo: 'Situação', tipo: 'select', opcoes: Object.entries(SIT).map(([k, [n]]) => [k, n]), larg: 'c4', secao: 'Benefícios' },
     ...(COM_CONTADOR() ? [
       { campo: 'empresaCnpj', titulo: 'CNPJ da empresa que registra', tipo: 'doc', larg: 'c6', max: 18, dica: 'vem do holerite do contador', secao: 'Contador' },
@@ -90,8 +97,9 @@ montarCadastro({
     if (!(d.salario > 0)) return 'Informe o salário.';
     if (d.empresaCnpj && String(d.empresaCnpj).replace(/\D/g, '').length !== 14) return 'CNPJ da empresa com 14 números (ou deixe em branco).';
     if (d.matriculaContador && !/^\d{1,10}$/.test(d.matriculaContador)) return 'Matrícula no contador: só números.';
+    if (!(d.filhosSF >= 0 && d.filhosSF <= 20)) return 'Filhos para o salário-família: de 0 a 20.';
     if (d.cpf && d.cpf.length !== 11) return 'CPF com 11 números (ou deixe em branco).';
-    d.empresa = UNIDADE_EMPRESA[d.unidade]; d.ativo = d.situacao !== 'desligado'; d.matricula = d.matricula || item.matricula; d.dependentes = d.dependentes || 0; d.vt = d.vt || 0;
+    d.empresa = UNIDADE_EMPRESA[d.unidade]; d.ativo = d.situacao !== 'desligado'; d.matricula = d.matricula || item.matricula; d.dependentes = d.dependentes || 0; d.vt = d.vt || 0; d.filhosSF = d.filhosSF || 0; d.quebraCaixa = d.quebraCaixa || 0;
     return '';
   },
   gerarId: d => 'c' + d.matricula,

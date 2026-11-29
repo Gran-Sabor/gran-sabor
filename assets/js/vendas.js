@@ -26,7 +26,7 @@ const VENDA = (() => {
   const TIPOS = {
     venda:       { nome: 'Venda',                  nota: true },
     convenio:    { nome: 'Convênio PJ',            nota: false, porque: 'a NF-e e o boleto saem no fechamento do período (Contas a receber › Faturamento PJ). NFC-e aqui faturaria em dobro.' },
-    funcionario: { nome: 'Consumo de funcionário', nota: false, porque: 'consumo interno: vai para a folha como desconto (evento 110).' },
+    funcionario: { nome: 'Consumo de funcionário', nota: false, porque: 'consumo interno: vai para a folha como desconto (evento 559).' },
     cortesia:    { nome: 'Cortesia / degustação',  nota: false, porque: 'sem cobrança: baixa o estoque e entra no CMV. A Fernanda recebe o alerta no fechamento do caixa.' }
   };
   const tipo = v => v.tipo || 'venda';
