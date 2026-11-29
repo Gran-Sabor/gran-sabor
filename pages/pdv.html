@@ -76,9 +76,9 @@
 <script src="../assets/js/menu.js?v=16"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=5"></script>
-<script src="../assets/js/exemplo.js?v=12"></script>
-<script src="../assets/js/consumo.js?v=1"></script>
-<script src="../assets/js/vendas.js?v=5"></script>
+<script src="../assets/js/exemplo.js?v=13"></script>
+<script src="../assets/js/consumo.js?v=2"></script>
+<script src="../assets/js/vendas.js?v=6"></script>
 <script src="../assets/js/cadastro.js?v=7"></script>
 <script>
 /* Frente de caixa. Regras (exemplo, a Gran Sabor e o contador confirmam):
@@ -307,7 +307,7 @@ function lancarConvenio() {
   janela(`Convênio · ${reais(totalVenda())}`, `<p><b>${esc(c.nome)}</b> · disponível ${reais(c.limite - abertoPJ(c.id))}</p>
     <div class="form-nota">${VENDA.TIPOS.convenio.porque}</div>`, 'Lançar no convênio', () => finalizar({ tipo: 'convenio', pagamentos: [{ forma: 'pj', valor: totalVenda() }] }, f0));
 }
-// Consumo de funcionário: vai para a folha (evento 110), sem NFC-e
+// Consumo de funcionário: vai para a folha (evento 559), sem NFC-e
 function lancarFuncionario() {
   if (!venda.itens.length) return erroEntrada('Nenhum item na venda.');
   if (venda.pj) return erroEntrada('Tire o convênio (F7) antes de lançar como consumo de funcionário.');

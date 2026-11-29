@@ -2,9 +2,9 @@
    Gran Sabor · consumo.js — CONSUMO INTERNO DE FUNCIONÁRIO, NUM LUGAR SÓ
    Refeição do funcionário na loja (PDV, botão Funcionário/F11) ou lançada
    pelo RH. NÃO é venda ao consumidor: não tem NFC-e, não entra dinheiro no
-   caixa e não gera conta a receber. Vira desconto no holerite (evento 110).
+   caixa e não gera conta a receber. Vira desconto no holerite (evento 559 do contador).
 
-   O dado mora em LANCAMENTOS (evento 110): PDV, RH › Consumo interno,
+   O dado mora em LANCAMENTOS (evento 559): PDV, RH › Consumo interno,
    Lançamentos do mês e holerite leem a MESMA lista. Limite, autorização e
    mês de desconto são decididos aqui e só aqui.
 
@@ -24,7 +24,7 @@ const AUTORIZACOES_CONSUMO = dadoComum('AUTORIZACOES_CONSUMO', () => (typeof COL
 
 const CONSUMO = (() => {
   const r2 = v => Math.round(v * 100) / 100;
-  const EVENTO = '110';
+  const EVENTO = COD_FOLHA.consumo;   // 559, código do contador
   const fechada = comp => FECHAMENTOS_FOLHA.some(f => f.comp === comp && !f.reabertaEm);
   const proxComp = c => { const [a, m] = c.split('-').map(Number); return m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, '0')}`; };
   // Mês em que o consumo será descontado: o do dia, ou o primeiro mês com folha aberta depois dele
@@ -50,7 +50,7 @@ const CONSUMO = (() => {
     return '';
   }
 
-  /* Grava o consumo na folha (um lançamento do evento 110). Quem chama confere antes com bloqueio(). */
+  /* Grava o consumo na folha (um lançamento do evento 559). Quem chama confere antes com bloqueio(). */
   function lancar({ colab, data, hora = '', unidade, valor, obs = '', venda = null, origem = 'pdv' }) {
     const comp = compDestino(data);
     const l = { id: 'l' + (venda || Date.now().toString(36) + Math.random().toString(36).slice(2, 5)), comp, colab, evento: EVENTO, qtd: 0, valor: r2(valor),

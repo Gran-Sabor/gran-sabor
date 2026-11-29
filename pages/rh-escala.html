@@ -57,8 +57,8 @@
 <script src="../assets/js/menu.js?v=16"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=5"></script>
-<script src="../assets/js/exemplo.js?v=12"></script>
-<script src="../assets/js/folha.js?v=3"></script>
+<script src="../assets/js/exemplo.js?v=13"></script>
+<script src="../assets/js/folha.js?v=4"></script>
 <script src="../assets/js/escala.js?v=2"></script>
 <script src="../assets/js/cadastro.js?v=7"></script>
 <script>
@@ -135,7 +135,7 @@ function desenhar() {
         `<span class="turno t-fl" data-fd="${x.id}" role="button" tabindex="0" title="${esc(`${ESC.hm(x.entrada)}–${ESC.hm(x.saida)} · ${ESC.MOTIVOS[x.motivo]}${x.cobre_colaborador_id ? ' · cobre ' + colab(x.cobre_colaborador_id).nome : ''} · ${reais(x.valor)} · ${ESC.SITUACOES[x.situacao]}`)}">★${ESC.hm(x.entrada).slice(0, 2)}</span>`).join('')}</td>`).join('')}</tr>`).join('')}</tbody>
       <tfoot><tr><td>Trabalhando</td>${cobs.map((cob, i) => cob.fechada ? `<td class="dia">–</td>` : `<td class="dia${cob.buracos.length ? ' buraco' : ''}"${cob.buracos.length ? ` title="${esc('Abaixo do mínimo: ' + ESC.textoBuracos(cob.buracos))}"` : ''}>${cob.n}</td>`).join('')}</tr></tfoot></table></div>
       ${feriadosTrab.filter(a => a.c.unidade === u.id).length ? `<div class="aviso" style="margin:8px 12px">Feriado trabalhado: ${feriadosTrab.filter(a => a.c.unidade === u.id).map(a =>
-        `${esc(a.c.nome.split(' ')[0])} em ${ESC.dm(a.d)} ${LANCAMENTOS.some(l => l.colab === a.c.id && l.evento === '011' && l.obs.includes(a.d)) ? '<span class="etiqueta completa">HE lançada</span>'
+        `${esc(a.c.nome.split(' ')[0])} em ${ESC.dm(a.d)} ${LANCAMENTOS.some(l => l.colab === a.c.id && l.evento === COD_FOLHA.he100 && l.obs.includes(a.d)) ? '<span class="etiqueta completa">HE lançada</span>'
           : `<button type="button" class="btn btn-mini" data-he="${a.c.id}|${a.d}">Lançar HE 100%</button>`}`).join(' · ')}</div>` : ''}
       <div class="legenda">${ESC.turnos().map(t => `<span><span class="turno ${clsSigla(t.codigo)}">${esc(t.codigo)}</span> ${esc(t.nome)} ${ESC.hm(t.entrada)}–${ESC.hm(t.saida)}</span>`).join('')}
         <span><span class="turno t-F">F</span> Folga</span><span><span class="turno t-FA">FA</span> Falta</span><span><span class="turno t-AT">AT</span> Atestado</span><span><span class="turno t-AB">AB</span> Abonada</span>
@@ -222,8 +222,8 @@ $('conteudo').onclick = e => {
       <div class="form-grade"><label class="c4">Horas<input name="h" class="campo" inputmode="decimal" value="7,33"></label></div>
       <div class="form-nota">Entra em Lançamentos de ${nomeComp(comp)} como hora extra 100% e o holerite recalcula sozinho. Se for dar folga compensatória, não lance.</div>`, 'Lançar', f => {
         const h = Number(f.h.value.replace(',', '.')); if (!(h > 0)) return 'Informe as horas.';
-        if (LANCAMENTOS.some(l => l.colab === cId && l.evento === '011' && l.obs.includes(d))) { desenhar(); return 'Esta hora extra já foi lançada em outra tela.'; }
-        LANCAMENTOS.push({ id: 'l' + Date.now(), comp, colab: cId, evento: '011', qtd: h, valor: 0, obs: `Feriado ${d}`, criadoEm: hojeISO() });
+        if (LANCAMENTOS.some(l => l.colab === cId && l.evento === COD_FOLHA.he100 && l.obs.includes(d))) { desenhar(); return 'Esta hora extra já foi lançada em outra tela.'; }
+        LANCAMENTOS.push({ id: 'l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), comp, colab: cId, evento: COD_FOLHA.he100, qtd: h, valor: 0, obs: `Feriado ${d}`, criadoEm: hojeISO() });
         desenhar(); avisarMudanca('lancamentos'); }); }
   const nf = e.target.closest('[data-novofl]');
   if (nf) return ESC.janelaDiaria(null, { unidade: nf.dataset.novofl, data: hojeISO() < inicio ? inicio : hojeISO() });

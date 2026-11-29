@@ -10,7 +10,7 @@
 <body>
 <div class="tela">
   <div class="tela-cab"><h1>Consumo interno</h1><span class="sub">Refeição de funcionário · desconta no holerite · sem NFC-e, sem caixa, sem conta a receber</span>
-    <div class="dir"><span class="etiqueta exemplo" title="Dados fictícios: nada é gravado">exemplo</span>
+    <div class="dir"><span class="etiqueta exemplo oculto" id="etqExemplo" title="Dados fictícios: nada é gravado">exemplo</span>
       <span class="comp-nav"><button type="button" class="btn btn-ico" id="compAnt" aria-label="Mês anterior">‹</button><b id="compTxt"></b><button type="button" class="btn btn-ico" id="compProx" aria-label="Próximo mês">›</button></span>
       <button type="button" class="btn" id="btnRegra">Limite</button>
       <button type="button" class="btn" id="btnExportar">Exportar</button>
@@ -31,21 +31,23 @@
 <script src="../assets/js/menu.js?v=16"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=5"></script>
-<script src="../assets/js/exemplo.js?v=12"></script>
-<script src="../assets/js/folha.js?v=3"></script>
+<script src="../assets/js/exemplo.js?v=13"></script>
+<script src="../assets/js/folha.js?v=4"></script>
 <script src="../assets/js/escala.js?v=2"></script>
-<script src="../assets/js/consumo.js?v=1"></script>
-<script src="../assets/js/vendas.js?v=5"></script>
+<script src="../assets/js/consumo.js?v=2"></script>
+<script src="../assets/js/vendas.js?v=6"></script>
 <script src="../assets/js/cadastro.js?v=7"></script>
 <script>
 /* Regras (exemplo; as contas ficam em consumo.js):
-   - Cada consumo é um lançamento do evento 110 na folha do colaborador. O PDV (botão Funcionário, F11)
+   - Cada consumo é um lançamento do evento 559 na folha do colaborador. O PDV (botão Funcionário, F11)
      lança sozinho; aqui o RH lança o que foi consumido fora do PDV (marmita, lanche da produção).
    - Não é venda ao consumidor: não emite NFC-e, não entra dinheiro no caixa, não vira conta a receber.
    - Sem autorização de desconto assinada (CLT art. 462) ou acima do limite do mês, não lança.
    - Folha fechada: o consumo novo vai para o mês seguinte. Consumo de folha fechada não se mexe
      (reabra a folha ou lance o acerto no mês seguinte). */
 let comp = COMPETENCIA_ATUAL;
+janela.nota = FOLHA_NO_BANCO ? 'Grava no banco e aparece na hora nas outras telas' : 'Exemplo: as alterações somem ao recarregar';
+$('etqExemplo').classList.toggle('oculto', FOLHA_NO_BANCO);
 const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, placeholder: 'Colaborador, matrícula, loja… (atalho: /)' });
 const doFiltro = c => noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) && casaBusca([c.nome, c.matricula, CARGOS[c.cargo], nomeUnidade(c.unidade)].join(' '), filtro.busca);
 const num = v => Number(String(v || '').replace(/\./g, '').replace(',', '.'));

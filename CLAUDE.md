@@ -37,7 +37,15 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   (um holerite por pessoa × mês × tipo, itens em jsonb). Entram pela tela RH › Holerites do contador › "Importar holerites (PDF)":
   `assets/js/holerites-pdf.js` (HPDF) lê a "Folha de Pagamento Analítica" no navegador (pdf.js) e confere cada holerite com o
   total impresso; a prévia mostra eventos novos, o que muda no cadastro (nome, cargo, admissão, salário, `matricula_contador`,
-  `empresa_cnpj`) e os holerites. A folha calculada (folha.js) ainda usa os códigos de exemplo de `EVENTOS`.
+  `empresa_cnpj`, VT, filhos do salário-família, cargo de confiança, quebra de caixa) e os holerites.
+  A folha calculada (folha.js) usa os MESMOS códigos do contador (`COD_FOLHA` em exemplo.js: 024 hora extra, 501 falta,
+  559 consumo, 600 adiantamento, 770 INSS...) e as regras conferidas nos holerites reais (`FOLHA.PARAM`: INSS 2026 truncado
+  por faixa, DSR = HE ÷ úteis × domingos e feriados, uniforme, gorjeta estimada, salário-família, arredondamento 299).
+  Nome e (depois de "revisado") incidências vêm de `eventos_folha`. Mudou regra do contador: muda em `FOLHA.PARAM`.
+- Lançamentos da folha no banco: `lancamentos`, `adiantamentos`, `fechamentos_folha`, `autorizacoes_consumo` (registro em
+  `dados` jsonb). `assets/js/folha-banco.js` (na casca) espelha LANCAMENTOS/ADIANTAMENTOS/FECHAMENTOS_FOLHA/AUTORIZACOES_CONSUMO:
+  as telas mexem na lista e avisam; a casca grava com conferência (inclusão, alteração e exclusão) e aplica o Realtime.
+  Contas a pagar da folha (adiantamento, salários, INSS, FGTS) saem de `FOLHA.criarContas` com chave fixa (não duplica).
 - PDV no banco: `caixas` e `vendas` (registro inteiro em `dados` jsonb, colunas de busca calculadas). `assets/js/caixas-banco.js`
   (na casca) carrega CAIXAS/VENDAS antes das abas, grava o que as telas mudaram (ao ouvir `avisarMudanca('caixas'|'vendas')`)
   com conferência e aplica o Realtime no mesmo objeto. Um PDV só tem um caixa aberto (índice único). Início mostra "Caixas agora".
@@ -49,7 +57,7 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
 - Nenhum dado pessoal ou real no repositório.
 - Toda venda ao consumidor gera NFC-e no fechamento, pelo botão "Emitir NFC-e" do operador. Não existe venda ao consumidor sem nota.
   Não são venda ao consumidor (sem NFC-e, com documento próprio): convênio PJ (NF-e + boleto no fechamento do período),
-  consumo de funcionário (desconto na folha, evento 110) e cortesia/degustação (alerta para a Fernanda no fechamento do caixa).
+  consumo de funcionário (desconto na folha, evento 559 do contador) e cortesia/degustação (alerta para a Fernanda no fechamento do caixa).
 - Toda tabela nova: RLS ligado e políticas na mesma migração.
 - Categoria financeira é obrigatória em todo lançamento que um dia vira entrada ou saída de dinheiro (contas a pagar e a receber,
   folha, férias, rescisão, freelancer, XML, venda). A venda leva a categoria do cadastro do produto (`categoriaDaVenda` em exemplo.js);

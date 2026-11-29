@@ -37,7 +37,7 @@
 <script src="../assets/js/menu.js?v=16"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=5"></script>
-<script src="../assets/js/exemplo.js?v=12"></script>
+<script src="../assets/js/exemplo.js?v=13"></script>
 <script src="../assets/js/cadastro.js?v=7"></script>
 <script src="../assets/js/financeiro.js?v=3"></script>
 <script src="../assets/js/holerites-pdf.js?v=1"></script>
@@ -239,9 +239,15 @@ function mudancasCadastro(p) {
   const c = colabDe(p.colab); if (!c || p.maisAntigo) return [];
   const novo = { nome: nomeProprio(p.nome), cargo: cargoDe(p.cargo, c.unidade), admissao: p.admissao, salario: p.salario, matriculaContador: p.matricula, empresaCnpj: p.cnpj };
   const atual = { nome: c.nome, cargo: c.cargo, admissao: c.semAdmissao ? '' : c.admissao, salario: c.salario, matriculaContador: c.matriculaContador || '', empresaCnpj: c.empresaCnpj || '' };
-  const rot = { nome: 'nome', cargo: 'cargo', admissao: 'admissão', salario: 'salário', matriculaContador: 'matrícula contador', empresaCnpj: 'CNPJ' };
-  const fmt = (k, v) => !v && v !== 0 ? '—' : k === 'admissao' ? dataBR(v + 'T12:00') : k === 'salario' ? reais(v) : k === 'cargo' ? (CARGOS[v] || v) : k === 'empresaCnpj' ? cnpjFmt(v) : v;
-  return Object.keys(novo).filter(k => novo[k] != null && novo[k] !== '' && (k === 'salario' ? Math.abs(Number(atual[k]) - novo[k]) >= 0.01 : String(atual[k] ?? '') !== String(novo[k])))
+  // Do último fechamento mensal: o que a folha calculada precisa para sair igual à do contador
+  if (p.folha && c.temFolhaContador) {
+    Object.assign(novo, { optanteVT: p.folha.vt, filhosSF: p.folha.sf, cargoConfianca: p.folha.cc, quebraCaixa: p.folha.qc });
+    Object.assign(atual, { optanteVT: !!c.optanteVT, filhosSF: c.filhosSF || 0, cargoConfianca: !!c.cargoConfianca, quebraCaixa: c.quebraCaixa || 0 });
+  }
+  const rot = { nome: 'nome', cargo: 'cargo', admissao: 'admissão', salario: 'salário', matriculaContador: 'matrícula contador', empresaCnpj: 'CNPJ',
+    optanteVT: 'vale-transporte (510)', filhosSF: 'filhos salário-família (249)', cargoConfianca: 'cargo de confiança (330)', quebraCaixa: 'quebra de caixa (006)' };
+  const fmt = (k, v) => typeof v === 'boolean' ? (v ? 'sim' : 'não') : !v && v !== 0 ? '—' : k === 'admissao' ? dataBR(v + 'T12:00') : ['salario', 'quebraCaixa'].includes(k) ? reais(v) : k === 'cargo' ? (CARGOS[v] || v) : k === 'empresaCnpj' ? cnpjFmt(v) : v;
+  return Object.keys(novo).filter(k => novo[k] != null && novo[k] !== '' && (['salario', 'quebraCaixa'].includes(k) ? Math.abs(Number(atual[k]) - novo[k]) >= 0.01 : String(atual[k] ?? '') !== String(novo[k])))
     .map(k => ({ k, de: atual[k], para: novo[k], txt: `${rot[k]}: ${fmt(k, atual[k])} → <b>${esc(fmt(k, novo[k]))}</b>` }));
 }
 
@@ -254,6 +260,9 @@ function montarPlano(docs) {
     // dados do cadastro: do mês mais recente (no mesmo mês, o fechamento mensal vale mais que o adiantamento)
     const peso = d.comp + (d.tipo === 'mensal' ? '2' : '1');
     if (peso > (p.peso || '')) Object.assign(p, { peso, comp: d.comp, nome: h.nome, cargo: h.cargo, admissao: h.admissao, salario: h.salario });
+    // Parâmetros da folha só do fechamento mensal mais recente (o adiantamento não traz VT, salário-família...)
+    if (d.tipo === 'mensal' && d.comp >= (p.compFolha || '')) { const it = cod => h.itens.find(i => i.codigo === cod);
+      p.compFolha = d.comp; p.folha = { vt: !!it('510'), sf: it('249') ? Math.round(it('249').ref || 1) : 0, cc: !!it('330'), qc: it('006') ? it('006').valor : 0 }; }
     const existe = atuais.find(x => x.cnpj === d.cnpj && x.matricula_contador === h.matricula && compMes(x.competencia) === d.comp && x.tipo === d.tipo);
     holerites.push({ d, h, k, existe });
   }); });
@@ -310,7 +319,7 @@ $('btnImportar').onclick = () => {
     const falhas = [];
     for (const p of plano.pessoas.filter(p => p.colab && p.atualiza)) {
       const c = colabDe(p.colab), m = mudancasCadastro(p); if (!c || !m.length) continue;
-      const reg = {}; m.forEach(x => reg[{ matriculaContador: 'matricula_contador', empresaCnpj: 'empresa_cnpj' }[x.k] || x.k] = x.para);
+      const reg = {}; m.forEach(x => reg[{ matriculaContador: 'matricula_contador', empresaCnpj: 'empresa_cnpj', optanteVT: 'optante_vt', filhosSF: 'filhos_salario_familia', cargoConfianca: 'cargo_confianca', quebraCaixa: 'quebra_caixa' }[x.k] || x.k] = x.para);
       const { data, error } = await db.from('colaboradores').update(reg).eq('id', c.id).eq('atualizado_em', c.atualizado_em).select('id');
       if (error || !data.length) falhas.push(`${c.nome}${error ? ` (${error.message})` : ' (mudou em outra tela)'}`);
     }

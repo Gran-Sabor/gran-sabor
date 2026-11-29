@@ -91,7 +91,7 @@ const RESC = (() => {
     const diasSaldo = Math.max(0, Math.min(30, Number(saida.slice(8))) - ini + 1);
     add('salario', 'Saldo de salário', `${diasSaldo} dias`, c.salario / 30 * diasSaldo, 'provento', { inss: true, fgts: true, irrf: true });
     const hol = FOLHA.holerite(c, comp);
-    hol.itens.filter(i => !['001', '101', '102', '103'].includes(i.codigo))
+    hol.itens.filter(i => ![COD_FOLHA.salario, COD_FOLHA.inss, COD_FOLHA.irrf, COD_FOLHA.vt, COD_FOLHA.arredondamento, COD_FOLHA.uniforme, COD_FOLHA.gorjeta, COD_FOLHA.gorjetaDesconto].includes(i.codigo))
       .forEach(i => add('salario', `${i.nome}`, i.ref, i.valor, i.tipo, { codigo: i.codigo, inss: i.inss, fgts: i.fgts, irrf: i.irrf }));
 
     // 2. Aviso prévio indenizado
