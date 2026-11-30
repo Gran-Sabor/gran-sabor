@@ -27,6 +27,8 @@ async function iniciar() {
     // Rescisão: só a pessoa marcada no banco (Fernanda e Alexandre), acima de qualquer perfil. O banco também barra (RLS).
     window.ACESSO_RESCISAO = cad.acesso_rescisao === true;
     if (!ACESSO_RESCISAO) esconderTela('rescisao');
+    // 15 min parado = sai (menos o caixa); 23:59 todos saem; aviso de versão nova e de ao vivo caído (sessao.js)
+    SESSAO.iniciar(session.user);
   }
   $('usuarioNome').textContent = usuario.nome;
   $('avatar').textContent = usuario.nome.slice(0, 2).toUpperCase();
@@ -87,13 +89,20 @@ function trocarSenha() {
 }
 
 /* ---------- Unidade escolhida (vale para todas as telas) ---------- */
-// Lê as unidades ativas do banco (nome e ordem podem mudar na tela Empresas e unidades)
-async function atualizarUnidades() {
-  const { data, error } = await db.from('unidades').select('codigo, nome, tipo').eq('ativo', true).order('ordem').order('nome');
-  if (error || !data?.length) return;
-  const lst = data.map(u => ({ id: u.codigo, nome: u.nome, tipo: u.tipo }));
-  UNIDADES.splice(1, UNIDADES.length, ...lst);
+// Lê as unidades do banco (nome, ordem e CNPJ podem mudar na tela Empresas e unidades). A empresa de cada
+// unidade é a raiz do CNPJ gravado nela (menu.js · aplicarUnidadesBanco). Inativas entram só para o histórico.
+const unidadeGuardada = u => ({ id: u.codigo, nome: u.nome, tipo: u.tipo, ativo: u.ativo !== false, cnpj: u.cnpj || '', razao: u.razao_social || u.nome_fantasia || '' });
+function guardarUnidades(linhas) {
+  const lst = [...linhas].sort((a, b) => (a.ordem || 0) - (b.ordem || 0) || String(a.nome).localeCompare(b.nome)).map(unidadeGuardada);
+  if (!lst.length) return;
   guardar('unidadesBanco', lst);
+  aplicarUnidadesBanco();
+}
+async function atualizarUnidades() {
+  try { const [l] = await dadosBanco.garantir('unidades'); guardarUnidades(l); }
+  catch (e) { console.warn('Unidades:', e.message); return; }
+  // ao vivo: unidade mudou → refaz seletor do topo, empresas (CNPJ) e unidades de todas as abas antes de elas se redesenharem
+  dadosBanco.aoMudar(t => { if (t === 'unidades') { guardarUnidades(dadosBanco.lista('unidades')); montarUnidades(); } });
 }
 /* ---------- Cardápio real (produtos + preço por loja) ----------
    Lido uma vez aqui, antes de abrir as telas: todas as abas usam a mesma lista (dadoComum).
@@ -106,6 +115,12 @@ async function carregarProdutos() {
   const { data, error } = await db.from('produtos').select(COLUNAS_PRODUTOS).order('categoria').order('nome');
   if (error) { console.warn('Produtos ainda não estão no banco:', error.message); return; }
   (raiz.__gsDados || (raiz.__gsDados = {})).PRODUTOS_BANCO = data;
+  // Ao vivo: produto ou preço mudou em qualquer computador → relê o cardápio e avisa todas as abas
+  // (exemplo.js refaz PRODUTOS_VENDA no mesmo objeto antes de cada tela se redesenhar; o PDV vende pelo preço novo)
+  if (!carregarProdutos.ligado) {
+    carregarProdutos.ligado = true;
+    dadosBanco.aoVivoExtra(['produtos', 'produto_precos'], async () => { await carregarProdutos(); dadosBanco.avisar('produtos'); });
+  }
 }
 /* ---------- Colaboradores, turnos e feriados do banco ----------
    As telas de RH (folha, holerite, férias, PDV...) usam COLABORADORES, TURNOS e FERIADOS. Com o banco,
@@ -144,7 +159,9 @@ async function carregarRH() {
   try { await dadosBanco.garantir(...TABELAS_PRAZOS); raizDados().PRAZOS_BANCO = true; }
   catch (e) { console.warn('Férias e experiência ainda não estão no banco:', e.message); }
   montarRH();
-  dadosBanco.aoMudar(t => { if (['colaboradores', 'escala_turnos', 'feriados', 'unidades', 'ferias'].includes(t)) montarRH(); });
+  dadosBanco.aoMudar(t => {
+    if (['colaboradores', 'escala_turnos', 'feriados', 'unidades', 'ferias'].includes(t)) montarRH();
+  });
 }
 /* ---------- Insumos (matéria-prima) do banco ----------
    As telas de compra, estoque e ficha técnica usam INSUMOS. Com o banco, a casca monta a lista a partir
@@ -216,6 +233,7 @@ function criarQuadro(id) {
   q.title = t.nome; q.src = enderecoTela(t); q.className = 'oculto';
   $('area').appendChild(q);
   quadros[id] = q;
+  if (window.SESSAO) SESSAO.vigiarAba(q);   // mexer dentro da tela também conta como uso
 }
 function abrir(id) {
   if (!acharTela(id)) return;
@@ -306,7 +324,7 @@ window.addEventListener('message', e => {
     alertasDe[e.data.origem] = e.data.lista.slice(0, 30).map(a => ({ nivel: a.nivel, titulo: String(a.titulo), texto: String(a.texto || ''), tela: a.tela }));
     carregarAlertas();
   }
-  if (e.data?.tipo === 'unidades' && !MODO_DEMO) { atualizarUnidades().then(montarUnidades); dadosBanco.recarregar('unidades').catch(() => {}); }
+  if (e.data?.tipo === 'unidades' && !MODO_DEMO) dadosBanco.gravou('unidades').catch(() => {});
 });
 
 document.addEventListener('DOMContentLoaded', () => {

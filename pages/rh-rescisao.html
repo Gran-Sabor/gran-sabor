@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rescisão</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../assets/css/estilo.css?v=11">
+<link rel="stylesheet" href="../assets/css/estilo.css?v=12">
 <style>
   .trct td:first-child { white-space: normal; }
   .trct tr.grupo td { font-size: 11.5px; text-transform: uppercase; letter-spacing: .03em; color: var(--texto-2); background: var(--superficie-2); }
@@ -61,10 +61,10 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=16"></script>
+<script src="../assets/js/menu.js?v=17"></script>
 <script src="../assets/js/icones.js?v=1"></script>
-<script src="../assets/js/tela.js?v=5"></script>
-<script src="../assets/js/exemplo.js?v=13"></script>
+<script src="../assets/js/tela.js?v=6"></script>
+<script src="../assets/js/exemplo.js?v=14"></script>
 <script src="../assets/js/folha.js?v=4"></script>
 <script src="../assets/js/escala.js?v=2"></script>
 <script src="../assets/js/cadastro.js?v=7"></script>
@@ -249,7 +249,7 @@ function detalhe(id) {
 }
 function imprimir(c, res, corpo) {
   const w = window.open('', '_blank'); if (!w) return 'O navegador bloqueou a janela de impressão.';
-  w.document.write(`<!doctype html><meta charset="utf-8"><title>Rescisão · ${esc(c.nome)}</title><link rel="stylesheet" href="../assets/css/estilo.css?v=11"><body style="padding:20px;background:#fff"><h2>Rescisão · ${esc(c.nome)}</h2>${corpo}<script>setTimeout(()=>print(),300)<\/script>`);
+  w.document.write(`<!doctype html><meta charset="utf-8"><title>Rescisão · ${esc(c.nome)}</title><link rel="stylesheet" href="../assets/css/estilo.css?v=12"><body style="padding:20px;background:#fff"><h2>Rescisão · ${esc(c.nome)}</h2>${corpo}<script>setTimeout(()=>print(),300)<\/script>`);
   w.document.close();
 }
 $('btnImprimir').onclick = () => { const c = colab(simu.colab); if (!simu.colab) return; const res = RESC.calcular(c, opSim());
@@ -273,7 +273,7 @@ $('btnExportar').onclick = () => {
     RESC.lista().map(r => { const c = colab(r.colaborador_id); return [nomeEmpresa(c.empresa), c.nome, RESC.TIPOS[r.tipo]?.curto, d(r.data_aviso), d(r.data_saida), RESC.conta(r.conta_pagar_id)?.valor || 0, RESC.conta(r.conta_fgts_id)?.valor || 0, situacaoPagto(r)[0]]; }));
 };
 
-vigiarDados(['colaboradores', 'lancamentos', 'escala_dias', 'ferias', 'adiantamentos', 'pagamentos_13', 'contas_pagar', 'rescisoes', 'eventos'], desenhar);
+vigiarDados(['colaboradores', 'lancamentos', 'escala_dias', 'ferias', 'adiantamentos', 'pagamentos_13', 'contas_pagar', 'rescisoes', 'eventos', 'eventos_folha', 'feriados'], desenhar);
 RESC.garantir().catch(e => console.warn('Rescisões ainda não estão no banco:', e.message)).finally(desenhar);
 desenhar();
 </script>

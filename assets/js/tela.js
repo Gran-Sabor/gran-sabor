@@ -39,8 +39,9 @@ function barraFiltros(el, { aoMudar, periodo = false, unidade = true, placeholde
   if (un && un !== 'todas' && typeof UNIDADE_EMPRESA !== 'undefined') { f.unidade = un; f.empresa = UNIDADE_EMPRESA[un] || ''; }
   if (periodo) { const h = new Date(); f.de = new Date(h.getFullYear(), h.getMonth(), 1).toISOString().slice(0, 10); f.ate = new Date(h.getFullYear(), h.getMonth() + 1, 0).toISOString().slice(0, 10); }
   el.className = 'filtros';
+  const opcoesEmpresa = () => `<option value="">Todas as empresas</option>${EMPRESAS.map(e => `<option value="${e.id}">${esc(e.nome)}</option>`).join('')}`;
   el.innerHTML = `
-    <select class="campo" data-f="empresa" aria-label="Empresa"><option value="">Todas as empresas</option>${EMPRESAS.map(e => `<option value="${e.id}">${esc(e.nome)}</option>`).join('')}</select>
+    <select class="campo" data-f="empresa" aria-label="Empresa">${opcoesEmpresa()}</select>
     ${unidade ? '<select class="campo" data-f="unidade" aria-label="Unidade"></select>' : ''}
     ${periodo ? `<input class="campo" type="date" data-f="de" aria-label="De"><input class="campo" type="date" data-f="ate" aria-label="Até">` : ''}
     <input class="campo busca" type="search" data-f="busca" placeholder="${esc(placeholder)}" aria-label="Buscar">`;
@@ -52,8 +53,19 @@ function barraFiltros(el, { aoMudar, periodo = false, unidade = true, placeholde
   montarUn(); sel('empresa').value = f.empresa;
   if (periodo) { sel('de').value = f.de; sel('ate').value = f.ate; }
   el.addEventListener('input', e => { const n = e.target.dataset.f; if (!n) return; f[n] = e.target.value; if (n === 'empresa') montarUn(); aoMudar(f); });
-  aoTrocarUnidade(v => { f.unidade = v === 'todas' ? '' : v; f.empresa = f.unidade ? (UNIDADE_EMPRESA[f.unidade] || '') : f.empresa; sel('empresa').value = f.empresa; montarUn(); aoMudar(f); });
-  document.addEventListener('keydown', e => { if (e.key === '/' && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); sel('busca').focus(); } });
+  // Topo da casca: escolher uma unidade filtra a empresa dela; voltar para "Consolidado (todas)" limpa empresa E unidade
+  aoTrocarUnidade(v => { f.unidade = v === 'todas' ? '' : v; f.empresa = f.unidade ? (UNIDADE_EMPRESA[f.unidade] || '') : ''; sel('empresa').value = f.empresa; montarUn(); aoMudar(f); });
+  // Unidade nova, CNPJ trocado (empresa nova) ou nome mudado em outra tela/computador: refaz as listas do filtro na hora
+  window.addEventListener('message', e => {
+    if (e.origin !== location.origin || e.data?.tipo !== 'dados' || !e.data.tabelas?.includes('unidades')) return;
+    sel('empresa').innerHTML = opcoesEmpresa();
+    if (f.empresa && !EMPRESAS.some(x => x.id === f.empresa)) f.empresa = '';
+    sel('empresa').value = f.empresa; montarUn();
+  });
+  document.addEventListener('keydown', e => {
+    const a = document.activeElement;
+    if (e.key === '/' && !(a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable))) { e.preventDefault(); sel('busca').focus(); }
+  });
   return f;
 }
 // Linha pertence ao filtro? (empresa: id ou lista de ids; vazio = todas)
@@ -112,6 +124,8 @@ function avisarMudanca(...tabelas) {
 }
 // Redesenha a tela quando algum dado que ela usa mudar. Espera terminar a digitação e fechar a janela aberta.
 function vigiarDados(tabelas, redesenhar) {
+  // Unidades e empresas aparecem em quase toda tela (nomes, filtros): toda tela vigia também 'unidades'
+  tabelas = [...new Set([...tabelas, 'unidades'])];
   let pendente = false;
   const ocupado = () => !!document.querySelector('.veu') ||
     (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.type !== 'search' && !document.activeElement.closest('.filtros'));
@@ -119,9 +133,13 @@ function vigiarDados(tabelas, redesenhar) {
   const ouvir = d => { if (d?.tipo === 'dados' && d.de !== _idTela && d.tabelas.some(t => tabelas.includes(t))) { pendente = true; aplicar(); } };
   window.addEventListener('message', e => { if (e.origin === location.origin) ouvir(e.data); });
   _canalDados?.addEventListener('message', e => ouvir(e.data));
-  setInterval(aplicar, 1500);
+  // Mesma dinâmica da Drogarema: se a pessoa estava digitando ou com uma janela aberta, atualiza assim que ela
+  // sai do campo ou fecha a janela (sem esperar), e confere de novo a cada 300 ms como reserva.
+  document.addEventListener('focusout', () => { if (pendente) setTimeout(aplicar, 50); });
+  document.addEventListener('click', () => { if (pendente) setTimeout(aplicar, 80); }, true);
+  document.addEventListener('keyup', e => { if (pendente && e.key === 'Escape') setTimeout(aplicar, 80); });
+  setInterval(aplicar, 300);
   document.addEventListener('visibilitychange', aplicar);
-  // Com o banco ligado, a mesma função também vai ouvir as mudanças do Supabase (Realtime) dessas tabelas.
 }
 function seloAtualizado() {
   let el = document.getElementById('seloAtualizado');

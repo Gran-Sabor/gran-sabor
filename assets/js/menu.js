@@ -102,15 +102,49 @@ const UNIDADES = [
   { id: 'escritorio', nome: 'Escritório' }
 ];
 
-// Unidade → empresa (CNPJ que registra). Exemplo até as empresas reais entrarem no cadastro de unidades.
+// Unidade → empresa. Com o banco, a empresa é a RAIZ do CNPJ (8 primeiros caracteres) gravado em cada unidade
+// na tela Empresas e unidades: unidades com a mesma raiz são da mesma empresa. Unidade sem CNPJ fica em
+// "Sem CNPJ cadastrado" até alguém preencher. Sem banco (demonstração), vale o exemplo abaixo.
 // Fica aqui (e não em exemplo.js) porque a casca também precisa dela para montar os colaboradores do banco.
 const UNIDADE_EMPRESA = { loja1: 'emp1', central: 'emp1', escritorio: 'emp1', loja2: 'emp2', loja3: 'emp3' };
+const CORES_EMPRESA = ['#b4532a', '#2c5f8a', '#2f7d4f', '#7a4fa3', '#a1782a', '#3d7f86'];
+const EMPRESAS_BANCO = [];   // preenchida a partir das unidades do banco (mesmo objeto sempre: as telas veem na hora)
+const fmtCnpjMenu = c => c && c.length === 14 ? `${c.slice(0, 2)}.${c.slice(2, 5)}.${c.slice(5, 8)}/${c.slice(8, 12)}-${c.slice(12)}` : c || '';
 
-// Depois do login, a casca guarda as unidades do banco; aqui elas substituem a lista padrão
-try {
-  const doBanco = JSON.parse(localStorage.getItem('gs_unidadesBanco'));
-  if (Array.isArray(doBanco) && doBanco.length) UNIDADES.splice(1, UNIDADES.length, ...doBanco);
-} catch {}
+// Depois do login, a casca guarda as unidades do banco; aqui elas substituem a lista padrão.
+// Chamada de novo sempre que alguém muda uma unidade (ao vivo), trocando o conteúdo dos MESMOS objetos.
+function aplicarUnidadesBanco() {
+  let doBanco = null;
+  try { doBanco = JSON.parse(localStorage.getItem('gs_unidadesBanco')); } catch {}
+  if (!Array.isArray(doBanco) || !doBanco.length) return false;
+  UNIDADES.splice(1, UNIDADES.length, ...doBanco.filter(u => u.ativo !== false).map(u => ({ id: u.id, nome: u.nome, tipo: u.tipo })));
+  if (!doBanco.some(u => 'cnpj' in u) || (typeof MODO_DEMO !== 'undefined' && MODO_DEMO)) return true;
+  Object.keys(UNIDADE_EMPRESA).forEach(k => delete UNIDADE_EMPRESA[k]);
+  const emps = new Map();
+  doBanco.forEach(u => {
+    const raiz = u.cnpj ? u.cnpj.slice(0, 8) : '', id = raiz || 'sem_cnpj';
+    UNIDADE_EMPRESA[u.id] = id;
+    const e = emps.get(id) || { id, nome: '', razao: '', cnpj: '', unidades: [] };
+    e.unidades.push(u.id); if (u.ativo !== false) e.ativa = true;
+    // matriz (/0001) manda no nome e no CNPJ da empresa; senão, a primeira unidade com dados
+    const matriz = u.cnpj && u.cnpj.slice(8, 12) === '0001';
+    if (raiz && (matriz || !e.cnpj)) { e.cnpj = u.cnpj; e.razao = u.razao || e.razao; }
+    emps.set(id, e);
+  });
+  // empresa só com unidades inativas sai dos filtros (o histórico continua ligado pela unidade)
+  const lista = [...emps.values()].filter(e => e.ativa).map((e, i) => ({ ...e,
+    nome: e.id === 'sem_cnpj' ? 'Sem CNPJ cadastrado' : (e.razao || 'CNPJ ' + fmtCnpjMenu(e.cnpj)),
+    cor: e.id === 'sem_cnpj' ? '#8a8a8a' : CORES_EMPRESA[i % CORES_EMPRESA.length] }));
+  EMPRESAS_BANCO.splice(0, EMPRESAS_BANCO.length, ...lista);
+  // EMPRESAS (exemplo.js) é a lista que as telas usam: troca o conteúdo no lugar
+  if (typeof EMPRESAS !== 'undefined' && EMPRESAS !== EMPRESAS_BANCO) EMPRESAS.splice(0, EMPRESAS.length, ...lista);
+  return true;
+}
+aplicarUnidadesBanco();
+// Unidade mudou em qualquer tela ou computador: refaz unidades e empresas nesta aba antes de ela se redesenhar
+window.addEventListener('message', e => {
+  if (e.origin === location.origin && e.data?.tipo === 'dados' && e.data.tabelas?.includes('unidades')) aplicarUnidadesBanco();
+});
 
 /* Todas as telas numa lista só (para abas e busca) */
 const TELAS = MENU.flatMap(m => m.itens ? m.itens.map(i => ({ ...i, grupo: m.grupo })) : [m]);

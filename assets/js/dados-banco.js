@@ -62,6 +62,12 @@ window.dadosBanco = (() => {
     }
     return linhas;
   }
+  // Tabelas lidas aos pedaços (incremental): o banco anota cada linha apagada em dados_apagados
+  async function lerApagadas(tabela, desde) {
+    const { data, error } = await db.from('dados_apagados').select('linha_id').eq('tabela', tabela).gte('apagado_em', desde);
+    if (error) { console.warn('Sem registro de apagadas para', tabela, error.message); return new Set(); }
+    return new Set(data.map(r => r.linha_id));
+  }
   const maisRecente = l => l.reduce((m, r) => r.atualizado_em > m ? r.atualizado_em : m, '');
 
   // Lê (ou relê) a tabela e troca o conteúdo da lista sem trocar o objeto: quem já tem a lista vê o novo na hora
@@ -73,9 +79,11 @@ window.dadosBanco = (() => {
       if (cfg.incremental && est.ultimo && !completo) {
         // margem de 2 minutos: gravação que começou antes e terminou depois não fica de fora
         const desde = new Date(new Date(est.ultimo).getTime() - 120000).toISOString();
-        const novas = await lerTudo(tabela, desde);
+        const [novas, apagadas] = await Promise.all([lerTudo(tabela, desde), lerApagadas(tabela, desde)]);
         const pos = new Map(lista.map((r, i) => [r.id, i]));
         novas.forEach(r => pos.has(r.id) ? (lista[pos.get(r.id)] = r) : lista.push(r));
+        // Linha apagada em qualquer tela ou computador sai também daqui (e de todas as telas que usam a lista)
+        if (apagadas.size) for (let i = lista.length - 1; i >= 0; i--) if (apagadas.has(lista[i].id) && !novas.some(r => r.id === lista[i].id)) lista.splice(i, 1);
         est.ultimo = maisRecente(novas) > est.ultimo ? maisRecente(novas) : est.ultimo;
       } else {
         const todas = await lerTudo(tabela);
@@ -110,35 +118,66 @@ window.dadosBanco = (() => {
     tabelas.forEach(avisar);
   }
 
-  // Realtime: uma linha por tabela em dados_versao; cada gravação sobe a versão
-  const pendentes = new Set(); let relogio = null;
+  // AO VIVO (mesma dinâmica da Drogarema, "novo projeto folha"): cada gravação no banco sobe a versão da tabela
+  // em dados_versao. 1) Realtime: o banco avisa na hora e a casca relê só o que mudou. 2) Reserva: a cada 10 s
+  // a casca confere as versões (consulta pequena); se o Realtime caiu, nada fica velho por mais de 10 s.
+  const pendentes = new Set(), versoes = {}, extras = {}, ouvintesConexao = [];
+  let relogio = null, jaConectou = false;
+  const conhecida = t => estado[t]?.carregado || extras[t];
+  function agendar(t) {
+    if (!conhecida(t)) return;
+    pendentes.add(t); clearTimeout(relogio);
+    // espera um instante: gravações em lote (importação) viram uma releitura só
+    relogio = setTimeout(async () => {
+      const ts = [...pendentes]; pendentes.clear();
+      await Promise.all(ts.map(async x => {
+        try { if (extras[x]) await extras[x](); else await recarregar(x); avisar(x); }
+        catch (e) { console.warn('Não foi possível reler', x, e.message); pendentes.add(x); clearTimeout(relogio); relogio = setTimeout(() => agendar(x), 3000); }
+      }));
+    }, 250);
+  }
+  function versaoMudou(t, v) {
+    if (!t) return;
+    const antes = versoes[t]; versoes[t] = v;
+    if (antes !== undefined && antes !== v) agendar(t);
+  }
+  async function conferirVersoes() {
+    if (!window.db) return;
+    const { data, error } = await db.from('dados_versao').select('tabela, versao');
+    if (error) return;
+    data.forEach(r => versaoMudou(r.tabela, r.versao));
+  }
+  function mudouConexao(ok) {
+    if (ok === conectado) return;
+    conectado = ok;
+    ouvintesConexao.forEach(f => { try { f(ok); } catch {} });
+  }
   function ligarAoVivo() {
     if (canal || !window.db) return;
+    conferirVersoes();
     canal = db.channel('gs-dados-versao')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'dados_versao' }, p => {
-        const t = p.new?.tabela; if (!t || !estado[t]?.carregado) return;
-        pendentes.add(t); clearTimeout(relogio);
-        // espera as gravações em lote terminarem (importação) antes de reler
-        relogio = setTimeout(async () => {
-          const ts = [...pendentes]; pendentes.clear();
-          for (const x of ts) { try { await recarregar(x); avisar(x); } catch (e) { console.warn('Não foi possível reler', x, e.message); } }
-        }, 700);
-      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'dados_versao' }, p => versaoMudou(p.new?.tabela, p.new?.versao))
       .subscribe(st => {
-        const antes = conectado; conectado = st === 'SUBSCRIBED';
-        // Voltou a conexão (internet caiu, computador dormiu): relê tudo o que está aberto
-        if (conectado && antes === false && Object.keys(estado).length) Object.keys(estado).forEach(t => recarregar(t, true).then(() => avisar(t)));
-        if (!conectado && antes) console.warn('Ao vivo desligado:', st);
+        const ok = st === 'SUBSCRIBED';
+        // Voltou a conexão (internet caiu, computador dormiu): relê tudo o que está aberto. Na 1ª conexão não (acabou de ler).
+        if (ok && jaConectou && !conectado) { Object.keys(estado).forEach(t => recarregar(t, true).then(() => avisar(t)).catch(() => {})); Object.keys(extras).forEach(agendar); }
+        if (ok) jaConectou = true;
+        mudouConexao(ok);
+        if (!ok) console.warn('Ao vivo desligado:', st);
       });
+    setInterval(() => { if (document.visibilityState === 'visible' || !conectado) conferirVersoes(); }, 10000);
   }
   // Aba do navegador volta a ficar visível: confere se algo mudou enquanto estava escondida
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
-    Object.keys(estado).forEach(t => { if (estado[t].carregado && Date.now() - estado[t].lidoEm > 60000) recarregar(t).then(() => avisar(t)); });
+    conferirVersoes();   // relê só o que mudou enquanto estava escondida
   });
 
   return {
-    garantir, recarregar, gravou,
+    garantir, recarregar, gravou, avisar,
+    // Dado que não é uma lista simples (ex.: cardápio com preços): a casca diz como reler quando a versão mudar
+    aoVivoExtra: (tabelas, reler) => { ligarAoVivo(); tabelas.forEach(t => { extras[t] = reler; }); },
+    aoMudarConexao: f => ouvintesConexao.push(f),
     lista: t => listas[t] || (listas[t] = []),
     aoMudar: f => ouvintes.push(f),
     aoVivo: () => conectado
