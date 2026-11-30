@@ -13,9 +13,9 @@
 <script src="../assets/js/banco.js?v=1"></script>
 <script src="../assets/js/menu.js?v=19"></script>
 <script src="../assets/js/icones.js?v=1"></script>
-<script src="../assets/js/tela.js?v=6"></script>
-<script src="../assets/js/exemplo.js?v=16"></script>
-<script src="../assets/js/cadastro.js?v=7"></script>
+<script src="../assets/js/tela.js?v=7"></script>
+<script src="../assets/js/exemplo.js?v=17"></script>
+<script src="../assets/js/cadastro.js?v=8"></script>
 <script src="../assets/js/financeiro.js?v=3"></script>
 <script>
 /* Categorias de produto (Bebidas, Carnes, Marmitex...): agrupam os produtos de venda e os insumos.
@@ -38,7 +38,9 @@ const nomeUso = u => (USOS.find(x => x[0] === u) || [, u])[1];
   }
   janela.nota = 'Grava no banco';
   const lista = FIN.L('categorias_produto');
-  const produtosDe = c => PRODUTOS_VENDA.filter(p => p.grupo === c.nome).length;
+  // Produto pertence à categoria pelo LIGAMENTO (id), não pelo nome, que pode estar velho noutra tela
+  const daCategoria = (p, c) => p.categoriaId ? p.categoriaId === c.id : p.grupo === c.nome;
+  const produtosDe = c => PRODUTOS_VENDA.filter(p => daCategoria(p, c)).length;
   const insumosDe = c => INSUMOS.filter(i => i.categoriaId === c.id).length;
   const filhos = c => lista.filter(x => x.pai_id === c.id);
   const principal = c => grupoPrincipalProduto(c, lista) || c;
@@ -89,7 +91,7 @@ const nomeUso = u => (USOS.find(x => x[0] === u) || [, u])[1];
       if (d.pai_id && item.id && filhos(item).length) return 'Esta categoria tem subgrupos: ela precisa continuar como grupo principal.';
       if (d.pai_id && item.id && d.ativo && !(lst.find(c => c.id === d.pai_id) || {}).ativo) return 'O grupo principal escolhido está inativo.';
       if (item.id && item.ativo && !d.ativo && filhos(item).some(c => c.ativo)) return 'Este grupo tem subgrupos ativos: mova ou desative os subgrupos antes.';
-      if (item.id && item.ativo && !d.ativo && (produtosDe(item) && PRODUTOS_VENDA.some(p => p.ativo && p.grupo === item.nome) || INSUMOS.some(i => i.ativo && i.categoriaId === item.id)))
+      if (item.id && item.ativo && !d.ativo && (PRODUTOS_VENDA.some(p => p.ativo && daCategoria(p, item)) || INSUMOS.some(i => i.ativo && i.categoriaId === item.id)))
         return 'Esta categoria tem produtos ou insumos ativos: mude a categoria deles ou desative-os antes.';
       if (item.id && d.uso !== item.uso && ((d.uso === 'compra' && produtosDe(item)) || (d.uso === 'venda' && insumosDe(item))))
         return 'Já há ' + (d.uso === 'compra' ? 'produtos de venda' : 'insumos') + ' nesta categoria: use "Venda e compra".';

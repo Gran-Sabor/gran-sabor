@@ -103,7 +103,9 @@ function criarEspelho({ TAB, NOME, CFG = {}, rotulo, marca, antes = [] }) {
   // Devolve true quando vale tentar de novo depois (sem conexão)
   async function erro(t, id, e) {
     const semRede = !e.code || /fetch|network|failed/i.test(e.message || '');
-    if (e.code === '23505') { await conflito(t, id, 'Outro computador gravou o mesmo registro antes de você'); return false; }
+    if (e.code === '23505') { await conflito(t, id, /_cnpj/.test(e.message || '') ? 'Já existe outro cadastro com este CNPJ (talvez incluído agora em outro computador)'
+      : /_codigo/.test(e.message || '') ? 'Já existe outro cadastro com este código nesta unidade (talvez incluído agora em outro computador)'
+      : 'Outro computador gravou o mesmo registro antes de você'); return false; }
     if (semRede) return true;
     forcar.add(chave(t, id));
     popup('Não foi gravado', `Não foi possível gravar ${NOME[t]} no banco: ${e.message}. A tela volta a mostrar o que está gravado.`);

@@ -4,15 +4,19 @@
    (empresa · unidade · busca), os indicadores, a exportação e o
    formulário em popup saem daqui. Sem cfg.salvar trabalha com DADOS DE
    EXEMPLO em memória (nada é gravado); com cfg.salvar (telas ligadas ao
-   banco) grava pelo salvar e a lista vem da casca, ao vivo.
+   banco) grava pelo salvar e a lista vem da casca, ao vivo. Com
+   cfg.espelhado (fornecedores, clientes, centros) a lista é espelho de
+   uma tabela (espelho-banco.js na casca): a tela mexe na lista, avisa, e a
+   casca grava no banco com conferência.
    ===================================================================== */
 function montarCadastro(cfg) {
+  const noBanco = !!cfg.salvar || (!!cfg.espelhado && typeof TELAS_NO_BANCO !== 'undefined' && TELAS_NO_BANCO);
   // A lista é a mesma de todas as abas (dadoComum): nada de cópia própria que fica velha
   let lista = cfg.dados;
   let filtro;
   document.body.innerHTML = `<div class="tela">
     <div class="tela-cab"><h1>${esc(cfg.titulo)}</h1>${cfg.sub ? `<span class="sub">${esc(cfg.sub)}</span>` : ''}
-      <div class="dir">${cfg.salvar ? '' : '<span class="etiqueta exemplo" title="Dados fictícios: nada é gravado">exemplo</span>'}
+      <div class="dir">${noBanco ? '' : '<span class="etiqueta exemplo" title="Dados fictícios: nada é gravado">exemplo</span>'}
         <button type="button" class="btn" id="btnExportar" title="Baixar a lista filtrada em planilha">Exportar</button>
         <button type="button" class="btn btn-pri" id="btnNovo">+ ${esc(cfg.novoRotulo || 'Novo')}</button></div></div>
     <div id="filtros"></div><div id="avisoCadastro">${cfg.aviso || ''}</div>
@@ -21,7 +25,7 @@ function montarCadastro(cfg) {
     <section class="cartao"><div class="cartao-cab"><h2 id="tituloLista">${esc(cfg.tituloLista || 'Lista')}</h2><span class="dir sub" id="contagem"></span></div>
       <div class="rolagem"><table class="tabela clicavel" id="tab"></table></div></section></div>`;
   let aba = 0;
-  filtro = barraFiltros($('filtros'), { aoMudar: desenhar, unidade: cfg.porUnidade !== false, placeholder: cfg.buscaDica || 'Buscar… (atalho: /)' });
+  filtro = barraFiltros($('filtros'), { aoMudar: desenhar, unidade: cfg.porUnidade !== false, empresa: !!cfg.escopo, placeholder: cfg.buscaDica || 'Buscar… (atalho: /)' });
 
   const visiveis = () => lista.filter(l =>
     (!cfg.abas || cfg.abas[aba].filtro(l)) &&
@@ -76,7 +80,7 @@ function montarCadastro(cfg) {
       <div class="form">${secoes.map(s => `<fieldset>${s ? `<legend>${esc(s)}</legend>` : ''}<div class="form-grade">${cfg.campos.filter(c => (c.secao || '') === s).map(campo).join('')}</div></fieldset>`).join('')}
         ${cfg.rodapeForm ? `<div class="form-nota">${cfg.rodapeForm(item)}</div>` : ''}${cfg.extraForm ? `<div id="extraForm">${cfg.extraForm(item)}</div>` : ''}
         <div class="login-msg" id="fMsg" role="alert"></div></div>
-      <div class="janela-rodape"><span class="sub">${cfg.salvar ? 'Grava no banco' : 'Exemplo: as alterações somem ao recarregar'}</span>
+      <div class="janela-rodape"><span class="sub">${noBanco ? 'Grava no banco' : 'Exemplo: as alterações somem ao recarregar'}</span>
         <button type="button" class="btn" data-fechar>Cancelar</button><button type="submit" class="btn btn-pri">Salvar</button></div></form>`;
     const f = v.querySelector('form');
     const fim = () => { v.remove(); document.removeEventListener('keydown', tecla); };

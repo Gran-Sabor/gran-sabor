@@ -13,6 +13,8 @@
 const COM_BANCO = (() => { try { const d = casca().__gsDados || {}; return Array.isArray(d.PRODUTOS_BANCO) || d.RH_BANCO === true; } catch { return false; } })();
 // Insumos reais no banco (a casca monta INSUMOS a partir da tabela): fichas de exemplo, que usam insumos fictícios, saem
 const INSUMOS_DO_BANCO = (() => { try { return (casca().__gsDados || {}).INSUMOS_BANCO === true; } catch { return false; } })();
+// Fornecedores, clientes PJ, centros, notas, estoque... gravados no banco (casca: espelho-banco.js, TELAS_BANCO)
+const TELAS_NO_BANCO = (() => { try { return (casca().__gsDados || {}).TELAS_BANCO === true; } catch { return false; } })();
 function lancamento(nome, criar) {
   return dadoComum(nome, () => { const v = criar(); return COM_BANCO ? (Array.isArray(v) ? [] : {}) : v; });
 }
@@ -21,8 +23,8 @@ function lancamento(nome, criar) {
 // Com o banco, EMPRESAS = empresas reais montadas pelo CNPJ de cada unidade (menu.js · aplicarUnidadesBanco).
 const EMPRESAS = EMPRESAS_BANCO.length ? EMPRESAS_BANCO : [
   { id: 'emp1', nome: 'Empresa 1', razao: 'Empresa Exemplo Um Ltda',   cnpj: '11222333000181', cor: '#b4532a' },
-  { id: 'emp2', nome: 'Empresa 2', razao: 'Empresa Exemplo Dois Ltda', cnpj: '44555666000110', cor: '#2c5f8a' },
-  { id: 'emp3', nome: 'Empresa 3', razao: 'Empresa Exemplo Três Ltda', cnpj: '77888999000150', cor: '#2f7d4f' }
+  { id: 'emp2', nome: 'Empresa 2', razao: 'Empresa Exemplo Dois Ltda', cnpj: '44555666000181', cor: '#2c5f8a' },
+  { id: 'emp3', nome: 'Empresa 3', razao: 'Empresa Exemplo Três Ltda', cnpj: '77888999000181', cor: '#2f7d4f' }
 ];
 // Unidade → empresa: UNIDADE_EMPRESA fica em menu.js (a casca também usa)
 const empresaDe = un => EMPRESAS.find(e => e.id === UNIDADE_EMPRESA[un]);
@@ -74,12 +76,12 @@ const CENTROS = dadoComum('CENTROS', () => [
 /* ---------- Fornecedores ---------- */
 const FORNECEDORES = lancamento('FORNECEDORES', () => [
   ['f1', 'Frigorífico Exemplo Sul',     '12345678000195', 'Carnes',     'SP', 'boleto 14 dias', ['emp1']],
-  ['f2', 'Distribuidora Verde Fresco',  '23456789000107', 'Hortifrúti', 'SP', 'pix na entrega', ['emp1', 'emp2', 'emp3']],
-  ['f3', 'Atacado Mercearia Central',   '34567890000110', 'Mercearia',  'SP', 'boleto 28 dias', ['emp1', 'emp2', 'emp3']],
-  ['f4', 'Bebidas Exemplo Ltda',        '45678901000128', 'Bebidas',    'SP', 'boleto 21 dias', ['emp1', 'emp2', 'emp3']],
-  ['f5', 'Embalagens Modelo',           '56789012000130', 'Embalagens', 'SP', 'boleto 30 dias', ['emp2', 'emp3']],
-  ['f6', 'Gás Exemplo Distribuidora',   '67890123000142', 'Gás',        'SP', 'pix na entrega', ['emp1', 'emp2', 'emp3']],
-  ['f7', 'Escritório Contábil Modelo',  '78901234000155', 'Serviços',   'SP', 'boleto dia 10',  ['emp1', 'emp2', 'emp3']]
+  ['f2', 'Distribuidora Verde Fresco',  '23456789000195', 'Hortifrúti', 'SP', 'pix na entrega', ['emp1', 'emp2', 'emp3']],
+  ['f3', 'Atacado Mercearia Central',   '34567890000130', 'Mercearia',  'SP', 'boleto 28 dias', ['emp1', 'emp2', 'emp3']],
+  ['f4', 'Bebidas Exemplo Ltda',        '45678901000175', 'Bebidas',    'SP', 'boleto 21 dias', ['emp1', 'emp2', 'emp3']],
+  ['f5', 'Embalagens Modelo',           '56789012000100', 'Embalagens', 'SP', 'boleto 30 dias', ['emp2', 'emp3']],
+  ['f6', 'Gás Exemplo Distribuidora',   '67890123000116', 'Gás',        'SP', 'pix na entrega', ['emp1', 'emp2', 'emp3']],
+  ['f7', 'Escritório Contábil Modelo',  '78901234000105', 'Serviços',   'SP', 'boleto dia 10',  ['emp1', 'emp2', 'emp3']]
 ].map(([id, nome, cnpj, categoria, uf, prazo, empresas]) => ({ id, nome, cnpj, categoria, uf, prazo, empresas, contato: '', ativo: true })));
 
 /* ---------- Insumos (o que se compra) ---------- */
@@ -198,11 +200,11 @@ const CONTAS_PAGAR = lancamento('CONTAS_PAGAR', () => (() => {
 /* ---------- Clientes PJ (convênios) e consumo ---------- */
 // fechamento: 'quinzenal' (1-15 e 16-fim) ou 'mensal'; prazo: dias para vencer o boleto
 const CLIENTES_PJ = lancamento('CLIENTES_PJ', () => [
-  ['c1', 'Construtora Exemplo Ltda',      '10111222000130', 'loja1', 'quinzenal', 10, 25],
-  ['c2', 'Clínica Modelo de Saúde',       '20222333000141', 'loja1', 'quinzenal', 15, 12],
-  ['c3', 'Transportadora Fictícia S/A',   '30333444000152', 'loja2', 'quinzenal', 10, 30],
-  ['c4', 'Escritório Contábil Exemplo',   '40444555000163', 'loja3', 'mensal',    10, 8],
-  ['c5', 'Indústria de Peças Modelo',     '50555666000174', 'loja2', 'quinzenal', 7,  40]
+  ['c1', 'Construtora Exemplo Ltda',      '10111222000135', 'loja1', 'quinzenal', 10, 25],
+  ['c2', 'Clínica Modelo de Saúde',       '20222333000172', 'loja1', 'quinzenal', 15, 12],
+  ['c3', 'Transportadora Fictícia S/A',   '30333444000100', 'loja2', 'quinzenal', 10, 30],
+  ['c4', 'Escritório Contábil Exemplo',   '40444555000147', 'loja3', 'mensal',    10, 8],
+  ['c5', 'Indústria de Peças Modelo',     '50555666000184', 'loja2', 'quinzenal', 7,  40]
 ].map(([id, nome, cnpj, unidade, fechamento, prazo, pessoas]) => ({ id, nome, cnpj, unidade, empresa: UNIDADE_EMPRESA[unidade], fechamento, prazo, pessoas, limite: pessoas * 30 * 25, email: '', ativo: true })));
 
 // Consumo do período aberto (sem NFC-e na comanda: a NF-e do período sai no fechamento, com o boleto)
@@ -340,7 +342,7 @@ const PRODUTOS_DO_BANCO = Array.isArray(dadoComum('PRODUTOS_BANCO', () => null))
 const produtoDoBanco = r => {
   const precosUn = {}, precos = {};
   (r.produto_precos || []).filter(x => !x.cancelado_em).forEach(x => { const un = x.unidades?.codigo; if (!un) return; precosUn[un] = Number(x.preco); if (UNIDADE_EMPRESA[un]) precos[UNIDADE_EMPRESA[un]] = Number(x.preco); });
-  return { id: r.id, codigo: r.codigo, nome: r.nome, grupo: r.categoria, un: r.vende_por, perda: 0, comp: [], precos, precosUn,
+  return { id: r.id, codigo: r.codigo, nome: r.nome, grupo: r.categoria, categoriaId: r.categoria_produto_id || null, un: r.vende_por, perda: 0, comp: [], precos, precosUn,
     convenio: !!r.convenio, ativo: !!r.ativo, catFin: r.categoria_financeira_id || null, ...('controla_estoque' in r ? { controlaEstoque: !!r.controla_estoque } : {}), atualizadoEm: r.atualizado_em, doBanco: true };
 };
 // Categoria financeira (receita) da venda de um produto: a do cadastro ou o padrão.

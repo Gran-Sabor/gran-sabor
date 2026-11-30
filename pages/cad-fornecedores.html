@@ -10,9 +10,9 @@
 <body>
 <script src="../assets/js/menu.js?v=19"></script>
 <script src="../assets/js/icones.js?v=1"></script>
-<script src="../assets/js/tela.js?v=6"></script>
-<script src="../assets/js/exemplo.js?v=16"></script>
-<script src="../assets/js/cadastro.js?v=7"></script>
+<script src="../assets/js/tela.js?v=7"></script>
+<script src="../assets/js/exemplo.js?v=17"></script>
+<script src="../assets/js/cadastro.js?v=8"></script>
 <script>
 const CATS = ['Carnes', 'Hortifrúti', 'Mercearia', 'Bebidas', 'Embalagens', 'Gás', 'Serviços', 'Manutenção', 'Outros'];
 montarCadastro({
@@ -20,7 +20,7 @@ montarCadastro({
   novoRotulo: 'Novo fornecedor', tituloLista: 'Fornecedores', porUnidade: false,
   buscaDica: 'Buscar por nome, CNPJ, categoria… (atalho: /)',
   dados: FORNECEDORES, tabela: 'fornecedores',
-  aviso: COM_BANCO ? '<div class="aviso">Os exemplos foram tirados. O cadastro de fornecedores ainda não grava no banco: o que for incluído aqui some ao recarregar. Ele entra no banco num próximo pacote.</div>' : '',
+  espelhado: true,   // com o banco: tabela fornecedores (ao vivo, com conferência)
   escopo: l => ({ empresa: l.empresas }),
   colunas: [
     { campo: 'nome', titulo: 'Fornecedor', fmt: v => `<b>${esc(v)}</b>` },
@@ -46,7 +46,9 @@ montarCadastro({
     { campo: 'contato', titulo: 'Contato (nome, telefone, e-mail)', tipo: 'texto-longo', larg: 'c12', secao: 'Contato' }
   ],
   novo: f => ({ categoria: 'Outros', empresas: f.empresa ? [f.empresa] : EMPRESAS.map(e => e.id), ativo: true }),
-  validar: d => d.cnpj && ![11, 14].includes(d.cnpj.length) ? 'CNPJ (14) ou CPF (11) incompleto.' : ''
+  // Dígito conferido e sem repetir: o XML acha o fornecedor pelo CNPJ (o banco também recusa repetido)
+  validar: (d, item, lista) => erroDoc(d.cnpj) || (d.cnpj && lista.some(x => x.id !== item.id && x.cnpj === d.cnpj)
+    ? `Já existe fornecedor com este CNPJ/CPF: ${lista.find(x => x.id !== item.id && x.cnpj === d.cnpj).nome}.` : '')
 });
 </script>
 </body>

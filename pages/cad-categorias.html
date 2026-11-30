@@ -13,9 +13,9 @@
 <script src="../assets/js/banco.js?v=1"></script>
 <script src="../assets/js/menu.js?v=19"></script>
 <script src="../assets/js/icones.js?v=1"></script>
-<script src="../assets/js/tela.js?v=6"></script>
-<script src="../assets/js/exemplo.js?v=16"></script>
-<script src="../assets/js/cadastro.js?v=7"></script>
+<script src="../assets/js/tela.js?v=7"></script>
+<script src="../assets/js/exemplo.js?v=17"></script>
+<script src="../assets/js/cadastro.js?v=8"></script>
 <script src="../assets/js/financeiro.js?v=3"></script>
 <script src="../assets/js/plano-dre.js?v=2"></script>
 <script>
@@ -35,15 +35,25 @@ const ordemCod = (a, b) => String(a.codigo).localeCompare(String(b.codigo), 'pt-
 (async () => {
   const REAL = await FIN.usar();
   const lista = REAL ? FIN.categorias() : CATEGORIAS;
-  const usoDe = REAL ? id => FIN.L('contas_pagar').filter(c => c.categoria_id === id).length + FIN.L('contas_receber').filter(c => c.categoria_id === id).length : () => 0;
+  // Lançamentos por categoria: uma passada pelas contas (refeita só quando as contas mudam), não uma por linha
+  let cacheUso = { chave: '', mapa: new Map() };
+  const usoDe = REAL ? id => {
+    const cp = FIN.L('contas_pagar'), cr = FIN.L('contas_receber'), chave = cp.length + '|' + cr.length + '|' + (cp[0]?.atualizado_em || '') + (cr[0]?.atualizado_em || '');
+    if (cacheUso.chave !== chave || cacheUso.cp !== cp || cacheUso.cr !== cr) {
+      const m = new Map(); [...cp, ...cr].forEach(c => { if (c.categoria_id) m.set(c.categoria_id, (m.get(c.categoria_id) || 0) + 1); });
+      cacheUso = { chave, cp, cr, mapa: m };
+    }
+    return cacheUso.mapa.get(id) || 0;
+  } : () => 0;
+  // Usada em algum lugar (contas, produtos do cardápio, insumos)? Então o tipo (receita/despesa) não muda
+  const usoTotal = id => usoDe(id) + PRODUTOS_VENDA.filter(p => p.catFin === id).length + (typeof INSUMOS !== 'undefined' ? INSUMOS.filter(i => i.catFin === id).length : 0);
+  const PADRAO_VENDA = ['1.01', '1.02'];   // categorias padrão da venda (CATEGORIA_VENDA_PADRAO): não se inativam
+  const confirmouDre = new Set();
   if (REAL) FIN.garantir('contas_pagar', 'contas_receber').then(() => avisarMudanca('categorias_financeiras')).catch(() => {});
   // Grupos têm cadastro próprio (Cadastros › Grupos financeiros); sem a tabela ainda, o grupo segue como texto
   const GRUPOS = REAL && await FIN.garantir('grupos_financeiros').then(() => true).catch(() => false);
   const grupos = () => FIN.L('grupos_financeiros').slice().sort((a, b) => a.numero - b.numero);
   const grupoDe = id => grupos().find(g => g.id === id);
-  // código automático e sequencial: o último do grupo + 1 (ex.: 5.16 → 5.17); o banco confere de novo ao gravar
-  const proximoCodigo = n => { const ult = Math.max(0, ...lista.filter(x => String(x.codigo).split('.')[0] === String(n)).map(x => Number(String(x.codigo).split('.')[1]) || 0));
-    return `${n}.${String(ult + 1).padStart(2, '0')}`; };
   montarCadastro({
     titulo: 'Categorias financeiras', sub: 'Plano de contas gerencial · usado em contas a pagar, a receber e no resultado',
     novoRotulo: 'Nova categoria', tituloLista: 'Categorias por grupo', porUnidade: false,
@@ -86,9 +96,20 @@ const ordemCod = (a, b) => String(a.codigo).localeCompare(String(b.codigo), 'pt-
     validar: (d, item, lista) => {
       if (GRUPOS) {
         const g = grupoDe(d.grupo_id); if (!g) return 'Escolha o grupo.';
-        if (!item.id) d.codigo = proximoCodigo(g.numero);
         d.grupo = g.nome;
       }
+      if (REAL && item.id) {
+        const usos = usoTotal(item.id);
+        if (d.tipo !== item.tipo && usos) return `Esta categoria já tem ${numero(usos)} uso(s) (contas, produtos ou insumos): ela não pode virar ${TIPO[d.tipo].toLowerCase()}, senão o histórico muda de lado. Crie uma categoria nova.`;
+        if (item.ativo && !d.ativo && PADRAO_VENDA.includes(item.codigo)) return `${item.codigo} é a categoria padrão da venda${item.codigo === '1.02' ? ' de convênio' : ''}: ela não pode ser desativada.`;
+        if (GRUPOS && d.grupo_id !== item.grupo_id && PADRAO_VENDA.includes(item.codigo)) return `${item.codigo} é a categoria padrão da venda: ela não muda de grupo (o código mudaria).`;
+        if (linhaDre(d.dre) !== linhaDre(item.dre) && usoDe(item.id) && !confirmouDre.has(item.id)) {
+          confirmouDre.add(item.id);
+          return `Atenção: esta categoria tem ${numero(usoDe(item.id))} lançamento(s). Mudar a linha da DRE muda também os resultados já fechados. Se é isso mesmo, clique em Salvar de novo.`;
+        }
+      }
+      // Com grupos, categoria nova: o banco dá o código (o último do grupo + 1, com trava: duas pessoas ao mesmo tempo não colidem)
+      if (GRUPOS && !item.id) return REAL && lista.some(c => c.tipo === d.tipo && normalizar(c.grupo) === normalizar(d.grupo) && normalizar(c.nome) === normalizar(d.nome)) ? 'Já existe uma categoria com esse nome nesse grupo.' : '';
       return !(REAL ? /^\d{1,2}\.\d{2,3}$/ : /^\d\.\d{2}$/).test(d.codigo || item.codigo) ? 'Código no formato 0.00 (ex.: 5.05).'
       : !item.id && lista.some(c => c.codigo === d.codigo) ? 'Já existe uma categoria com esse código.'
       : REAL && lista.some(c => c.id !== item.id && c.tipo === d.tipo && normalizar(c.grupo) === normalizar(d.grupo) && normalizar(c.nome) === normalizar(d.nome)) ? 'Já existe uma categoria com esse nome nesse grupo.' : '';
@@ -97,13 +118,16 @@ const ordemCod = (a, b) => String(a.codigo).localeCompare(String(b.codigo), 'pt-
     salvar: REAL ? async (d, item) => {
       // com grupos: o banco acerta o nome do grupo e, se o grupo mudou, o código (próximo livre no grupo novo)
       const reg = { nome: d.nome, grupo: d.grupo, tipo: d.tipo, natureza: d.natureza, dre: d.dre, alocacao: d.alocacao || 'unidade', ativo: d.ativo, ...(GRUPOS ? { grupo_id: d.grupo_id } : {}) };
+      // erro do banco em português
+      const erro = e => /duplicate|unique/i.test(e.message) ? (/codigo/.test(e.message) ? 'Outra pessoa criou uma categoria com este código agora mesmo. Clique em Salvar de novo.' : 'Já existe uma categoria com esse nome nesse grupo.')
+        : e.code === 'P0001' ? e.message : /permission|row-level|policy/i.test(e.message) ? 'Seu perfil não pode mudar o plano de contas.' : 'Não foi possível gravar: ' + e.message;
       if (!item) {
-        const { error } = await db.from('categorias_financeiras').insert({ ...reg, codigo: d.codigo });
-        if (error) return 'Não foi possível gravar: ' + error.message;
+        const { error } = await db.from('categorias_financeiras').insert({ ...reg, codigo: GRUPOS ? '' : d.codigo });
+        if (error) return erro(error);
       } else {
         // só grava se ninguém mudou a categoria desde que o formulário abriu
         const { data, error } = await db.from('categorias_financeiras').update(reg).eq('id', item.id).eq('atualizado_em', item.atualizado_em).select('id');
-        if (error) return 'Não foi possível gravar: ' + error.message;
+        if (error) return erro(error);
         if (!data.length) { await FIN.gravou('categorias_financeiras'); return 'Esta categoria mudou em outra tela enquanto o formulário estava aberto. Nada foi feito: feche e confira.'; }
       }
       await FIN.gravou('categorias_financeiras');

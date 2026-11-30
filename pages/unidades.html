@@ -82,7 +82,7 @@
 <script src="../assets/js/banco.js?v=1"></script>
 <script src="../assets/js/menu.js?v=19"></script>
 <script src="../assets/js/icones.js?v=1"></script>
-<script src="../assets/js/tela.js?v=6"></script>
+<script src="../assets/js/tela.js?v=7"></script>
 <script>
 const TIPOS = { loja: 'Loja', central: 'Central de carnes', escritorio: 'Escritório' };
 const REGIMES = { simples: 'Simples Nacional', presumido: 'Lucro Presumido', real: 'Lucro Real' };
@@ -104,13 +104,7 @@ let lista = [];
 
 /* ---------- CNPJ (numérico e o novo alfanumérico) ---------- */
 const limparCnpj = s => String(s || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
-function cnpjValido(c) {
-  if (!/^[0-9A-Z]{12}[0-9]{2}$/.test(c) || /^(\w)\1{13}$/.test(c)) return false;
-  const dv = n => { let soma = 0, peso = n - 7;
-    for (let i = 0; i < n; i++) { soma += (c.charCodeAt(i) - 48) * peso; peso = peso === 2 ? 9 : peso - 1; }
-    const r = soma % 11; return r < 2 ? 0 : 11 - r; };
-  return dv(12) === +c[12] && dv(13) === +c[13];
-}
+// cnpjValido mora em tela.js (o mesmo para unidades, fornecedores e clientes)
 const fmtCnpj = c => { c = limparCnpj(c); return c.length === 14 ? `${c.slice(0, 2)}.${c.slice(2, 5)}.${c.slice(5, 8)}/${c.slice(8, 12)}-${c.slice(12)}` : c; };
 const fmtCep = c => { c = String(c || '').replace(/\D/g, ''); return c.length === 8 ? c.slice(0, 5) + '-' + c.slice(5) : c; };
 const faltando = u => !u.ativo || u.tipo === 'escritorio' ? [] : Object.keys(OBRIGATORIOS).filter(k => !u[k]);
