@@ -30,10 +30,10 @@
   </div>
 </div>
 
-<script src="../assets/js/menu.js?v=19"></script>
+<script src="../assets/js/menu.js?v=20"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
-<script src="../assets/js/exemplo.js?v=17"></script>
+<script src="../assets/js/exemplo.js?v=18"></script>
 <script src="../assets/js/cadastro.js?v=8"></script>
 <script>
 /* Regras (exemplo):
@@ -148,7 +148,7 @@ $('btnExportar').onclick = () => exportarCSV('fichas-tecnicas', ['Código', 'Pre
   fichas.filter(f => casaBusca(textoBusca(f), filtro.busca)).flatMap(f => f.itens.map(it => { const i = insumo(it.insumo);
     return [f.codigo, f.nome, f.grupo, numero(f.rende, 2), i.nome, numero(it.qtd, 3), i.un, numero(it.fc, 2), numero(i.custo, 2), numero(it.qtd * i.custo, 2), numero(custoFicha(f).kg, 2)]; })));
 // Custo do insumo mudou (nota de entrada) ou ficha/produto mudou em outra aba: recalcula sozinho
-vigiarDados(['fichas', 'insumos', 'produtos'], desenhar);
+vigiarDados(['fichas', 'insumos', 'produtos', 'produto_composicao'], desenhar);
 desenhar();
 </script>
 </body>

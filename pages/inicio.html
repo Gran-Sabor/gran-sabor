@@ -55,10 +55,10 @@
   </div>
 </div>
 
-<script src="../assets/js/menu.js?v=19"></script>
+<script src="../assets/js/menu.js?v=20"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
-<script src="../assets/js/exemplo.js?v=17"></script>
+<script src="../assets/js/exemplo.js?v=18"></script>
 <script src="../assets/js/vendas.js?v=6"></script>
 <script src="../assets/js/folha.js?v=5"></script>
 <script src="../assets/js/escala.js?v=3"></script>
@@ -228,7 +228,7 @@ function desenhar(un) {
 let unAtual = unidadeAtual();
 desenhar(unAtual); avisarSino();
 aoTrocarUnidade(un => { unAtual = un; desenhar(un); });
-vigiarDados(['vendas', 'caixas', 'estoque', 'contas_pagar', 'consumos_pj', 'fechamentos_pj', 'produtos', 'fichas', 'insumos',
+vigiarDados(['vendas', 'caixas', 'estoque', 'contas_pagar', 'consumos_pj', 'fechamentos_pj', 'produtos', 'produto_composicao', 'fichas', 'insumos',
   'colaboradores', 'ferias', 'contratos_experiencia', 'escala_dias', 'lancamentos', 'unidades'], () => { desenhar(unAtual); avisarSino(); });
 if (PRAZOS.NO_BANCO) PRAZOS.garantir().then(() => { desenhar(unAtual); avisarSino(); }).catch(e => console.warn(e));
 </script>

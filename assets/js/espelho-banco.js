@@ -170,14 +170,16 @@ const TELAS_BANCO = criarEspelho({
   rotulo: 'cadastros e lançamentos', marca: 'TELAS_BANCO',
   TAB: { fornecedores: 'FORNECEDORES', clientes_pj: 'CLIENTES_PJ', centros: 'CENTROS', consumos_pj: 'CONSUMOS_PJ', fechamentos_pj: 'FECHAMENTOS_PJ',
     receber_outros: 'RECEBER_OUTROS', notas_entrada: 'NOTAS_ENTRADA', compra_itens: 'COMPRA_ITENS', transferencias: 'TRANSFERENCIAS', estoque: 'ESTOQUE',
-    fichas: 'FICHAS', pagamentos_13: 'PAGAMENTOS_13', taxas_contrato: 'TAXAS_CONTRATO', extrato_cartoes: 'EXTRATO_CARTOES', comandas: 'COMANDAS', regra_consumo: 'REGRA_CONSUMO' },
+    fichas: 'FICHAS', pagamentos_13: 'PAGAMENTOS_13', taxas_contrato: 'TAXAS_CONTRATO', extrato_cartoes: 'EXTRATO_CARTOES', comandas: 'COMANDAS', regra_consumo: 'REGRA_CONSUMO',
+    produto_composicao: 'PRODUTO_COMPOSICAO' },
   NOME: { fornecedores: 'o fornecedor', clientes_pj: 'o cliente PJ', centros: 'o centro de custo', consumos_pj: 'o consumo do convênio', fechamentos_pj: 'o fechamento PJ',
     receber_outros: 'o recebível', notas_entrada: 'a nota de entrada', compra_itens: 'os itens da compra', transferencias: 'a transferência', estoque: 'o saldo de estoque',
     fichas: 'a ficha técnica', pagamentos_13: 'o pagamento do 13º', taxas_contrato: 'a taxa da maquininha', extrato_cartoes: 'o extrato do cartão', comandas: 'a comanda',
-    regra_consumo: 'a regra do consumo interno' },
+    regra_consumo: 'a regra do consumo interno', produto_composicao: 'a composição do produto' },
   CFG: {
     estoque: { id: o => (o.insumo + '@' + o.local).slice(0, 120) },   // um saldo por insumo e local: dois computadores não criam dois
     compra_itens: { mapa: true },                                     // nota → itens
-    regra_consumo: { mapa: true, padrao: { pctSalario: 20, teto: 400 } }
+    regra_consumo: { mapa: true, padrao: { pctSalario: 20, teto: 400 } },
+    produto_composicao: { mapa: true }                                // produto → { perda, comp }
   }
 });

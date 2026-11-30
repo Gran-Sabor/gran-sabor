@@ -30,10 +30,10 @@
   </div>
 </div>
 
-<script src="../assets/js/menu.js?v=19"></script>
+<script src="../assets/js/menu.js?v=20"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
-<script src="../assets/js/exemplo.js?v=17"></script>
+<script src="../assets/js/exemplo.js?v=18"></script>
 <script src="../assets/js/vendas.js?v=6"></script>
 <script src="../assets/js/cadastro.js?v=8"></script>
 <script>
@@ -116,7 +116,7 @@ $('btnExportar').onclick = () => exportarCSV(`vendas-${filtro.de}-a-${filtro.ate
   doPeriodo().map(v => [nomeEmpresa(v.empresa), nomeUnidade(v.unidade), v.pdv, dataBR(v.data + 'T12:00'), v.hora, VENDA.TIPOS[VENDA.tipo(v)].nome, v.nota ? v.nota.numero : '', v.nota ? v.nota.serie : '', v.nota ? v.nota.chave : '', statusDe(v),
     v.itens.map(i => `${i.nome} ${i.un === 'kg' ? numero(i.qtd, 3) + ' kg' : numero(i.qtd)}`).join(' | '), numero(v.desconto || 0, 2), numero(VENDA.total(v), 2),
     v.pagamentos.map(p => `${VENDA.forma(p.forma).nome} ${numero(p.valor, 2)}`).join(' | '), v.pj ? (CLIENTES_PJ.find(c => c.id === v.pj) || {}).nome : v.colab ? (COLABORADORES.find(c => c.id === v.colab) || {}).nome : v.motivoCortesia || '', v.operador]));
-vigiarDados(['vendas', 'produtos', 'fichas', 'insumos', 'colaboradores', 'categorias_financeiras'], desenhar);
+vigiarDados(['vendas', 'produtos', 'produto_composicao', 'fichas', 'insumos', 'colaboradores', 'categorias_financeiras'], desenhar);
 desenhar();
 </script>
 </body>

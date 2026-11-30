@@ -48,7 +48,7 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   Contas a pagar da folha (adiantamento, salários, INSS, FGTS) saem de `FOLHA.criarContas` com chave fixa (não duplica).
 - Tudo o que era só memória agora é tabela (revisão 1.2, `TELAS_BANCO` em espelho-banco.js, mesmo formato `id` + `dados` jsonb):
   fornecedores, clientes_pj, centros, consumos_pj, fechamentos_pj, receber_outros, notas_entrada, compra_itens (mapa nota → itens),
-  transferencias, estoque (id = insumo@local), fichas, pagamentos_13, taxas_contrato, extrato_cartoes, comandas, regra_consumo (mapa).
+  transferencias, estoque (id = insumo@local), fichas, pagamentos_13, taxas_contrato, extrato_cartoes, comandas, regra_consumo (mapa), produto_composicao (mapa).
   A tabela tem o MESMO nome do `avisarMudanca` da tela. Lista nova em memória = tabela nova na migração + entrada em `TELAS_BANCO`.
   Tela de cadastro sobre lista espelhada: `montarCadastro({ espelhado: true })` (some a etiqueta "exemplo" quando `TELAS_NO_BANCO`).
   Único no banco: índice parcial em `dados->>'cnpj'` (fornecedores, clientes_pj) e em unidade + código (centros), só não cancelados.
@@ -59,6 +59,17 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   estiver em "Sem categoria"; `vende_por` fica); sem 1.01/1.02 a importação para e sugere criá-las ali. Produto pertence à categoria
   pelo id (`categoriaId`). Categoria financeira: o banco dá o código (trava por grupo), usada não troca de tipo e 1.01/1.02 não se
   desativam (gatilho `categoria_financeira_proteger`).
+- Notas de entrada pelo XML (revisão grupo 3, `pages/compras-xml.html`): a tela lê o XML e confere (modelo 55, saída do emitente,
+  autorizada, destino pelo CNPJ REAL gravado nas unidades, nota repetida); todo item precisa de insumo e fator; forma de pagamento e
+  parcelas (vencimento + valor somando a nota) são obrigatórias quando o XML não traz. A gravação é UMA função do banco, tudo ou nada:
+  `lancar_nota_entrada(p)` grava nota (`notas_entrada`, chave e fornecedor+série+número únicos), itens (`nota_itens`, histórico tipado
+  para indicadores), XML original (`notas_entrada_xml`), fornecedor (cadastra se novo), código do fornecedor/EAN + fator em
+  `insumo_codigos`, estoque + `estoque_movimentos` (saldo e custo antes/depois), custo médio ponderado, contas a pagar por parcela ×
+  categoria (`origem 'xml'`, chave `xml|nota|parcela|categoria`) e `compra_itens` (central). `cancelar_nota_entrada(id, motivo)` estorna
+  tudo: contas em aberto canceladas, parcela paga vira acerto em contas a receber, estoque e custo voltam. Conta de origem `xml` não se
+  cancela nem muda de valor em Contas a pagar: cancela-se a nota.
+- Composição do produto (ficha técnica › produto): `produto_composicao` (mapa espelhado `PRODUTO_COMPOSICAO`, id = produto, `{ perda, comp }`).
+  `produtoDoBanco` lê `comp`/`perda` por getter (mudou em outra tela, custo/CMV acompanham); edita-se no "Editar" do produto real.
 - PDV no banco: `caixas` e `vendas` (registro inteiro em `dados` jsonb, colunas de busca calculadas). `assets/js/caixas-banco.js`
   (na casca) carrega CAIXAS/VENDAS antes das abas, grava o que as telas mudaram (ao ouvir `avisarMudanca('caixas'|'vendas')`)
   com conferência e aplica o Realtime no mesmo objeto. Um PDV só tem um caixa aberto (índice único). Início mostra "Caixas agora".

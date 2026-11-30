@@ -28,10 +28,10 @@
   </div>
 </div>
 
-<script src="../assets/js/menu.js?v=19"></script>
+<script src="../assets/js/menu.js?v=20"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
-<script src="../assets/js/exemplo.js?v=17"></script>
+<script src="../assets/js/exemplo.js?v=18"></script>
 <script src="../assets/js/cadastro.js?v=8"></script>
 <script>
 /* Regras (exemplo, a confirmar com a Gran Sabor):
@@ -116,13 +116,13 @@ function detalhe(i) {
   const movs = TRANSFERENCIAS.filter(t => t.itens.some(it => it.insumo === i.id)).flatMap(t => { const it = t.itens.find(x => x.insumo === i.id);
     return [{ data: t.data, local: t.origem, tipo: `Transferência ${t.numero} para ${nomeUnidade(t.destino)}`, q: -it.enviada },
       ...(it.recebida != null ? [{ data: t.data, local: t.destino, tipo: `Recebido de ${nomeUnidade(t.origem)} (${t.numero})${it.recebida !== it.enviada ? ' · faltou ' + qtd(it.enviada - it.recebida, i.id) : ''}`, q: it.recebida }] : [])]; });
-  Object.entries(COMPRA_ITENS).forEach(([n, its]) => its.filter(([x]) => x === i.id).forEach(([, q]) => { const nota = NOTAS_ENTRADA.find(z => z.id === n);
+  Object.entries(COMPRA_ITENS).forEach(([n, its]) => its.filter(([x]) => x === i.id).forEach(([, q]) => { const nota = NOTAS_ENTRADA.find(z => z.id === n); if (!nota) return;
     movs.push({ data: nota.emissao, local: nota.unidade, tipo: `Compra NF ${nota.numero}`, q }); }));
   movs.sort((a, b) => b.data.localeCompare(a.data));
   janela(`${i.nome} · ${i.codigo}`, `
     <div class="sub-tit">Saldo por local</div>
     <table class="tabela"><thead><tr><th>Local</th><th>Empresa</th><th class="num">Saldo</th><th class="num">Mínimo</th><th class="num">Valor</th></tr></thead><tbody>
-    ${LOCAIS_ESTOQUE.map(l => { const e = saldo(i.id, l); return `<tr><td>${esc(nomeUnidade(l))}</td><td>${etqEmpresa(UNIDADE_EMPRESA[l])}</td>
+    ${LOCAIS_ESTOQUE.map(l => { const e = saldo(i.id, l) || { saldo: 0, min: 0 }; return `<tr><td>${esc(nomeUnidade(l))}</td><td>${etqEmpresa(UNIDADE_EMPRESA[l])}</td>
       <td class="num${abaixo(e) ? ' desce' : ''}">${qtd(e.saldo, i.id)}</td><td class="num">${qtd(e.min, i.id)}</td><td class="num">${reais(e.saldo * i.custo)}</td></tr>`; }).join('')}</tbody></table>
     <div class="sub-tit">Últimos movimentos</div>
     <table class="tabela"><thead><tr><th>Data</th><th>Local</th><th>Movimento</th><th class="num">Qtd.</th></tr></thead><tbody>

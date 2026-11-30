@@ -13,6 +13,7 @@
     <div class="dir"><span class="etiqueta exemplo" title="Dados fictícios: nada é gravado">exemplo</span>
       <button type="button" class="btn" id="btnExportar">Exportar</button></div></div>
   <div id="filtros"></div>
+  <div id="avisoNota"></div>
   <section class="kpis" id="kpis"></section>
   <div class="grade-2 largo">
     <section class="cartao"><div class="cartao-cab"><h2>Notas lançadas</h2><span class="dir sub" id="contagem"></span></div>
@@ -30,172 +31,330 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=19"></script>
+<script src="../assets/js/menu.js?v=20"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
-<script src="../assets/js/exemplo.js?v=17"></script>
+<script src="../assets/js/exemplo.js?v=18"></script>
 <script src="../assets/js/cadastro.js?v=8"></script>
 <script>
-// Mesma lista de todas as abas. O nome do fornecedor vem sempre do cadastro (se mudar lá, muda aqui)
+/* =====================================================================
+   Notas de entrada pelo XML (NF-e do fornecedor)
+   Com o banco, a nota entra INTEIRA numa ação só, dentro do banco (função lancar_nota_entrada: tudo ou nada):
+   nota com itens e totais + XML original, fornecedor (cadastra se novo), código do fornecedor e fator no
+   insumo, contas a pagar por parcela e categoria, estoque com histórico, custo médio e itens para dividir a
+   compra da central. Cancelar estorna a cadeia toda (cancelar_nota_entrada). Sem banco: demonstração.
+   ===================================================================== */
 const notas = NOTAS_ENTRADA;
-const fornNome = n => (FORNECEDORES.find(f => f.id === n.fornecedor) || {}).nome || n.fornNome || '—';
-const vinculos = {};   // "CNPJfornecedor|código do produto" → insumo (lembra para as próximas notas)
-const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, periodo: true, placeholder: 'Fornecedor, número, CNPJ… (atalho: /)' });
+const REAL = TELAS_NO_BANCO && INSUMOS_DO_BANCO && !!db;
+const DB = () => { try { return casca().dadosBanco; } catch { return null; } };
+const listaBanco = t => (REAL && DB()?.lista(t)) || [];
+if (REAL) { janela.nota = 'Grava no banco'; document.querySelector('.etiqueta.exemplo')?.remove();
+  DB()?.garantir('insumo_codigos', 'categorias_financeiras', 'categorias_produto', 'contas_pagar').then(() => desenhar()).catch(() => {}); }
+const fornecedorDe = n => FORNECEDORES.find(f => f.id === n.fornecedor);
+const fornNome = n => (fornecedorDe(n) || {}).nome || n.fornNome || n.emitNome || '—';
+const qtdItens = n => Array.isArray(n.itens) ? n.itens.length : n.itens;
+const qtdParcelas = n => Array.isArray(n.parcelas) ? n.parcelas.length : n.parcelas;
+const vinculos = {};   // só no modo demonstração: "CNPJ|código" → insumo
+// número digitado ou do XML: "1,5" e "1.5" valem 1,5; "1.234,56" vale 1234,56; o que não é número fica NaN (não vira 1)
+const numBR = x => { let t = String(x ?? '').trim(); if (!t) return NaN; if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.'); const v = Number(t); return Number.isFinite(v) ? v : NaN; };
+const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, periodo: true, placeholder: 'Fornecedor, CNPJ, número, item… (atalho: /)' });
+const catFin = id => listaBanco('categorias_financeiras').find(c => c.id === id) || CATEGORIAS.find(c => c.id === id);
 
-function desenhar() {
-  const v = notas.filter(n => noFiltro(filtro, n) && (!filtro.de || n.emissao >= filtro.de) && (!filtro.ate || n.emissao <= filtro.ate)
-    && casaBusca([fornNome(n), n.numero, n.chave, nomeEmpresa(n.empresa), nomeUnidade(n.unidade), numero(n.valor, 2)].join(' '), filtro.busca))
+function visiveis() {
+  return notas.filter(n => noFiltro(filtro, n) && (!filtro.de || n.emissao >= filtro.de) && (!filtro.ate || n.emissao <= filtro.ate)
+    && casaBusca([fornNome(n), n.emitCnpj, fmtDoc(n.emitCnpj), (fornecedorDe(n) || {}).cnpj, n.numero, n.chave, nomeEmpresa(n.empresa), nomeUnidade(n.unidade), numero(n.valor, 2),
+      ...(Array.isArray(n.itens) ? n.itens.map(i => i.nome + ' ' + (i.insumoNome || '')) : [])].join(' '), filtro.busca))
     .sort((a, b) => b.emissao.localeCompare(a.emissao));
-  const soma = l => l.reduce((a, n) => a + n.valor, 0);
+}
+function desenhar() {
+  const v = visiveis(), soma = l => l.reduce((a, n) => a + n.valor, 0);
   $('kpis').innerHTML = [
     ['Notas no período', v.length, reais(soma(v))],
-    ['Falta vincular itens', v.filter(n => n.situacao !== 'lançada').length, v.some(n => n.situacao !== 'lançada') ? '<span class="desce">estoque e custo esperando</span>' : 'tudo ligado'],
+    ['Fornecedores', new Set(v.map(fornNome)).size, 'no período'],
     ...EMPRESAS.map(e => [e.nome, reais(soma(v.filter(n => n.empresa === e.id))), `${v.filter(n => n.empresa === e.id).length} nota(s)`])
   ].map(([t, val, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${val}</div><div class="kpi-ctx">${c}</div></div>`).join('');
-  $('contagem').textContent = `${v.length} nota(s)`;
+  $('contagem').textContent = `${v.length} nota(s) · clique para ver ou cancelar`;
   $('tab').innerHTML = `<thead><tr><th>Emissão</th><th>Nota</th><th>Fornecedor</th><th>Empresa · entrada em</th><th class="num">Itens</th><th class="num">Valor</th><th>Parcelas</th><th>Situação</th></tr></thead><tbody>${
-    v.map(n => `<tr><td class="mono">${dataBR(n.emissao + 'T12:00')}</td><td class="mono">${esc(n.numero)}/${esc(n.serie)}</td><td><b>${esc(fornNome(n))}</b></td>
-      <td>${etqEmpresa(n.empresa)} <small class="sub">${esc(nomeUnidade(n.unidade))}</small></td><td class="num">${n.itens}</td><td class="num">${reais(n.valor)}</td><td>${n.parcelas}×</td>
+    v.map(n => `<tr data-id="${esc(n.id)}" tabindex="0"><td class="mono">${dataBR(n.emissao + 'T12:00')}</td><td class="mono">${esc(n.numero)}/${esc(n.serie)}</td><td><b>${esc(fornNome(n))}</b></td>
+      <td>${etqEmpresa(n.empresa)} <small class="sub">${esc(nomeUnidade(n.unidade))}</small></td><td class="num">${qtdItens(n)}</td><td class="num">${reais(n.valor)}</td><td>${qtdParcelas(n)}×</td>
       <td>${n.situacao === 'lançada' ? '<span class="etiqueta completa">lançada</span>' : `<span class="etiqueta pendente">${esc(n.situacao)}</span>`}</td></tr>`).join('')
     || '<tr><td colspan="8" class="vazio">Nenhuma nota com esses filtros.</td></tr>'}</tbody>`;
 }
 
-/* ---------- Leitura do XML da NF-e ---------- */
+/* ---------- Leitura do XML da NF-e (tudo o que importa para custo, pagamento e histórico) ---------- */
 function lerXML(texto) {
   const doc = new DOMParser().parseFromString(texto, 'text/xml');
   if (doc.querySelector('parsererror')) throw new Error('Arquivo não é um XML válido.');
   const inf = doc.getElementsByTagName('infNFe')[0];
   if (!inf) throw new Error('Este XML não é de uma NF-e.');
   const t = (el, tag) => el?.getElementsByTagName(tag)[0]?.textContent?.trim() || '';
+  const v = (el, tag) => Number(t(el, tag)) || 0;
   const emit = inf.getElementsByTagName('emit')[0], dest = inf.getElementsByTagName('dest')[0], ide = inf.getElementsByTagName('ide')[0];
+  const tot = inf.getElementsByTagName('ICMSTot')[0], prot = doc.getElementsByTagName('infProt')[0];
   return {
-    chave: (inf.getAttribute('Id') || '').replace(/^NFe/, ''),
-    numero: t(ide, 'nNF'), serie: t(ide, 'serie'), emissao: (t(ide, 'dhEmi') || t(ide, 'dEmi')).slice(0, 10),
-    emitCnpj: t(emit, 'CNPJ') || t(emit, 'CPF'), emitNome: t(emit, 'xNome'), emitUF: t(emit, 'UF'),
+    chave: (inf.getAttribute('Id') || '').replace(/^NFe/, ''), versao: inf.getAttribute('versao') || '',
+    numero: t(ide, 'nNF'), serie: t(ide, 'serie'), modelo: t(ide, 'mod'), tpNF: t(ide, 'tpNF'), natOp: t(ide, 'natOp'),
+    emissao: (t(ide, 'dhEmi') || t(ide, 'dEmi')).slice(0, 10),
+    emitCnpj: t(emit, 'CNPJ') || t(emit, 'CPF'), emitNome: t(emit, 'xNome'), emitUF: t(emit, 'UF'), emitIE: t(emit, 'IE'),
     destCnpj: t(dest, 'CNPJ') || t(dest, 'CPF'), destNome: t(dest, 'xNome'),
-    valor: Number(t(inf.getElementsByTagName('ICMSTot')[0], 'vNF')),
-    itens: [...inf.getElementsByTagName('det')].map(d => { const p = d.getElementsByTagName('prod')[0];
-      return { codigo: t(p, 'cProd'), nome: t(p, 'xProd'), ncm: t(p, 'NCM'), cfop: t(p, 'CFOP'), un: t(p, 'uCom'), qtd: Number(t(p, 'qCom')), vun: Number(t(p, 'vUnCom')), total: Number(t(p, 'vProd')) }; }),
-    parcelas: [...inf.getElementsByTagName('dup')].map(d => ({ numero: t(d, 'nDup'), vencimento: t(d, 'dVenc'), valor: Number(t(d, 'vDup')) }))
+    cStat: t(prot, 'cStat'), motivo: t(prot, 'xMotivo'), protocolo: t(prot, 'nProt'),
+    valor: v(tot, 'vNF'),
+    totais: { produtos: v(tot, 'vProd'), desconto: v(tot, 'vDesc'), frete: v(tot, 'vFrete'), seguro: v(tot, 'vSeg'), outros: v(tot, 'vOutro'), ipi: v(tot, 'vIPI'), st: v(tot, 'vST'), icms: v(tot, 'vICMS') },
+    itens: [...inf.getElementsByTagName('det')].map(d => { const p = d.getElementsByTagName('prod')[0], imp = d.getElementsByTagName('imposto')[0];
+      const ipi = imp?.getElementsByTagName('IPI')[0];
+      return { codigo: t(p, 'cProd'), ean: t(p, 'cEAN') || t(p, 'cEANTrib'), nome: t(p, 'xProd'), ncm: t(p, 'NCM'), cfop: t(p, 'CFOP'),
+        un: t(p, 'uCom'), qtd: v(p, 'qCom'), vun: v(p, 'vUnCom'), total: v(p, 'vProd'), uTrib: t(p, 'uTrib'), qTrib: v(p, 'qTrib'),
+        desc: v(p, 'vDesc'), frete: v(p, 'vFrete'), seg: v(p, 'vSeg'), outro: v(p, 'vOutro'), ipi: v(ipi, 'vIPI'), st: v(imp, 'vICMSST') }; }),
+    parcelas: [...inf.getElementsByTagName('dup')].map(d => ({ numero: t(d, 'nDup'), vencimento: t(d, 'dVenc'), valor: v(d, 'vDup') })),
+    pagamento: [...inf.getElementsByTagName('detPag')].map(d => ({ tPag: t(d, 'tPag'), valor: v(d, 'vPag') })),
+    xml: texto
   };
 }
-// Sugere o insumo pelo vínculo já feito ou pelas palavras do nome
-function sugerir(nf, item) {
-  const k = nf.emitCnpj + '|' + item.codigo; if (vinculos[k]) return vinculos[k];
-  const pal = normalizar(item.nome).split(/[^a-z0-9]+/).filter(p => p.length > 3);
+// custo real do item: produto − desconto + frete + seguro + outras despesas + IPI + ICMS-ST
+const custoItem = it => Math.max(0, +(it.total - it.desc + it.frete + it.seg + it.outro + it.ipi + it.st).toFixed(2));
+const FORMAS_XML = { '01': 'Dinheiro', '02': 'Cheque', '03': 'Cartão de crédito', '04': 'Cartão de débito', '05': 'Crédito na loja', '15': 'Boleto', '16': 'Depósito', '17': 'Pix', '18': 'Transferência', '99': 'Outros' };
+const FORMAS = ['Boleto', 'Pix', 'Transferência', 'Dinheiro', 'Cartão de crédito', 'Cartão de débito', 'Cheque', 'Depósito', 'Crédito na loja', 'Outros'];
+
+/* ---------- Empresa e unidade pelo CNPJ de destino (o real, gravado em Empresas e unidades) ---------- */
+function destinoDa(nf) {
+  const d = String(nf.destCnpj || '');
+  const un = UNIDADES.find(u => u.cnpj && u.cnpj === d);
+  const emp = EMPRESAS.find(e => (un && e.id === UNIDADE_EMPRESA[un.id]) || (e.cnpj && d.length === 14 && e.cnpj.slice(0, 8) === d.slice(0, 8)));
+  const guarda = u => u.tipo ? u.tipo !== 'escritorio' : LOCAIS_ESTOQUE.includes(u.id);   // escritório não guarda mercadoria
+  const unidades = emp ? UNIDADES.filter(u => u.id !== 'todas' && UNIDADE_EMPRESA[u.id] === emp.id && guarda(u)) : [];
+  return { emp, unidades, padrao: un && guarda(un) ? un.id : (unidades.find(u => u.tipo === 'central' || u.id === 'central') || unidades[0] || {}).id };
+}
+
+/* ---------- Insumo de cada item: pelo código do fornecedor ou de barras (cadastro do insumo), senão sugestão ---------- */
+function acharCodigo(nf, it) {
+  const cods = listaBanco('insumo_codigos').filter(c => c.ativo !== false);
+  const ean = /^\d{8,14}$/.test(it.ean) ? it.ean : '';
+  return cods.find(c => c.fornecedor_cnpj === nf.emitCnpj && c.codigo_fornecedor && c.codigo_fornecedor.trim().toLowerCase() === it.codigo.trim().toLowerCase())
+    || (ean && cods.find(c => c.codigo_barras === ean)) || null;
+}
+function sugerirPorNome(nome) {
+  const pal = normalizar(nome).split(/[^a-z0-9]+/).filter(p => p.length > 3);
   let melhor = '', pontos = 0;
   INSUMOS.forEach(i => { const n = normalizar(i.nome); const p = pal.filter(w => n.includes(w)).length; if (p > pontos) { pontos = p; melhor = i.id; } });
   return melhor;
 }
-
-function cadastrarFornecedor(nf, empresa) {
-  const f = { id: 'fx' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), nome: (nf.emitNome || 'Fornecedor ' + fmtDoc(nf.emitCnpj)).slice(0, 120),
-    cnpj: nf.emitCnpj, categoria: 'Outros', prazo: '', uf: (nf.emitUF || '').slice(0, 2), empresas: [empresa], ativo: true, contato: 'Cadastrado pelo XML da NF ' + nf.numero };
-  FORNECEDORES.unshift(f); avisarMudanca('fornecedores');
-  return f;
+// Uma vez por item (não por opção da lista): insumo, fator e de onde veio
+function prepararItens(nf) {
+  nf.itens.forEach(it => {
+    const c = REAL ? acharCodigo(nf, it) : null, k = nf.emitCnpj + '|' + it.codigo;
+    it.insumo = c ? c.insumo_id : (vinculos[k] || sugerirPorNome(it.nome));
+    it.origem = c ? 'cadastro' : vinculos[k] ? 'lembrado' : it.insumo ? 'sugestão' : '';
+    it.fator = c ? Number(c.fator) : (it.uTrib && it.uTrib !== it.un && it.qTrib > 0 && it.qtd > 0 ? +(it.qTrib / it.qtd).toFixed(4) : 1);
+    it.custo = custoItem(it);
+  });
 }
 
 function conferir(nf) {
-  const emp = EMPRESAS.find(e => e.cnpj === nf.destCnpj);
-  let forn = FORNECEDORES.find(f => f.cnpj === nf.emitCnpj);
-  const repetida = nf.chave && notas.some(n => n.chave === nf.chave);
-  const unidades = UNIDADES.filter(u => u.id !== 'todas' && emp && UNIDADE_EMPRESA[u.id] === emp.id);
-  const parcelas = nf.parcelas.length ? nf.parcelas : [{ numero: '001', vencimento: diasDaqui(30), valor: nf.valor }];
-  const alerta = !emp ? `<div class="aviso perigo">O CNPJ de destino (${fmtDoc(nf.destCnpj)}) não é de nenhuma das 3 empresas. Confira se a nota é mesmo da Gran Sabor.</div>`
-    : repetida ? '<div class="aviso perigo">Esta nota já foi lançada (mesma chave). Não dá para lançar de novo.</div>' : '';
-  janela(`NF ${nf.numero}/${nf.serie} · ${nf.emitNome}`, `${alerta}
+  const { emp, unidades, padrao } = destinoDa(nf);
+  const repetida = notas.some(n => (nf.chave && n.chave === nf.chave) || (n.emitCnpj && n.emitCnpj === nf.emitCnpj && n.serie === nf.serie && n.numero === nf.numero));
+  const forn = FORNECEDORES.find(f => f.cnpj === nf.emitCnpj);
+  const bloqueio = nf.modelo && nf.modelo !== '55' ? `Este XML é do modelo ${esc(nf.modelo)} (não é NF-e de compra, modelo 55).`
+    : nf.tpNF && nf.tpNF !== '1' ? 'Esta nota é de ENTRADA no emitente (devolução ou retorno), não é uma venda do fornecedor para a Gran Sabor.'
+    : nf.cStat && !['100', '150'].includes(nf.cStat) ? `A SEFAZ não autorizou esta nota (${esc(nf.cStat)} ${esc(nf.motivo)}): nota cancelada ou denegada não entra.`
+    : !emp ? `O CNPJ de destino (${fmtDoc(nf.destCnpj)}) não é de nenhuma unidade cadastrada. Confira se a nota é da Gran Sabor e se o CNPJ está gravado em Configurações › Empresas e unidades.`
+    : !unidades.length ? 'A empresa da nota não tem unidade que guarda mercadoria (central ou loja).'
+    : repetida ? 'Esta nota já foi lançada (mesma chave ou mesmo fornecedor, série e número). Não dá para lançar de novo.' : '';
+  const avisoProt = !bloqueio && !nf.cStat ? '<div class="aviso">Este XML não traz o protocolo de autorização da SEFAZ. Confira se a nota é válida antes de lançar.</div>' : '';
+  prepararItens(nf);
+  const somaDup = nf.parcelas.reduce((a, p) => a + p.valor, 0);
+  const formaXml = nf.pagamento.map(p => FORMAS_XML[p.tPag]).find(Boolean) || (nf.parcelas.length ? 'Boleto' : '');
+  const parcelas = nf.parcelas.length ? nf.parcelas.map(p => ({ ...p })) : [{ numero: '1', vencimento: '', valor: nf.valor }];
+  const opcoesIns = sel => `<option value="">— escolha o insumo —</option>${INSUMOS.filter(x => x.ativo !== false || x.id === sel).map(x => `<option value="${x.id}"${x.id === sel ? ' selected' : ''}>${esc(x.nome)} (${esc(x.un)})</option>`).join('')}`;
+  const v = janela(`NF ${nf.numero}/${nf.serie} · ${nf.emitNome}`, `${bloqueio ? `<div class="aviso perigo">${bloqueio}</div>` : avisoProt}
     <div class="form-grade">
       <label class="c4">Fornecedor<span class="valor-fixo">${esc(nf.emitNome)}<small>${fmtDoc(nf.emitCnpj)} · ${forn ? '<span class="etiqueta completa">cadastrado</span>' : '<span class="etiqueta pendente">novo: será cadastrado</span>'}</small></span></label>
       <label class="c4">Destino<span class="valor-fixo">${emp ? etqEmpresa(emp.id) : '<span class="etiqueta perigo">desconhecido</span>'}<small>${fmtDoc(nf.destCnpj)}</small></span></label>
       <label class="c2">Emissão<span class="valor-fixo">${dataBR(nf.emissao + 'T12:00')}</span></label>
-      <label class="c2">Valor<span class="valor-fixo">${reais(nf.valor)}</span></label>
-      <label class="c4">Entrada no estoque de<select name="unidade" class="campo">${unidades.map(u => `<option value="${u.id}">${esc(u.nome)}</option>`).join('')}</select></label>
-      <label class="c4">Categoria dos itens sem insumo<select name="categoria" class="campo">${CATEGORIAS.filter(k => k.dre === 'Custos · Mercadoria').map(k => `<option value="${k.id}"${forn && normalizar(k.nome).startsWith(normalizar(forn.categoria).slice(0, 5)) ? ' selected' : ''}>${k.codigo} ${esc(k.nome)}</option>`).join('')}</select></label>
+      <label class="c2">Valor da nota<span class="valor-fixo">${reais(nf.valor)}</span></label>
+      <label class="c4">Entrada no estoque de *<select name="unidade" class="campo">${unidades.map(u => `<option value="${u.id}"${u.id === padrao ? ' selected' : ''}>${esc(u.nome)}</option>`).join('')}</select></label>
+      <label class="c8">Totais<span class="valor-fixo">Produtos ${reais(nf.totais.produtos)}${nf.totais.desconto ? ` − desconto ${reais(nf.totais.desconto)}` : ''}${nf.totais.frete ? ` + frete ${reais(nf.totais.frete)}` : ''}${nf.totais.ipi ? ` + IPI ${reais(nf.totais.ipi)}` : ''}${nf.totais.st ? ` + ST ${reais(nf.totais.st)}` : ''}${nf.totais.outros + nf.totais.seguro ? ` + outras ${reais(nf.totais.outros + nf.totais.seguro)}` : ''}</span></label>
     </div>
-    <h3 class="sub-tit">Itens · ligue cada item ao insumo (o sistema lembra nas próximas notas)</h3>
-    <div class="rolagem"><table class="tabela"><thead><tr><th>Produto na nota</th><th class="num">Qtd</th><th>Un.</th><th class="num">Unitário</th><th class="num">Total</th><th>Insumo</th><th class="num">Fator</th></tr></thead><tbody>${
-      nf.itens.map((it, i) => `<tr><td>${esc(it.nome)}<small class="sub"> NCM ${esc(it.ncm)}</small></td><td class="num">${numero(it.qtd, 3)}</td><td>${esc(it.un)}</td><td class="num">${reais(it.vun)}</td><td class="num">${reais(it.total)}</td>
-        <td><select class="campo campo-mini" data-item="${i}"><option value="">— não ligado —</option>${INSUMOS.map(x => `<option value="${x.id}"${x.id === sugerir(nf, it) ? ' selected' : ''}>${esc(x.nome)} (${x.un})</option>`).join('')}</select></td>
-        <td class="num"><input class="campo campo-mini" data-fator="${i}" value="1" inputmode="decimal" title="Quantas unidades de estoque vêm em 1 ${esc(it.un)} (ex.: caixa com 12 = 12)" style="width:56px"></td></tr>`).join('')}</tbody></table></div>
+    <h3 class="sub-tit">Itens · todo item precisa de insumo (o código do fornecedor e o fator ficam no cadastro do insumo para as próximas notas)</h3>
+    <div class="rolagem"><table class="tabela"><thead><tr><th>Produto na nota</th><th class="num">Qtd</th><th>Un.</th><th class="num">Custo do item</th><th>Insumo *</th><th class="num">Fator *</th><th class="num">Entra no estoque</th><th>Categoria</th></tr></thead><tbody>${
+      nf.itens.map((it, i) => `<tr><td>${esc(it.nome)}<small class="sub"> ${esc(it.codigo)}${/^\d{8,14}$/.test(it.ean) ? ' · EAN ' + esc(it.ean) : ''}</small></td><td class="num">${numero(it.qtd, 3)}</td><td>${esc(it.un)}</td>
+        <td class="num" title="Produto ${reais(it.total)}${it.desc ? ' − desconto ' + reais(it.desc) : ''}${it.frete ? ' + frete ' + reais(it.frete) : ''}${it.ipi ? ' + IPI ' + reais(it.ipi) : ''}${it.st ? ' + ST ' + reais(it.st) : ''}">${reais(it.custo)}</td>
+        <td><select class="campo campo-mini" data-item="${i}">${opcoesIns(it.insumo)}</select>${it.origem ? ` <small class="sub" data-origem="${i}">${it.origem === 'cadastro' ? 'pelo código' : it.origem}</small>` : ''}
+          ${REAL ? `<button type="button" class="btn btn-mini" data-novo-insumo="${i}" title="Cadastrar este item como insumo novo">+ novo</button>` : ''}</td>
+        <td class="num"><input class="campo campo-mini" data-fator="${i}" value="${numero(it.fator, it.fator % 1 ? 4 : 0)}" inputmode="decimal" title="Quantas unidades de estoque vêm em 1 ${esc(it.un)} (ex.: fardo 6 × 5 kg = 30)" style="width:70px"></td>
+        <td class="num" data-qest="${i}"></td><td data-cat="${i}"></td></tr>`).join('')}</tbody></table></div>
     <h3 class="sub-tit">Contas a pagar por categoria · vem do cadastro de cada insumo</h3><div id="divCat"></div>
-    <h3 class="sub-tit">Parcelas · entram em contas a pagar ao lançar</h3>
-    <div class="rolagem"><table class="tabela"><thead><tr><th>Parcela</th><th>Vencimento</th><th class="num">Valor</th></tr></thead><tbody>${
-      parcelas.map(p => `<tr><td>${esc(p.numero)}</td><td>${dataBR(p.vencimento + 'T12:00')}</td><td class="num">${reais(p.valor)}</td></tr>`).join('')}</tbody></table></div>
-    ${nf.parcelas.length ? '' : '<div class="form-nota">A nota não trouxe parcelas: foi criada uma, para 30 dias. Ajuste em contas a pagar se precisar.</div>'}`,
-    emp && !repetida ? 'Lançar entrada' : 'Fechar', f => {
-      if (!emp || repetida) return;
-      // Relê na hora: outra aba pode ter lançado a mesma nota enquanto esta janela estava aberta
-      if (nf.chave && notas.some(n => n.chave === nf.chave)) { desenhar(); return 'Esta nota acabou de ser lançada em outra tela. Nada foi feito.'; }
-      const sels = [...f.querySelectorAll('[data-item]')];
-      sels.forEach(s => { if (s.value) vinculos[nf.emitCnpj + '|' + nf.itens[+s.dataset.item].codigo] = s.value; });
-      const faltam = sels.filter(s => !s.value).length;
-      // Fornecedor novo entra no cadastro na mesma ação (o próximo XML dele já o reconhece); o que já existe passa a
-      // fornecer também para esta empresa, se ainda não fornecia
-      const fornAgora = FORNECEDORES.find(x => x.cnpj === nf.emitCnpj) || cadastrarFornecedor(nf, emp.id);
-      if (!(fornAgora.empresas || []).includes(emp.id)) { fornAgora.empresas = [...(fornAgora.empresas || []), emp.id]; avisarMudanca('fornecedores'); }
-      forn = fornAgora;
-      notas.unshift({ id: 'x' + Date.now(), numero: nf.numero, serie: nf.serie, chave: nf.chave, fornecedor: forn.id, fornNome: nf.emitNome, empresa: emp.id, unidade: f.unidade.value,
-        emissao: nf.emissao, valor: nf.valor, itens: nf.itens.length, parcelas: parcelas.length, situacao: faltam ? `falta vincular ${faltam} item(ns)` : 'lançada' });
-      lancarCadeia(notas[0], nf, parcelas, f, forn);
-      desenhar();
+    <h3 class="sub-tit">Pagamento ${nf.parcelas.length ? '<span class="sub">parcelas do XML (pode ajustar)</span>' : '<span class="sub">o XML não traz as parcelas: informe forma e vencimento</span>'}</h3>
+    <div class="form-grade"><label class="c4">Forma de pagamento *<select name="forma" class="campo"><option value="">Escolha…</option>${FORMAS.map(x => `<option${x === formaXml ? ' selected' : ''}>${x}</option>`).join('')}</select></label>
+      <div class="c8 form-nota" id="somaParc"></div></div>
+    <table class="tabela"><thead><tr><th>Parcela</th><th>Vencimento *</th><th class="num">Valor *</th><th></th></tr></thead><tbody id="parcelas"></tbody></table>
+    <button type="button" class="btn btn-mini" id="maisParc">+ parcela</button>
+    ${nf.parcelas.length && Math.abs(somaDup - nf.valor) > 0.01 ? `<div class="aviso">As duplicatas do XML somam ${reais(somaDup)}, e a nota vale ${reais(nf.valor)}. Ajuste as parcelas.</div>` : ''}`,
+    bloqueio ? 'Fechar' : 'Lançar entrada', async f => {
+      if (bloqueio) return;
+      // relê na hora: outra aba ou computador pode ter lançado a mesma nota enquanto esta janela estava aberta
+      if (notas.some(n => (nf.chave && n.chave === nf.chave) || (n.emitCnpj === nf.emitCnpj && n.serie === nf.serie && n.numero === nf.numero))) { desenhar(); return 'Esta nota acabou de ser lançada em outra tela. Nada foi feito.'; }
+      const itens = lerItens(f, nf); if (typeof itens === 'string') return itens;
+      const parc = lerParcelas(f, nf); if (typeof parc === 'string') return parc;
+      if (!f.forma.value) return 'Informe a forma de pagamento.';
+      if (!f.unidade.value) return 'Escolha onde a mercadoria entrou.';
+      const p = { chave: nf.chave, numero: nf.numero, serie: nf.serie, modelo: nf.modelo, natOp: nf.natOp, versao: nf.versao, emissao: nf.emissao, emitCnpj: nf.emitCnpj, emitNome: nf.emitNome,
+        emitUF: nf.emitUF, emitIE: nf.emitIE, destCnpj: nf.destCnpj, destNome: nf.destNome, protocolo: nf.protocolo, cStat: nf.cStat, empresa: emp.id, unidade: f.unidade.value,
+        valor: nf.valor, totais: nf.totais, forma: f.forma.value, pagamento: nf.pagamento, parcelas: parc, itens, xml: nf.xml };
+      if (REAL) {
+        const { data, error } = await db.rpc('lancar_nota_entrada', { p });
+        if (error) { await DB()?.gravou('notas_entrada'); return error.code === '23505' ? 'Esta nota acabou de ser lançada em outro computador. Nada foi feito.' : error.message; }
+        await DB()?.gravou('notas_entrada', 'contas_pagar', 'estoque', 'insumos', 'insumo_codigos', 'fornecedores', 'compra_itens');
+        aviso(`NF ${nf.numero} lançada: ${parc.length} parcela(s) em Contas a pagar, estoque e custo atualizados.`);
+        desenhar(); return;
+      }
+      lancarDemo(p, emp);
     }, v => {
       const f = v.querySelector('form');
-      const mostrar = () => { const d = divisaoPorCategoria(nf, f);
-        v.querySelector('#divCat').innerHTML = `<table class="tabela"><tbody>${d.map(([cat, val]) => { const k = CATEGORIAS.find(x => x.id === cat) || (window.FIN ? FIN.categorias().find(x => x.id === cat) : null);
-          return `<tr><td>${k ? esc(k.codigo + ' ' + k.nome) : '<span class="etiqueta perigo">sem categoria</span>'}</td><td class="num">${reais(val)}</td></tr>`; }).join('')}</tbody></table>`; };
-      f.addEventListener('change', mostrar); mostrar();
+      const linhaParc = (x, i) => { const tr = document.createElement('tr');
+        tr.innerHTML = `<td><input class="campo campo-mini" data-pn value="${esc(x.numero || String(i + 1))}" style="width:60px"></td><td><input class="campo campo-mini" type="date" data-pv value="${esc(x.vencimento || '')}"></td>
+          <td class="num"><input class="campo campo-mini" data-pval inputmode="decimal" value="${x.valor ? numero(x.valor, 2) : ''}" style="width:110px"></td>
+          <td><button type="button" class="btn btn-ico" aria-label="Tirar parcela" data-tirar-parc>${icone('fechar')}</button></td>`;
+        f.querySelector('#parcelas').appendChild(tr); };
+      parcelas.forEach(linhaParc);
+      const mostrar = () => {
+        nf.itens.forEach((it, i) => { const ins = INSUMOS.find(x => x.id === f.querySelector(`[data-item="${i}"]`).value), fat = numBR(f.querySelector(`[data-fator="${i}"]`).value);
+          f.querySelector(`[data-qest="${i}"]`).textContent = ins && fat > 0 ? `${numero(it.qtd * fat, 3)} ${ins.un}` : '—';
+          const k = ins && catFin(ins.catFin); f.querySelector(`[data-cat="${i}"]`).innerHTML = k ? `<small>${esc(k.codigo + ' ' + k.nome)}</small>` : '<span class="sub">—</span>'; });
+        const d = divisaoPorCategoria(nf, f);
+        v.querySelector('#divCat').innerHTML = `<table class="tabela"><tbody>${d.map(([cat, val]) => { const k = catFin(cat);
+          return `<tr><td>${k ? esc(k.codigo + ' ' + k.nome) : '<span class="etiqueta pendente">escolha o insumo</span>'}</td><td class="num">${reais(val)}</td></tr>`; }).join('')}</tbody></table>`;
+        const soma = [...f.querySelectorAll('[data-pval]')].reduce((a, i) => a + (numBR(i.value) || 0), 0);
+        v.querySelector('#somaParc').innerHTML = Math.abs(soma - nf.valor) > 0.01 ? `<span class="desce">Parcelas somam ${reais(soma)}: faltam ${reais(nf.valor - soma)} para fechar a nota.</span>` : `Parcelas somam ${reais(soma)} = valor da nota.`;
+      };
+      f.addEventListener('input', mostrar); f.addEventListener('change', mostrar);
+      f.addEventListener('click', e => {
+        if (e.target.closest('#maisParc')) { linhaParc({ numero: String(f.querySelectorAll('#parcelas tr').length + 1) }, 0); mostrar(); }
+        if (e.target.closest('[data-tirar-parc]') && f.querySelectorAll('#parcelas tr').length > 1) { e.target.closest('tr').remove(); mostrar(); }
+        const b = e.target.closest('[data-novo-insumo]'); if (b) novoInsumo(nf.itens[+b.dataset.novoInsumo], id => {
+          f.querySelectorAll('[data-item]').forEach(s => { const atual = s.value; s.innerHTML = opcoesIns(s.dataset.item === b.dataset.novoInsumo ? id : atual); }); mostrar(); });
+      });
+      mostrar();
     });
+  return v;
+}
+// Itens com insumo e fator (obrigatórios) → o que vai para o banco
+function lerItens(f, nf) {
+  const out = [];
+  for (const s of f.querySelectorAll('[data-item]')) {
+    const i = +s.dataset.item, it = nf.itens[i], fat = numBR(f.querySelector(`[data-fator="${i}"]`).value);
+    if (!s.value) return `Escolha o insumo do item ${i + 1} (${it.nome}). Se ele ainda não existe, use "+ novo".`;
+    if (!(fat > 0)) return `Item ${i + 1} (${it.nome}): o fator precisa ser maior que zero (ex.: caixa com 12 = 12).`;
+    const { origem, insumo, fator, ...dados } = it;
+    out.push({ ...dados, insumo: s.value, fator: fat });
+  }
+  return out;
+}
+function lerParcelas(f, nf) {
+  const ps = [...f.querySelectorAll('#parcelas tr')].map(tr => ({ numero: tr.querySelector('[data-pn]').value.trim(), vencimento: tr.querySelector('[data-pv]').value, valor: +(numBR(tr.querySelector('[data-pval]').value) || 0).toFixed(2) }));
+  if (ps.some(p => !p.vencimento)) return 'Informe o vencimento de cada parcela (à vista: a data do pagamento).';
+  if (ps.some(p => !(p.valor > 0))) return 'Informe o valor de cada parcela.';
+  const soma = ps.reduce((a, p) => a + p.valor, 0);
+  if (Math.abs(soma - nf.valor) > 0.01) return `As parcelas somam ${reais(soma)} e a nota vale ${reais(nf.valor)}. Ajuste as parcelas.`;
+  return ps;
 }
 
-/* Uma nota com vários produtos vira contas a pagar por categoria financeira (igual à NOX):
-   cada item leva a categoria do cadastro do insumo ligado; item sem insumo usa a categoria escolhida.
-   Devolve [[categoria, valor]] somando o valor dos itens. */
+/* Uma nota com vários produtos vira contas a pagar por categoria financeira (igual à NOX): cada item leva a categoria
+   do cadastro do insumo, pelo custo real do item. Devolve [[categoria, valor]]. */
 function divisaoPorCategoria(nf, f) {
   const soma = {};
   f.querySelectorAll('[data-item]').forEach(s => { const it = nf.itens[+s.dataset.item], ins = INSUMOS.find(x => x.id === s.value);
-    const cat = (ins && ins.catFin) || f.categoria.value; soma[cat] = (soma[cat] || 0) + it.total; });
+    const cat = (ins && ins.catFin) || ''; soma[cat] = (soma[cat] || 0) + it.custo; });
   return Object.entries(soma).sort((a, b) => b[1] - a[1]);
 }
 
-/* A nota alimenta toda a cadeia de uma vez, na mesma ação (nada fica para "lembrar de lançar depois"):
-   parcelas → contas a pagar · itens ligados → estoque da unidade e custo médio do insumo
-   → custo das fichas técnicas → margem do cardápio. Compra da central → fica disponível para dividir. */
-function lancarCadeia(nota, nf, parcelas, f, forn) {
-  const n = x => Number(String(x).replace(/\./g, '').replace(',', '.')) || 1;
-  const centro = (CENTROS.find(c => c.unidade === nota.unidade && /estoque|cozinha/.test(c.setor)) || CENTROS.find(c => c.unidade === nota.unidade) || {}).id;
-  // cada parcela é dividida pelas categorias na proporção dos itens; a última categoria leva a diferença dos centavos
-  const div = divisaoPorCategoria(nf, f), base = div.reduce((a, [, v]) => a + v, 0) || 1;
-  parcelas.forEach((p, i) => { let resto = p.valor;
-    div.forEach(([cat, v], j) => { const valor = j === div.length - 1 ? +resto.toFixed(2) : +(p.valor * v / base).toFixed(2); resto -= valor;
-      CONTAS_PAGAR.push({ id: 'cp' + Date.now() + i + '_' + j, favorecido: forn?.nome || nf.emitNome, documento: `NF ${nf.numero} ${i + 1}/${parcelas.length}`,
-        unidade: nota.unidade, empresa: nota.empresa, centro, categoria: cat, valor, vencimento: p.vencimento, pagoEm: null, nota: nota.id }); }); });
-  const rateio = [];
-  f.querySelectorAll('[data-item]').forEach(s => { if (!s.value) return;
-    const it = nf.itens[+s.dataset.item], fator = n(f.querySelector(`[data-fator="${s.dataset.item}"]`).value), q = it.qtd * fator, ins = INSUMOS.find(x => x.id === s.value);
-    const total = ESTOQUE.filter(e => e.insumo === ins.id).reduce((a, e) => a + Math.max(0, e.saldo), 0);
-    ins.custo = custoMedio(total, ins.custo, q, it.total);
-    if (INSUMOS_DO_BANCO && db) gravarCusto(ins.id, total, q, it.total);
-    const e = ESTOQUE.find(x => x.insumo === ins.id && x.local === nota.unidade);
-    if (e) e.saldo = +(e.saldo + q).toFixed(3); else ESTOQUE.push({ insumo: ins.id, local: nota.unidade, saldo: +q.toFixed(3), min: 0, consumo: 0 });   // primeira entrada do insumo nesse local
-    rateio.push([ins.id, q]); });
-  if (nota.unidade === 'central' && rateio.length) COMPRA_ITENS[nota.id] = rateio;
-  avisarMudanca('notas_entrada', 'contas_pagar', 'estoque', 'insumos', 'compra_itens');
+/* ---------- Insumo novo direto da nota (sem ir para outra tela) ---------- */
+function novoInsumo(it, depois) {
+  const cats = listaBanco('categorias_produto'), fins = listaBanco('categorias_financeiras').filter(c => c.ativo !== false && c.tipo === 'despesa')
+    .sort((a, b) => a.codigo.localeCompare(b.codigo, 'pt-BR', { numeric: true }));
+  const UNS = ['kg', 'g', 'l', 'ml', 'un', 'cx', 'pct', 'fd'];
+  janela('Cadastrar insumo', `<div class="form-grade">
+    <label class="c8">Nome *<input name="nome" class="campo" maxlength="80" value="${esc(it.nome.slice(0, 80))}"></label>
+    <label class="c4">Unidade de estoque<select name="un" class="campo">${UNS.map(u => `<option${u === 'kg' ? ' selected' : ''}>${u}</option>`).join('')}</select></label>
+    <label class="c6">Categoria *<select name="cat" class="campo"><option value="">Escolha…</option>${opcoesCategoriaProduto(cats, 'venda').map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join('')}</select></label>
+    <label class="c6">Categoria financeira *<select name="fin" class="campo"><option value="">Escolha…</option>${fins.map(c => `<option value="${c.id}">${esc(c.codigo)} ${esc(c.nome)}</option>`).join('')}</select></label>
+    <label class="c6 marcar"><input type="checkbox" name="est" checked> Controla estoque (desmarque para limpeza, gás…)</label></div>
+    <div class="form-nota">O código (I0001…) é automático. Depois de cadastrar, ele já fica escolhido neste item.</div>`, 'Cadastrar', async f => {
+    if (!f.nome.value.trim()) return 'Informe o nome.';
+    if (!f.cat.value) return 'Escolha a categoria.';
+    if (!f.fin.value) return 'Escolha a categoria financeira.';
+    const { data, error } = await db.from('insumos').insert({ nome: f.nome.value.trim(), categoria_produto_id: f.cat.value, unidade: f.un.value,
+      categoria_financeira_id: f.fin.value, controla_estoque: f.est.checked }).select('id').single();
+    if (error) return /insumos_nome/.test(error.message) ? 'Já existe um insumo com esse nome: escolha-o na lista.' : /permission|row-level|policy/i.test(error.message) ? 'Seu perfil não cadastra insumos.' : 'Não foi possível gravar: ' + error.message;
+    await DB()?.gravou('insumos');
+    depois(data.id);
+  });
 }
 
-// Custo médio ponderado: o que já há em estoque ao custo de antes + o que entrou pelo valor da nota
-const custoMedio = (saldo, custo, q, valor) => saldo + q > 0 ? +((saldo * (custo || 0) + valor) / (saldo + q)).toFixed(4) : (custo || 0);
-/* Grava o custo médio no cadastro do insumo (banco). Relê o custo de agora e só grava se ninguém mudou desde
-   a releitura (conferência por atualizado_em); se mudou, refaz a conta com o valor novo (até 3 vezes). */
-async function gravarCusto(id, saldo, q, valor) {
-  for (let tentativa = 0; tentativa < 3; tentativa++) {
-    const { data: r, error: e1 } = await db.from('insumos').select('custo_medio, atualizado_em').eq('id', id).maybeSingle();
-    if (e1 || !r) break;
-    const { data, error } = await db.from('insumos').update({ custo_medio: custoMedio(saldo, Number(r.custo_medio), q, valor) }).eq('id', id).eq('atualizado_em', r.atualizado_em).select('id');
-    if (error) break;
-    if (data.length) { try { await casca().dadosBanco.gravou('insumos'); } catch {} return; }
-  }
-  janela('Custo médio não gravado', `<p>A nota entrou, mas o custo médio de <b>${esc((INSUMOS.find(i => i.id === id) || {}).nome || 'um insumo')}</b> não chegou ao banco
-    (sem conexão ou alterado em outra tela ao mesmo tempo). Confira o custo no cadastro do insumo.</p>`, 'Fechar', () => '');
+/* ---------- Modo demonstração: a mesma cadeia, só na memória ---------- */
+function lancarDemo(p, emp) {
+  const forn = FORNECEDORES.find(x => x.cnpj === p.emitCnpj) || cadastrarFornecedor(p, emp.id);
+  if (!(forn.empresas || []).includes(emp.id)) forn.empresas = [...(forn.empresas || []), emp.id];
+  const id = 'x' + Date.now(), rateio = [], cats = {};
+  p.itens.forEach(it => { vinculos[p.emitCnpj + '|' + it.codigo] = it.insumo; const ins = INSUMOS.find(x => x.id === it.insumo), q = it.qtd * it.fator;
+    const total = ESTOQUE.filter(e => e.insumo === ins.id).reduce((a, e) => a + Math.max(0, e.saldo), 0);
+    ins.custo = total + q > 0 ? +((total * ins.custo + it.custo) / (total + q)).toFixed(4) : ins.custo;
+    const e = ESTOQUE.find(x => x.insumo === ins.id && x.local === p.unidade);
+    if (e) e.saldo = +(e.saldo + q).toFixed(3); else ESTOQUE.push({ insumo: ins.id, local: p.unidade, saldo: +q.toFixed(3), min: 0, consumo: 0 });
+    rateio.push([ins.id, q]); cats[ins.catFin || '3.03'] = (cats[ins.catFin || '3.03'] || 0) + it.custo; });
+  const base = Object.values(cats).reduce((a, x) => a + x, 0) || 1;
+  p.parcelas.forEach((pc, i) => { let resto = pc.valor; Object.entries(cats).forEach(([cat, val], j, l) => { const valor = j === l.length - 1 ? +resto.toFixed(2) : +(pc.valor * val / base).toFixed(2); resto -= valor;
+    if (valor > 0) CONTAS_PAGAR.push({ id: 'cp' + Date.now() + i + '_' + j, favorecido: forn.nome, documento: `NF ${p.numero} ${i + 1}/${p.parcelas.length}`, unidade: p.unidade, empresa: p.empresa,
+      categoria: cat, valor, vencimento: pc.vencimento, pagoEm: null, nota: id }); }); });
+  if (p.unidade === 'central') COMPRA_ITENS[id] = rateio;
+  const { xml, ...semXml } = p;
+  notas.unshift({ ...semXml, id, fornecedor: forn.id, fornNome: forn.nome, situacao: 'lançada' });
+  avisarMudanca('notas_entrada', 'contas_pagar', 'estoque', 'insumos', 'compra_itens', 'fornecedores');
+  aviso(`NF ${p.numero} lançada (exemplo): ${p.parcelas.length} parcela(s) em Contas a pagar, estoque e custo atualizados.`);
+  desenhar();
+}
+function cadastrarFornecedor(nf, empresa) {
+  const f = { id: 'fx' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), nome: (nf.emitNome || 'Fornecedor ' + fmtDoc(nf.emitCnpj)).slice(0, 120),
+    cnpj: nf.emitCnpj, categoria: 'Outros', prazo: '', uf: (nf.emitUF || '').slice(0, 2), empresas: [empresa], ativo: true, contato: 'Cadastrado pelo XML da NF ' + nf.numero };
+  FORNECEDORES.unshift(f);
+  return f;
+}
+function aviso(txt) { $('avisoNota').innerHTML = `<div class="aviso">${esc(txt)}</div>`; clearTimeout(aviso.t); aviso.t = setTimeout(() => { $('avisoNota').innerHTML = ''; }, 15000); }
+
+/* ---------- Ver a nota e cancelar (estorno de toda a cadeia) ---------- */
+function verNota(n) {
+  const itens = Array.isArray(n.itens) ? n.itens : [];
+  const contas = listaBanco('contas_pagar').filter(c => String(c.chave_importacao || '').startsWith('xml|' + n.id + '|'));
+  const pagas = contas.filter(c => c.pago_em);
+  janela(`NF ${n.numero}/${n.serie} · ${fornNome(n)}`, `
+    <div class="form-grade">
+      <label class="c4">Fornecedor<span class="valor-fixo">${esc(fornNome(n))}<small>${fmtDoc(n.emitCnpj || (fornecedorDe(n) || {}).cnpj)}</small></span></label>
+      <label class="c4">Entrada<span class="valor-fixo">${etqEmpresa(n.empresa)}<small>${esc(nomeUnidade(n.unidade))}</small></span></label>
+      <label class="c2">Emissão<span class="valor-fixo">${dataBR(n.emissao + 'T12:00')}</span></label>
+      <label class="c2">Valor<span class="valor-fixo">${reais(n.valor)}</span></label></div>
+    ${itens.length ? `<h3 class="sub-tit">Itens</h3><div class="rolagem"><table class="tabela"><thead><tr><th>Produto na nota</th><th>Insumo</th><th class="num">Qtd</th><th class="num">Fator</th><th class="num">Entrou</th><th class="num">Custo</th></tr></thead><tbody>${
+      itens.map(i => `<tr><td>${esc(i.nome)}</td><td>${esc(i.insumoNome || (INSUMOS.find(x => x.id === i.insumo) || {}).nome || '')}</td><td class="num">${numero(i.qtd, 3)} ${esc(i.un)}</td><td class="num">${numero(i.fator, 2)}</td>
+        <td class="num">${numero(i.qtdEstoque ?? i.qtd * i.fator, 3)}</td><td class="num">${reais(i.custo)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${contas.length ? `<h3 class="sub-tit">Contas a pagar</h3><table class="tabela"><thead><tr><th>Documento</th><th>Vencimento</th><th class="num">Valor</th><th>Situação</th></tr></thead><tbody>${
+      contas.map(c => `<tr><td>${esc(c.documento)}</td><td>${dataBR(c.vencimento + 'T12:00')}</td><td class="num">${reais(Number(c.valor))}</td><td>${c.pago_em ? '<span class="etiqueta completa">paga</span>' : '<span class="etiqueta">em aberto</span>'}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${REAL ? `<h3 class="sub-tit">Cancelar esta nota</h3>
+      <div class="form-nota">Cancela a nota e estorna tudo: contas em aberto canceladas${pagas.length ? `, ${pagas.length} parcela(s) já paga(s) viram um acerto a receber do fornecedor (Contas a receber)` : ''}, estoque e custo médio voltam. Fica tudo no histórico (Configurações › Cancelados).</div>
+      <label>Motivo do cancelamento<input name="motivo" class="campo" maxlength="300" placeholder="Ex.: fator de embalagem errado"></label>
+      <label class="marcar"><input type="checkbox" name="confirma"> Quero cancelar esta nota e estornar a cadeia</label>
+      <button type="button" class="btn" data-baixar-xml>Baixar o XML original</button>` : ''}`,
+    REAL ? 'Cancelar nota' : 'Fechar', async f => {
+      if (!REAL) return;
+      if (!f.confirma.checked) return 'Para cancelar, marque a confirmação e escreva o motivo. Para só fechar, use o X.';
+      if (f.motivo.value.trim().length < 5) return 'Escreva o motivo do cancelamento.';
+      const { data, error } = await db.rpc('cancelar_nota_entrada', { p_id: n.id, p_motivo: f.motivo.value.trim() });
+      if (error) return error.message;
+      await DB()?.gravou('notas_entrada', 'contas_pagar', 'contas_receber', 'estoque', 'insumos', 'compra_itens');
+      aviso(`NF ${n.numero} cancelada: ${data.contas_canceladas} conta(s) cancelada(s)${data.acertos ? `, ${data.acertos} acerto(s) de ${reais(Number(data.valor_acerto))} em Contas a receber` : ''}; estoque e custo estornados.`);
+      desenhar();
+    }, v => v.querySelector('[data-baixar-xml]')?.addEventListener('click', async () => {
+      const { data, error } = await db.from('notas_entrada_xml').select('xml').eq('id', n.id).maybeSingle();
+      if (error || !data) return janela('XML', '<p>Não foi possível ler o XML desta nota.</p>', 'Fechar', () => '');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data.xml], { type: 'text/xml' })); a.download = `NF-${n.numero}-${n.chave || n.id}.xml`; a.click();
+    }));
 }
 
 async function abrirArquivos(files) {
@@ -204,8 +363,8 @@ async function abrirArquivos(files) {
     catch (e) { janela('Não foi possível ler o arquivo', `<p>${esc(arq.name)}: ${esc(e.message)}</p>`, 'Fechar', () => {}); }
   }
 }
+const abrirNF = nf => conferir(nf);
 
-// XML fictício (estrutura real de NF-e, dados inventados): Atacado Mercearia Central → Empresa 2
 const XML_EXEMPLO = `<?xml version="1.0" encoding="UTF-8"?><nfeProc><NFe><infNFe Id="NFe35251134567890000130550020000120371000120378" versao="4.00">
 <ide><serie>2</serie><nNF>12037</nNF><dhEmi>${hojeISO()}T09:12:00-03:00</dhEmi></ide>
 <emit><CNPJ>34567890000130</CNPJ><xNome>Atacado Mercearia Central</xNome></emit>
@@ -214,7 +373,7 @@ const XML_EXEMPLO = `<?xml version="1.0" encoding="UTF-8"?><nfeProc><NFe><infNFe
 <det nItem="2"><prod><cProd>7802</cProd><xProd>FEIJAO CARIOCA 1KG</xProd><NCM>07133319</NCM><CFOP>5102</CFOP><uCom>FD</uCom><qCom>3.0000</qCom><vUnCom>72.00</vUnCom><vProd>216.00</vProd></prod></det>
 <det nItem="3"><prod><cProd>7810</cProd><xProd>OLEO DE SOJA 900ML CX 20</xProd><NCM>15079011</NCM><CFOP>5102</CFOP><uCom>CX</uCom><qCom>2.0000</qCom><vUnCom>138.00</vUnCom><vProd>276.00</vProd></prod></det>
 <det nItem="4"><prod><cProd>7899</cProd><xProd>SAL REFINADO 1KG</xProd><NCM>25010020</NCM><CFOP>5102</CFOP><uCom>FD</uCom><qCom>1.0000</qCom><vUnCom>29.90</vUnCom><vProd>29.90</vProd></prod></det>
-<total><ICMSTot><vNF>1836.90</vNF></ICMSTot></total>
+<total><ICMSTot><vProd>1836.90</vProd><vNF>1836.90</vNF></ICMSTot></total>
 <cobr><dup><nDup>001</nDup><dVenc>${diasDaqui(14)}</dVenc><vDup>918.45</vDup></dup><dup><nDup>002</nDup><dVenc>${diasDaqui(28)}</dVenc><vDup>918.45</vDup></dup></cobr>
 </infNFe></NFe></nfeProc>`;
 
@@ -222,11 +381,13 @@ $('arquivo').onchange = e => { abrirArquivos(e.target.files); e.target.value = '
 $('soltar').addEventListener('dragover', e => { e.preventDefault(); $('soltar').classList.add('sobre'); });
 $('soltar').addEventListener('dragleave', () => $('soltar').classList.remove('sobre'));
 $('soltar').addEventListener('drop', e => { e.preventDefault(); $('soltar').classList.remove('sobre'); abrirArquivos(e.dataTransfer.files); });
-$('btnExemplo').onclick = () => conferir(lerXML(XML_EXEMPLO));
-$('btnExportar').onclick = () => exportarCSV('notas-de-entrada', ['Emissão', 'Número', 'Série', 'Fornecedor', 'Empresa', 'Unidade', 'Itens', 'Valor', 'Parcelas', 'Situação'],
-  notas.filter(n => noFiltro(filtro, n)).map(n => [dataBR(n.emissao + 'T12:00'), n.numero, n.serie, fornNome(n), nomeEmpresa(n.empresa), nomeUnidade(n.unidade), n.itens, numero(n.valor, 2), n.parcelas, n.situacao]));
-vigiarDados(['notas_entrada', 'fornecedores'], desenhar);
-if (TELAS_NO_BANCO) document.querySelector('.etiqueta.exemplo')?.remove();
+$('btnExemplo').onclick = () => abrirNF(lerXML(XML_EXEMPLO));
+// exporta o que está na tela (mesmo filtro, período e busca)
+$('btnExportar').onclick = () => exportarCSV('notas-de-entrada', ['Emissão', 'Número', 'Série', 'Fornecedor', 'CNPJ', 'Empresa', 'Unidade', 'Itens', 'Valor', 'Parcelas', 'Situação'],
+  visiveis().map(n => [dataBR(n.emissao + 'T12:00'), n.numero, n.serie, fornNome(n), fmtDoc(n.emitCnpj || (fornecedorDe(n) || {}).cnpj), nomeEmpresa(n.empresa), nomeUnidade(n.unidade), qtdItens(n), numero(n.valor, 2), qtdParcelas(n), n.situacao]));
+$('tab').addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (tr) verNota(notas.find(n => n.id === tr.dataset.id)); });
+$('tab').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.closest('tr[data-id]')?.click(); });
+vigiarDados(['notas_entrada', 'fornecedores', 'insumos', 'insumo_codigos', 'contas_pagar'], desenhar);
 desenhar();
 </script>
 </body>
