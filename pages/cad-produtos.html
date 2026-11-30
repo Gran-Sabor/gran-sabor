@@ -33,10 +33,10 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=18"></script>
+<script src="../assets/js/menu.js?v=19"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=6"></script>
-<script src="../assets/js/exemplo.js?v=14"></script>
+<script src="../assets/js/exemplo.js?v=15"></script>
 <script src="../assets/js/cadastro.js?v=7"></script>
 <script>
 /* Regras (números de imposto e cartão ainda de exemplo, a confirmar com a Gran Sabor e o contador):
@@ -50,7 +50,7 @@
 // Mesma lista de todas as abas (PDV, ficha técnica, vendas); o custo é sempre calculado na hora
 const produtos = PRODUTOS_VENDA;
 const REAL = PRODUTOS_DO_BANCO;                 // cardápio real vindo do banco
-const COLUNAS = '*, produto_precos(preco, unidades(codigo))';
+const COLUNAS = '*, produto_precos(preco, cancelado_em, unidades(codigo))';
 // Categoria financeira (receita) do produto: é ela que leva a venda para a linha certa da DRE.
 // Vazia = padrão: 1.02 Convênios PJ se for preço de convênio, senão 1.01 Vendas nas lojas.
 const catsReceita = () => { try { return (casca().dadosBanco?.lista('categorias_financeiras') || []).filter(c => c.tipo === 'receita' && c.ativo !== false)
@@ -296,9 +296,9 @@ function editarBanco(p) {
       if (error) return 'Não foi possível gravar: ' + error.message;
     }
     // Preços: grava os preenchidos e tira os que ficaram vazios
-    if (precos.length) { const { error } = await db.from('produto_precos').upsert(precos.map(x => ({ ...x, produto_id: id })), { onConflict: 'produto_id,unidade_id' }); if (error) { await recarregar(); return 'O produto foi gravado, mas os preços não: ' + error.message; } }
+    if (precos.length) { const { error } = await db.from('produto_precos').upsert(precos.map(x => ({ ...x, produto_id: id, cancelado_em: null })), { onConflict: 'produto_id,unidade_id' }); if (error) { await recarregar(); return 'O produto foi gravado, mas os preços não: ' + error.message; } }
     const tirar = lojas.filter(l => !precos.some(x => x.unidade_id === l.id)).map(l => l.id);
-    if (tirar.length) { const { error } = await db.from('produto_precos').delete().eq('produto_id', id).in('unidade_id', tirar); if (error) { await recarregar(); return 'Não foi possível tirar o preço: ' + error.message; } }
+    if (tirar.length) { const { error } = await db.from('produto_precos').update({ cancelado_em: new Date().toISOString() }).eq('produto_id', id).in('unidade_id', tirar).is('cancelado_em', null); if (error) { await recarregar(); return 'Não foi possível tirar o preço: ' + error.message; } }
     await recarregar();
   });
 }
@@ -377,7 +377,7 @@ async function importar(arquivo) {
     const { data: todos, error: e2 } = await db.from('produtos').select('id, codigo').in('codigo', ok.map(x => x.codigo));
     if (e2) { await recarregar(); return 'Os produtos entraram, mas não consegui gravar os preços: ' + e2.message; }
     const idDe = Object.fromEntries(todos.map(r => [r.codigo, r.id]));
-    const precos = ok.filter(x => idDe[x.codigo]).flatMap(x => ids.map(u => ({ produto_id: idDe[x.codigo], unidade_id: u, preco: x.preco })));
+    const precos = ok.filter(x => idDe[x.codigo]).flatMap(x => ids.map(u => ({ produto_id: idDe[x.codigo], unidade_id: u, preco: x.preco, cancelado_em: null })));
     for (const lote of pedaco(precos)) {
       const { error } = await db.from('produto_precos').upsert(lote, { onConflict: 'produto_id,unidade_id' });
       if (error) { await recarregar(); return 'Os produtos entraram, mas parte dos preços não: ' + error.message + '. Importe de novo para completar.'; } }

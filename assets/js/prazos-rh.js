@@ -157,7 +157,7 @@ const PRAZOS = (() => {
         obs: (nota + (c.pix ? ' · Pix ' + c.pix : '')).slice(0, 500), origem: 'folha', chave_importacao: 'ferias:' + id });
       if (error) return traduz(error);
       const { error: e2 } = await banco().from('ferias').insert({ id, colaborador_id: c.id, aquisitivo, inicio, dias, abono, aviso_em: avisoEm || null, conta_pagar_id: contaId, obs });
-      if (e2) { await banco().from('contas_pagar').delete().eq('id', contaId); await cb().gravou('contas_pagar'); return traduz(e2); }
+      if (e2) { await banco().from('contas_pagar').update({ cancelado_em: new Date().toISOString() }).eq('id', contaId); await cb().gravou('contas_pagar'); return traduz(e2); }
       await cb().gravou('ferias', 'contas_pagar'); redesenhar(); return '';
     }
     CONTAS_PAGAR.push({ id: contaId, favorecido: 'Férias · ' + c.nome, documento: doc, unidade: c.unidade, empresa: c.empresa,
@@ -175,11 +175,11 @@ const PRAZOS = (() => {
       await cb().gravou('contas_pagar');
       if (pagoEm(f)) return 'O recibo acabou de ser pago no financeiro. Nada foi cancelado.';
       if (f.conta) {
-        const { data, error } = await banco().from('contas_pagar').delete().eq('id', f.conta).is('pago_em', null).select('id');
+        const { data, error } = await banco().from('contas_pagar').update({ cancelado_em: new Date().toISOString() }).eq('id', f.conta).is('pago_em', null).select('id');
         if (error) return traduz(error);
         if (!data.length && contaDe(f)) { await cb().gravou('contas_pagar'); return 'O recibo acabou de ser pago no financeiro. Nada foi cancelado.'; }
       }
-      const { error } = await banco().from('ferias').delete().eq('id', f.id);
+      const { error } = await banco().from('ferias').update({ cancelado_em: new Date().toISOString() }).eq('id', f.id);   // nada se exclui: cancela
       await cb().gravou('ferias', 'contas_pagar');
       if (error) return traduz(error);
       redesenhar(); return '';

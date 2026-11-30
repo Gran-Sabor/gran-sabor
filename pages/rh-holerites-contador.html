@@ -34,10 +34,10 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=18"></script>
+<script src="../assets/js/menu.js?v=19"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=6"></script>
-<script src="../assets/js/exemplo.js?v=14"></script>
+<script src="../assets/js/exemplo.js?v=15"></script>
 <script src="../assets/js/cadastro.js?v=7"></script>
 <script src="../assets/js/financeiro.js?v=3"></script>
 <script src="../assets/js/holerites-pdf.js?v=1"></script>
@@ -161,7 +161,7 @@ function tabImportacoes() {
     ${lista.map(g => `<tr><td><b>${nomeComp(compMes(g.competencia))}</b></td><td>${TIPOS[g.tipo]}</td><td class="so-largo">${esc(empresaTxt(g.cnpj))}</td><td class="num">${g.hs.length}</td>
       <td class="num">${reais(s(g, 'vencimentos'))}</td><td class="num">${reais(s(g, 'descontos'))}</td><td class="num"><b>${reais(s(g, 'liquido'))}</b></td><td class="num so-largo">${reais(s(g, 'valor_fgts'))}</td>
       <td class="so-largo"><small class="sub">${esc([...new Set(g.hs.map(h => h.arquivo))].join(', '))} · ${dataBR(g.hs.reduce((m, h) => h.atualizado_em > m ? h.atualizado_em : m, ''))}</small></td>
-      <td><button type="button" class="btn btn-mini" data-apagar="${esc(g.k)}">Apagar</button></td></tr>`).join('')
+      <td><button type="button" class="btn btn-mini" data-apagar="${esc(g.k)}">Cancelar</button></td></tr>`).join('')
       || '<tr><td colspan="10" class="vazio">Nenhuma folha importada.</td></tr>'}</tbody>`;
 }
 
@@ -202,10 +202,10 @@ function apagar(k) {
   const [competencia, tipo, cnpj] = k.split('|');
   const deste = () => L('holerites_contador').filter(h => h.competencia === competencia && h.tipo === tipo && h.cnpj === cnpj);
   const n = deste().length, foto = deste().map(h => h.id + h.atualizado_em).sort().join();
-  janela(`Apagar ${TIPOS[tipo]} de ${nomeComp(compMes(competencia))}`, `<p>Os ${n} holerite(s) desta folha (${esc(empresaTxt(cnpj))}) saem do histórico. O cadastro dos colaboradores e os eventos ficam como estão. Para trazer de volta, importe o PDF de novo.</p>`, 'Apagar', async () => {
-    if (deste().map(h => h.id + h.atualizado_em).sort().join() !== foto) { desenhar(); return 'Esta folha mudou em outra tela enquanto a janela estava aberta. Nada foi apagado: confira.'; }
-    const { error } = await db.from('holerites_contador').delete().eq('competencia', competencia).eq('tipo', tipo).eq('cnpj', cnpj);
-    if (error) return 'Não foi possível apagar: ' + error.message;
+  janela(`Cancelar ${TIPOS[tipo]} de ${nomeComp(compMes(competencia))}`, `<p>Os ${n} holerite(s) desta folha (${esc(empresaTxt(cnpj))}) saem do histórico e das contas e ficam guardados na tela Cancelados (nada se exclui). O cadastro dos colaboradores e os eventos ficam como estão. Para trazer de volta, importe o PDF de novo.</p>`, 'Cancelar a folha', async () => {
+    if (deste().map(h => h.id + h.atualizado_em).sort().join() !== foto) { desenhar(); return 'Esta folha mudou em outra tela enquanto a janela estava aberta. Nada foi cancelado: confira.'; }
+    const { error } = await db.from('holerites_contador').update({ cancelado_em: new Date().toISOString() }).eq('competencia', competencia).eq('tipo', tipo).eq('cnpj', cnpj).is('cancelado_em', null);
+    if (error) return 'Não foi possível cancelar: ' + error.message;
     await FIN.gravou('holerites_contador');
   });
 }
@@ -328,7 +328,7 @@ $('btnImportar').onclick = () => {
     const linhas = plano.holerites.map(({ d, h, k }) => ({ competencia: d.comp + '-01', tipo: d.tipo, cnpj: d.cnpj, matricula_contador: h.matricula, colaborador_id: colabDaPessoa[k] || null,
       nome: h.nome, cargo: h.cargo.slice(0, 60), admissao: h.admissao, salario: h.salario, horas_mes: h.horasMes, vencimentos: h.vencimentos, descontos: h.descontos, liquido: h.liquido,
       base_inss: h.bases.baseInss, valor_inss: h.bases.inss, base_fgts: h.bases.baseFgts, valor_fgts: h.bases.fgts, base_irrf: h.bases.baseIrrf, valor_irrf: h.bases.irrf,
-      itens: h.itens.map(i => ({ codigo: i.codigo, nome: i.nome, tipo: i.tipo, ref: i.ref, valor: i.valor })), obs: (h.obs || '').slice(0, 500), arquivo: d.arquivo.slice(0, 120) }));
+      itens: h.itens.map(i => ({ codigo: i.codigo, nome: i.nome, tipo: i.tipo, ref: i.ref, valor: i.valor })), obs: (h.obs || '').slice(0, 500), arquivo: d.arquivo.slice(0, 120), cancelado_em: null }));   // importar de novo reativa a folha cancelada
     for (let i = 0; i < linhas.length; i += 200) {
       const { error } = await db.from('holerites_contador').upsert(linhas.slice(i, i + 200), { onConflict: 'cnpj,matricula_contador,competencia,tipo' });
       if (error) { await FIN.gravou('eventos_folha', 'holerites_contador'); await casca().dadosBanco.gravou('colaboradores'); return 'Não foi possível gravar os holerites: ' + error.message; }

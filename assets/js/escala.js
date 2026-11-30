@@ -183,10 +183,11 @@ const ESC = (() => {
   }
   async function apagar0(tabela, atual) {
     if (REAL) {
-      const { data, error } = await banco().from(tabela).delete().eq('id', atual.id).eq('atualizado_em', atual.atualizado_em).select('id');
+      // nada se exclui: cancela (fica no histórico e na tela Cancelados)
+      const { data, error } = await banco().from(tabela).update({ cancelado_em: new Date().toISOString() }).eq('id', atual.id).eq('atualizado_em', atual.atualizado_em).select('id');
       if (error) return traduz(error);
       await cb().gravou(tabela);
-      return data.length ? '' : 'Isto mudou em outra tela. Nada foi apagado: confira.';
+      return data.length ? '' : 'Isto mudou em outra tela. Nada foi cancelado: confira.';
     }
     const lista = L(tabela), i = lista.findIndex(y => y.id === atual.id);
     if (i < 0) return '';
@@ -277,7 +278,7 @@ ESC.janelaDiaria = function (atual, preset = {}) {
     <label class="c12">Observação<input name="obs" class="campo" maxlength="200" value="${esc(x.obs)}"></label></div>
     <div class="form-nota">${temConta ? 'Pagamento já gerado em Contas a pagar: valor, dia e situação ficam travados. Diferença? Ajuste em Contas a pagar, com acerto visível.'
       : 'Depois que o freelancer trabalhar, marque "Trabalhou" e gere o pagamento em Faltas e freelancers: vira conta a pagar na hora.'}
-    ${atual && !temConta ? ' <button type="button" class="btn btn-mini" data-excluir>Excluir diária</button>' : ''}</div>`;
+    ${atual && !temConta ? ' <button type="button" class="btn btn-mini" data-excluir>Cancelar diária</button>' : ''}</div>`;
   const v = janela(atual ? `Diária · ${ESC.freelancer(x.freelancer_id).nome}` : 'Novo freelancer na escala', corpo, 'Salvar', async f => {
     const valor = f.valor.value.trim() === '' ? 0 : Number(f.valor.value.replace(/\./g, '').replace(',', '.'));
     if (!f.fl.value && !f.novo.value.trim()) return 'Escolha o freelancer ou digite o nome de um novo.';

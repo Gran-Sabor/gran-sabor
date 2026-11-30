@@ -70,10 +70,11 @@ const FOLHA_BANCO = (() => {
         if (!res.data?.length) { await conflito(t, o); continue; }
         salvo[t].set(o.id, { json, em: res.data[0].atualizado_em });
       }
-      // Saiu da lista (excluído na tela): apaga no banco, conferindo que ninguém mudou antes
+      // Saiu da lista (excluído na tela): CANCELA no banco (nada se exclui: fica no histórico, tela Cancelados),
+      // conferindo que ninguém mudou antes
       for (const [id, s] of [...salvo[t]]) {
         if (aqui.has(id)) continue;
-        const res = await db.from(t).delete().eq('id', id).eq('atualizado_em', s.em).select('id');
+        const res = await db.from(t).update({ cancelado_em: new Date().toISOString() }).eq('id', id).eq('atualizado_em', s.em).select('id');
         if (res.error) { if (await erro(t, { id }, res.error)) aguardando++; continue; }
         if (!res.data?.length) { await conflito(t, { id }); continue; }
         salvo[t].delete(id);

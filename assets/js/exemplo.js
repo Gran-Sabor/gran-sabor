@@ -339,7 +339,7 @@ const PRODUTOS_DO_BANCO = Array.isArray(dadoComum('PRODUTOS_BANCO', () => null))
 // Linha do banco → produto das telas. Preço guardado por loja; precos[empresa] = preço da loja daquela empresa.
 const produtoDoBanco = r => {
   const precosUn = {}, precos = {};
-  (r.produto_precos || []).forEach(x => { const un = x.unidades?.codigo; if (!un) return; precosUn[un] = Number(x.preco); if (UNIDADE_EMPRESA[un]) precos[UNIDADE_EMPRESA[un]] = Number(x.preco); });
+  (r.produto_precos || []).filter(x => !x.cancelado_em).forEach(x => { const un = x.unidades?.codigo; if (!un) return; precosUn[un] = Number(x.preco); if (UNIDADE_EMPRESA[un]) precos[UNIDADE_EMPRESA[un]] = Number(x.preco); });
   return { id: r.id, codigo: r.codigo, nome: r.nome, grupo: r.categoria, un: r.vende_por, perda: 0, comp: [], precos, precosUn,
     convenio: !!r.convenio, ativo: !!r.ativo, catFin: r.categoria_financeira_id || null, ...('controla_estoque' in r ? { controlaEstoque: !!r.controla_estoque } : {}), atualizadoEm: r.atualizado_em, doBanco: true };
 };

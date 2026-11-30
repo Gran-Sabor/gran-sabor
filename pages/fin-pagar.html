@@ -34,10 +34,10 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=18"></script>
+<script src="../assets/js/menu.js?v=19"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=6"></script>
-<script src="../assets/js/exemplo.js?v=14"></script>
+<script src="../assets/js/exemplo.js?v=15"></script>
 <script src="../assets/js/cadastro.js?v=7"></script>
 <script src="../assets/js/financeiro.js?v=3"></script>
 <script>
@@ -167,9 +167,24 @@ function nova(c) {
       ${ed ? '' : `<label class="c4">Parcelas<input name="parcelas" type="number" min="1" max="24" class="campo" value="1"></label>
       <label class="c4 marcar"><input name="recorrente" type="checkbox"> Repetir todo mês (12×)</label>`}
       ${REAL ? `<label class="c12">Observação<input name="obs" class="campo" maxlength="200" value="${esc(c.obs)}"></label>` : ''}
+      ${ed ? `<label class="c4 marcar"><input name="cancelar" type="checkbox"> Cancelar esta conta</label>
+      <label class="c8">Motivo do cancelamento<input name="motivo" class="campo" maxlength="300" placeholder="ex.: lançada em duplicidade"></label>` : ''}
     </div><datalist id="listaForn">${FORNECEDORES.map(f => `<option value="${esc(f.nome)}">`).join('')}</datalist>
     <div class="form-nota">A empresa vem da unidade. Parcelas dividem o valor; "repetir" copia o valor cheio por 12 meses (aluguel, internet…).</div>`,
     'Salvar', async f => {
+      // Cancelar (nada se exclui): sai das contas e relatórios e fica na tela Cancelados, com quem, quando e o motivo
+      if (ed && f.cancelar.checked) {
+        const motivo = f.motivo.value.trim();
+        if (motivo.length < 5) return 'Escreva o motivo do cancelamento (pelo menos 5 letras).';
+        if (['folha', 'ferias', 'rescisao', 'freela'].includes(c.origem))
+          return 'Esta conta foi gerada pela folha (salários, férias, rescisão, freelancer): cancele pela tela de origem, para a folha ficar certa.';
+        if (!REAL) { const i = CONTAS_PAGAR.findIndex(x => x.id === c.id); if (i >= 0) CONTAS_PAGAR.splice(i, 1); desenhar(); return avisarMudanca('contas_pagar'); }
+        const { data, error } = await db.from('contas_pagar').update({ cancelado_em: new Date().toISOString(), motivo_cancelamento: motivo })
+          .eq('id', c.id).eq('atualizado_em', foto.atualizado_em).is('pago_em', null).select('id');
+        if (error) return 'Não foi possível cancelar: ' + error.message;
+        if (!data.length) { FIN.gravou('contas_pagar').then(desenhar); return 'Esta conta mudou (ou foi paga) enquanto a janela estava aberta. Nada foi cancelado: feche e confira.'; }
+        await FIN.gravou('contas_pagar'); desenhar(); return;
+      }
       const valor = FIN.centavos(n(f.valor.value));
       if ((!REAL && !f.favorecido.value.trim()) || !(valor > 0)) return REAL ? 'Informe o valor.' : 'Informe favorecido e valor.';
       if (!f.categoria.value) return 'Escolha a categoria: sem ela a conta não entra certo na DRE nem nos relatórios.';

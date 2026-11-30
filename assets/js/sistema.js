@@ -154,7 +154,7 @@ async function atualizarUnidades() {
    Lido uma vez aqui, antes de abrir as telas: todas as abas usam a mesma lista (dadoComum).
    Se a tabela ainda não existir no banco, as telas seguem com o exemplo. */
 // '*' de propósito: coluna nova no banco (ex.: categoria financeira) não quebra a leitura enquanto a migração não chega
-const COLUNAS_PRODUTOS = '*, produto_precos(preco, unidades(codigo))';
+const COLUNAS_PRODUTOS = '*, produto_precos(preco, cancelado_em, unidades(codigo))';
 async function carregarProdutos() {
   let raiz = window;
   try { while (raiz.parent !== raiz && raiz.parent.location.origin === location.origin) raiz = raiz.parent; } catch {}
