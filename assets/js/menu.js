@@ -86,11 +86,14 @@ const MENU = [
     { id: 'centros_custo',  nome: 'Centros de custo', arquivo: 'pages/cad-centros.html' }
   ]},
   { grupo: 'Configurações', icone: 'config', itens: [
-    { id: 'usuarios',       nome: 'Usuários e acessos' },
+    { id: 'usuarios',       nome: 'Usuários e acessos', arquivo: 'pages/cfg-usuarios.html' },
     { id: 'auditoria',      nome: 'Auditoria' },
     { id: 'backups',        nome: 'Backups' }
   ]}
 ];
+
+// Menu inteiro, antes do filtro do perfil de acesso (a casca mostra só as telas permitidas; a tela Usuários lista todas)
+const MENU_COMPLETO = JSON.parse(JSON.stringify(MENU));
 
 /* Empresas do grupo. Seleção "todas" = visão consolidada. */
 const UNIDADES = [

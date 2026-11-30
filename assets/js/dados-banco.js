@@ -20,7 +20,7 @@ const TABELAS_BANCO = {
   contas_receber: { ordem: 'vencimento', incremental: true },
   extrato_lancamentos: { ordem: 'data' },  // dentro do dia, a tela ordena pela coluna ordem
   // RH e escala (pequenas: relê inteiras; nelas se apaga linha, ex.: voltar o dia ao padrão)
-  colaboradores: { ordem: 'nome' },
+  colaboradores: { ordem: 'nome' },   // fonte = 'colaboradores_basico' para quem não tem tela de RH (sem salário, CPF, Pix)
   escala_turnos: { ordem: 'ordem' },
   escala_funcionamento: { ordem: 'dia_semana' },
   escala_padrao: { ordem: 'colaborador_id' },
@@ -48,7 +48,7 @@ window.dadosBanco = (() => {
   // Lê em páginas de 1.000; depois da primeira (que diz o total), pede até 4 páginas ao mesmo tempo
   async function lerTudo(tabela, desde) {
     const cfg = TABELAS_BANCO[tabela];
-    const pagina = (de, contar) => { let q = db.from(tabela).select('*', contar ? { count: 'exact' } : undefined);
+    const pagina = (de, contar) => { let q = db.from(cfg.fonte || tabela).select('*', contar ? { count: 'exact' } : undefined);
       if (desde) q = q.gte('atualizado_em', desde);
       if (cfg.filtro) q = cfg.filtro(q);   // ex.: só os últimos dias (tabelas que crescem todo dia)
       return q.order(cfg.ordem).order('id').range(de, de + POR_VEZ - 1); };

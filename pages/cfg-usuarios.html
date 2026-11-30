@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Usuários e acessos</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/estilo.css?v=12">
+<style>
+  .telas-grupo { margin: 6px 0 10px; }
+  .telas-grupo h3 { font-size: 12px; font-weight: 600; color: var(--texto-2); margin: 0 0 4px; }
+  .telas-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 2px 12px; }
+  .telas-lista label { display: flex; gap: 6px; align-items: center; font-size: 12.5px; padding: 2px 0; }
+  .telas-lista label.do-perfil { color: var(--texto-3); }
+  .telas-lista small { color: var(--texto-3); }
+  @media (max-width: 860px) { #tabUsu th:nth-child(2), #tabUsu td:nth-child(2), #tabUsu th:nth-child(4), #tabUsu td:nth-child(4) { display: none; } }
+</style>
+</head>
+<body>
+<div class="tela">
+  <div class="tela-cab">
+    <h1>Usuários e acessos</h1>
+    <span class="sub">Perfil de cada pessoa e as telas que cada perfil abre. O banco barra o que o perfil não abre.</span>
+    <div class="dir">
+      <span class="etiqueta exemplo oculto" id="etqExemplo" title="Banco não ligado: nada é gravado">exemplo</span>
+      <button type="button" class="btn oculto" id="btnNovoPerfil">+ Novo perfil</button>
+    </div>
+  </div>
+  <div class="abas-tela" id="abas"><button type="button" data-aba="usuarios" class="ativa">Usuários</button><button type="button" data-aba="perfis">Perfis</button></div>
+  <section class="kpis" id="kpis" aria-label="Resumo"></section>
+  <div id="filtros"></div>
+  <section class="cartao">
+    <div class="cartao-cab"><h2 id="tTab">Usuários</h2><span class="dir sub" id="dica">clique numa linha para editar</span></div>
+    <div class="rolagem"><table class="tabela clicavel" id="tab"></table></div>
+  </section>
+  <p class="sub" style="margin-top:8px">Pessoa nova: crie o login no Supabase (Authentication › Users › Add user). Ela aparece aqui sozinha, <b>sem perfil</b>, e só entra nas telas depois que você escolher o perfil.
+    A Rescisão fica só com quem tem a marca de rescisão no banco (Fernanda e Alexandre), acima de qualquer perfil.</p>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="../assets/js/config.js?v=2"></script>
+<script src="../assets/js/banco.js?v=1"></script>
+<script src="../assets/js/menu.js?v=18"></script>
+<script src="../assets/js/icones.js?v=1"></script>
+<script src="../assets/js/tela.js?v=6"></script>
+<script>
+// Todas as telas do menu (inclusive as em construção), na ordem do menu, menos Rescisão (vai pela marca da pessoa)
+const TODAS = (casca().MENU_COMPLETO || MENU).flatMap(m => m.itens ? m.itens.map(i => ({ ...i, grupo: m.grupo })) : [{ ...m, grupo: '' }]).filter(t => t.id !== 'rescisao' && t.id !== 'inicio');
+const GRUPOS = [...new Set(TODAS.map(t => t.grupo))];
+const nomeTela = id => (TODAS.find(t => t.id === id) || {}).nome || id;
+const EXEMPLO = {
+  usuarios: [{ id: 'u1', nome: 'Gestor (exemplo)', email: 'gestor@exemplo', perfil: 'gestor', telas_extra: [], ativo: true, acesso_rescisao: true },
+             { id: 'u2', nome: 'Caixa Loja 1 (exemplo)', email: 'caixa1@exemplo', perfil: 'caixa', telas_extra: ['vendas_dia'], ativo: true },
+             { id: 'u3', nome: 'Pessoa nova (exemplo)', email: 'nova@exemplo', perfil: null, telas_extra: [], ativo: true }],
+  perfis: [{ codigo: 'gestor', nome: 'Gestor', descricao: 'Acesso total (menos Rescisão)', todas_telas: true, telas: [], ativo: true },
+           { codigo: 'caixa', nome: 'Caixa', descricao: 'Frente de caixa', todas_telas: false, telas: ['inicio', 'caixa', 'fechamento_cx'], ativo: true }]
+};
+let usuarios = [], perfis = [], aba = 'usuarios', eu = null;
+const filtro = { busca: '' };
+
+async function carregar() {
+  if (!db) { usuarios = usuarios.length ? usuarios : EXEMPLO.usuarios.map(x => ({ ...x })); perfis = perfis.length ? perfis : EXEMPLO.perfis.map(x => ({ ...x })); $('etqExemplo').classList.remove('oculto'); return desenhar(); }
+  const [u, p, s] = await Promise.all([db.from('usuarios').select('*').order('nome'), db.from('perfis').select('*').order('nome'), db.auth.getSession()]);
+  if (u.error || p.error) { $('tab').innerHTML = `<tbody><tr><td class="vazio">Não foi possível ler os usuários (${esc((u.error || p.error).message)}).</td></tr></tbody>`; return; }
+  usuarios = u.data; perfis = p.data; eu = s.data.session?.user?.id || null; desenhar();
+}
+const perfilDe = cod => perfis.find(p => p.codigo === cod);
+const telasDoPerfil = p => !p ? [] : p.todas_telas ? TODAS.map(t => t.id) : p.telas || [];
+
+function desenhar() {
+  const q = filtro.busca;
+  $('btnNovoPerfil').classList.toggle('oculto', aba !== 'perfis');
+  $('tTab').textContent = aba === 'usuarios' ? 'Usuários' : 'Perfis';
+  const semPerfil = usuarios.filter(u => u.ativo && !u.perfil);
+  $('kpis').innerHTML = [
+    ['Usuários ativos', usuarios.filter(u => u.ativo).length, `${usuarios.filter(u => !u.ativo).length} inativo(s)`],
+    ['Sem perfil', semPerfil.length, semPerfil.length ? `<span class="desce">${semPerfil.map(u => esc(u.nome || u.email)).join(', ')}: não abrem nenhuma tela</span>` : '<span class="sobe">todos com perfil</span>'],
+    ['Perfis', perfis.filter(p => p.ativo).length, perfis.map(p => esc(p.nome)).join(' · ')],
+    ['Rescisão', usuarios.filter(u => u.acesso_rescisao && u.ativo).length, 'marca no banco (Table Editor)']
+  ].map(([t, v, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${v}</div><div class="kpi-ctx">${c}</div></div>`).join('');
+  if (aba === 'usuarios') {
+    const ls = usuarios.filter(u => casaBusca([u.nome, u.email, perfilDe(u.perfil)?.nome, ...(u.telas_extra || []).map(nomeTela)].join(' '), q));
+    $('tab').innerHTML = `<thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Telas avulsas</th><th>Rescisão</th><th>Situação</th></tr></thead><tbody>${ls.map(u => `
+      <tr data-id="${esc(u.id)}" tabindex="0"${u.ativo ? '' : ' class="inativa"'}><td><b>${esc(u.nome || '—')}</b>${u.id === eu ? ' <small class="sub">(você)</small>' : ''}</td><td>${esc(u.email)}</td>
+      <td>${u.perfil ? esc(perfilDe(u.perfil)?.nome || u.perfil) : '<span class="etiqueta perigo">sem perfil</span>'}</td>
+      <td>${(u.telas_extra || []).length ? esc(u.telas_extra.map(nomeTela).join(', ')) : '<span class="sub">—</span>'}</td>
+      <td>${u.acesso_rescisao ? '<span class="etiqueta destaque">sim</span>' : '<span class="sub">—</span>'}</td>
+      <td>${u.ativo ? '<span class="etiqueta completa">ativo</span>' : '<span class="etiqueta">inativo</span>'}</td></tr>`).join('') || '<tr><td colspan="6" class="vazio">Ninguém encontrado.</td></tr>'}</tbody>`;
+  } else {
+    const ls = perfis.filter(p => casaBusca([p.nome, p.codigo, p.descricao, ...telasDoPerfil(p).map(nomeTela)].join(' '), q));
+    $('tab').innerHTML = `<thead><tr><th>Perfil</th><th>O que faz</th><th class="num">Telas</th><th class="num">Usuários</th><th>Situação</th></tr></thead><tbody>${ls.map(p => `
+      <tr data-perfil="${esc(p.codigo)}" tabindex="0"${p.ativo ? '' : ' class="inativa"'}><td><b>${esc(p.nome)}</b> <small class="sub">${esc(p.codigo)}</small></td><td>${esc(p.descricao || '')}</td>
+      <td class="num">${p.todas_telas ? 'todas' : (p.telas || []).length}</td><td class="num">${usuarios.filter(u => u.perfil === p.codigo && u.ativo).length}</td>
+      <td>${p.ativo ? '<span class="etiqueta completa">ativo</span>' : '<span class="etiqueta">inativo</span>'}</td></tr>`).join('') || '<tr><td colspan="5" class="vazio">Nenhum perfil encontrado.</td></tr>'}</tbody>`;
+  }
+}
+
+// Lista de telas com caixas de marcar, agrupada como no menu. travadas = já vêm do perfil (só mostra).
+function listaTelas(marcadas, travadas = []) {
+  return GRUPOS.map(g => `<div class="telas-grupo"><h3>${esc(g || 'Geral')}</h3><div class="telas-lista">${TODAS.filter(t => t.grupo === g).map(t => {
+    const trav = travadas.includes(t.id);
+    return `<label class="${trav ? 'do-perfil' : ''}"><input type="checkbox" value="${t.id}" ${trav || marcadas.includes(t.id) ? 'checked' : ''} ${trav ? 'disabled' : ''}> ${esc(t.nome)}${t.arquivo ? '' : ' <small>(em construção)</small>'}${trav ? ' <small>(do perfil)</small>' : ''}</label>`; }).join('')}</div></div>`).join('');
+}
+
+function janela(titulo, corpo, salvar) {
+  const v = document.createElement('div'); v.className = 'veu';
+  v.innerHTML = `<form class="janela larga" role="dialog" aria-modal="true" novalidate><div class="janela-cab"><h2>${esc(titulo)}</h2><button type="button" class="btn btn-ico" data-fechar aria-label="Fechar">${icone('fechar')}</button></div>
+    <div class="form">${corpo}<div class="login-msg" data-msg role="alert"></div></div>
+    <div class="janela-rodape"><button type="button" class="btn" data-fechar>Cancelar</button><button type="submit" class="btn btn-pri">Salvar</button></div></form>`;
+  const fim = () => { v.remove(); document.removeEventListener('keydown', tecla); };
+  const tecla = e => { if (e.key === 'Escape') fim(); };
+  v.onclick = e => { if (e.target === v || e.target.closest('[data-fechar]')) fim(); };
+  v.querySelector('form').onsubmit = async e => {
+    e.preventDefault(); const b = v.querySelector('.btn-pri'); b.disabled = true;
+    const erro = await salvar(v.querySelector('form'));
+    b.disabled = false;
+    if (erro) { v.querySelector('[data-msg]').textContent = erro; return; }
+    fim(); await carregar(); avisarCasca('acessos');
+  };
+  document.addEventListener('keydown', tecla); document.body.appendChild(v);
+  return v;
+}
+const marcadasEm = f => [...f.querySelectorAll('.telas-lista input:checked:not(:disabled)')].map(i => i.value);
+const traduz = e => /42501|permission|policy|row-level/i.test(e.code + ' ' + e.message) ? (e.message.includes('próprio') ? e.message : 'Seu perfil não altera usuários e acessos.') : 'Não foi possível salvar: ' + e.message;
+
+function editarUsuario(u) {
+  const foto = { ...u }, proprio = u.id === eu;
+  const v = janela(u.nome || u.email, `
+    <div class="form-grade">
+      <label class="c6">Nome<input name="nome" class="campo" maxlength="80" value="${esc(u.nome || '')}"></label>
+      <label class="c6">E-mail<input class="campo" value="${esc(u.email)}" disabled></label>
+      <label class="c6">Perfil<select name="perfil" class="campo" ${proprio ? 'disabled title="Ninguém muda o próprio perfil"' : ''}><option value="">— sem perfil (não abre nenhuma tela) —</option>${perfis.filter(p => p.ativo || p.codigo === u.perfil).map(p => `<option value="${p.codigo}" ${p.codigo === u.perfil ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select></label>
+      <label class="c3 marcar"><input name="ativo" type="checkbox" ${u.ativo ? 'checked' : ''} ${proprio ? 'disabled' : ''}> Ativo (pode entrar)</label>
+      <label class="c3 marcar"><input type="checkbox" ${u.acesso_rescisao ? 'checked' : ''} disabled> Rescisão <small class="sub">(só no banco)</small></label>
+    </div>
+    <h3 style="font-size:13px;margin:10px 0 2px">Telas avulsas (somadas ao perfil, só para esta pessoa)</h3><div data-telas></div>`, async f => {
+    const d = { nome: f.nome.value.trim() || null, telas_extra: marcadasEm(f) };
+    if (!proprio) { d.perfil = f.perfil.value || null; d.ativo = f.ativo.checked; }
+    if (!db) { Object.assign(usuarios.find(x => x.id === u.id), d); return ''; }
+    const { data, error } = await db.from('usuarios').update(d).eq('id', u.id).eq('atualizado_em', foto.atualizado_em).select('id');
+    if (error) return traduz(error);
+    if (!data.length) { await carregar(); return 'Este usuário foi alterado em outra tela enquanto esta janela estava aberta. Nada foi gravado: feche e confira.'; }
+    return '';
+  });
+  const f = v.querySelector('form'), caixa = v.querySelector('[data-telas]');
+  const redesenhar = () => { const p = perfilDe(f.perfil.value); caixa.innerHTML = listaTelas((u.telas_extra || []).filter(t => !telasDoPerfil(p).includes(t)), telasDoPerfil(p)); };
+  f.perfil.onchange = redesenhar; redesenhar();
+}
+
+function editarPerfil(p) {
+  const novo = !p; p = p || { codigo: '', nome: '', descricao: '', todas_telas: false, telas: ['inicio'], ativo: true };
+  const foto = { ...p };
+  const v = janela(novo ? 'Novo perfil' : 'Perfil ' + p.nome, `
+    <div class="form-grade">
+      <label class="c4">Nome<input name="nome" class="campo" maxlength="40" value="${esc(p.nome)}" required></label>
+      <label class="c3">Código<input name="codigo" class="campo" maxlength="20" value="${esc(p.codigo)}" ${novo ? '' : 'readonly'} title="Letras minúsculas e _ (não muda depois)"></label>
+      <label class="c3 marcar"><input name="ativo" type="checkbox" ${p.ativo ? 'checked' : ''} ${p.codigo === 'gestor' ? 'disabled' : ''}> Ativo</label>
+      <label class="c12">O que faz<input name="descricao" class="campo" maxlength="160" value="${esc(p.descricao || '')}"></label>
+    </div>
+    <h3 style="font-size:13px;margin:10px 0 2px">Telas que este perfil abre</h3>
+    ${p.todas_telas ? '<p class="sub">O Gestor abre todas as telas (menos a Rescisão). Não dá para tirar telas do Gestor.</p>' : listaTelas(p.telas || [])}`, async f => {
+    const d = { nome: f.nome.value.trim(), descricao: f.descricao.value.trim() || null };
+    if (d.nome.length < 2) return 'Informe o nome do perfil.';
+    if (!p.todas_telas) d.telas = [...new Set(['inicio', ...marcadasEm(f)])];
+    if (p.codigo !== 'gestor') d.ativo = f.ativo.checked;
+    if (d.ativo === false && usuarios.some(u => u.perfil === p.codigo && u.ativo)) return 'Ainda há usuários ativos com este perfil: troque o perfil deles antes de inativar.';
+    if (novo) {
+      d.codigo = f.codigo.value.trim();
+      if (!/^[a-z_]{2,20}$/.test(d.codigo)) return 'Código: de 2 a 20 letras minúsculas ou _.';
+      if (!db) { perfis.push({ ...d, todas_telas: false, ativo: true }); return ''; }
+      const { error } = await db.from('perfis').insert(d);
+      return error ? (/duplicate|unique/i.test(error.message) ? 'Já existe um perfil com esse código.' : traduz(error)) : '';
+    }
+    if (!db) { Object.assign(perfis.find(x => x.codigo === p.codigo), d); return ''; }
+    const { data, error } = await db.from('perfis').update(d).eq('codigo', p.codigo).eq('atualizado_em', foto.atualizado_em).select('codigo');
+    if (error) return traduz(error);
+    if (!data.length) { await carregar(); return 'Este perfil foi alterado em outra tela enquanto esta janela estava aberta. Nada foi gravado: feche e confira.'; }
+    return '';
+  });
+  if (novo) { const f = v.querySelector('form'); f.nome.oninput = () => { if (!f.codigo.dataset.mexeu) f.codigo.value = f.nome.value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z]+/g, '_').replace(/^_|_$/g, '').slice(0, 20); }; f.codigo.oninput = () => { f.codigo.dataset.mexeu = 1; }; }
+}
+
+$('filtros').className = 'filtros';
+$('filtros').innerHTML = '<input class="campo busca" type="search" placeholder="Buscar nome, e-mail, perfil ou tela…" aria-label="Buscar">';
+$('filtros').querySelector('input').oninput = e => { filtro.busca = e.target.value; desenhar(); };
+$('abas').onclick = e => { const b = e.target.closest('[data-aba]'); if (!b) return; aba = b.dataset.aba; $('abas').querySelectorAll('button').forEach(x => x.classList.toggle('ativa', x === b)); desenhar(); };
+$('tab').addEventListener('click', e => {
+  const tr = e.target.closest('tr[data-id], tr[data-perfil]'); if (!tr) return;
+  if (tr.dataset.id) editarUsuario(usuarios.find(u => String(u.id) === tr.dataset.id)); else editarPerfil(perfilDe(tr.dataset.perfil));
+});
+$('tab').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.closest('tr')?.click(); });
+$('btnNovoPerfil').onclick = () => editarPerfil(null);
+vigiarDados(['usuarios', 'perfis'], () => carregar());
+carregar();
+</script>
+</body>
+</html>
