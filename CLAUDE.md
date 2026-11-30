@@ -49,6 +49,14 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
 - PDV no banco: `caixas` e `vendas` (registro inteiro em `dados` jsonb, colunas de busca calculadas). `assets/js/caixas-banco.js`
   (na casca) carrega CAIXAS/VENDAS antes das abas, grava o que as telas mudaram (ao ouvir `avisarMudanca('caixas'|'vendas')`)
   com conferência e aplica o Realtime no mesmo objeto. Um PDV só tem um caixa aberto (índice único). Início mostra "Caixas agora".
+- Ao vivo em toda a casca (mesma dinâmica da Drogarema): `dados_versao` pelo Realtime + conferência das versões a cada 10 s
+  (reserva se o Realtime cair, com faixa vermelha no topo). Tabela lida aos pedaços (`incremental`) anota cada linha apagada em
+  `dados_apagados` (gatilho `anotar_apagada`) para sumir de todas as telas. Cardápio (`produtos`/`produto_precos`) e `unidades`
+  também sobem versão; `dadosBanco.aoVivoExtra` relê o que não é lista simples. `vigiarDados` sempre vigia `unidades` também.
+- Empresa = raiz do CNPJ (8 primeiros) gravado em cada unidade (`aplicarUnidadesBanco` em menu.js monta `UNIDADE_EMPRESA` e
+  `EMPRESAS`); unidade sem CNPJ cai em "Sem CNPJ cadastrado". Os ids `emp1/2/3` só existem no modo demonstração.
+- Sessão (`assets/js/sessao.js`, na casca): 15 min sem uso = sai (menos com a aba Frente de caixa aberta); 23:59 de Brasília
+  todos saem, as abas fecham e o cache é renovado. `versao.txt`: TODO pacote troca o conteúdo (faixa azul "Atualizar agora").
 - Banco: Supabase (projeto `sayplpvhnoeytfnkbvpm`, São Paulo). Migrações em `supabase/migrations/`,
   aplicadas pelo GitHub Actions no merge (segredos SUPABASE_ACCESS_TOKEN, SUPABASE_PROJECT_ID, SUPABASE_DB_PASSWORD).
 

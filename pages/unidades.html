@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Empresas e unidades</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../assets/css/estilo.css?v=11">
+<link rel="stylesheet" href="../assets/css/estilo.css?v=12">
 <style>
   /* No celular a lista mostra só unidade e situação (o resto está no formulário) */
   @media (max-width: 860px) { #tab th:nth-child(n+2):nth-child(-n+7), #tab td:nth-child(n+2):nth-child(-n+7) { display: none; } }
@@ -80,9 +80,9 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=16"></script>
+<script src="../assets/js/menu.js?v=17"></script>
 <script src="../assets/js/icones.js?v=1"></script>
-<script src="../assets/js/tela.js?v=5"></script>
+<script src="../assets/js/tela.js?v=6"></script>
 <script>
 const TIPOS = { loja: 'Loja', central: 'Central de carnes', escritorio: 'Escritório' };
 const REGIMES = { simples: 'Simples Nacional', presumido: 'Lucro Presumido', real: 'Lucro Real' };
@@ -130,7 +130,7 @@ function desenhar() {
   $('kpis').innerHTML = [
     ['Unidades ativas', ativas.length, `${lista.length - ativas.length} inativa(s)`],
     ['Lojas', ativas.filter(u => u.tipo === 'loja').length, 'emitem NFC-e'],
-    ['Empresas (CNPJ raiz)', raizes.size, 'contadas pelos 8 primeiros caracteres'],
+    ['Empresas (CNPJ raiz)', raizes.size, ativas.some(u => !u.cnpj) ? `<span class="desce">${ativas.filter(u => !u.cnpj).length} sem CNPJ: ficam em "Sem CNPJ cadastrado" nos filtros</span>` : 'a empresa de cada unidade nos filtros, folha e notas'],
     ['Cadastro incompleto', incompletas.length, incompletas.length ? `<span class="desce">${incompletas.map(u => esc(u.nome)).join(', ')}</span>` : '<span class="sobe">tudo preenchido</span>']
   ].map(([t, v, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${v}</div><div class="kpi-ctx">${c}</div></div>`).join('');
 
@@ -195,7 +195,13 @@ function abrirForm(u) {
     const b = f.querySelector('.btn-pri'); b.disabled = true;
     let error = null;
     if (!db) { if (novo) lista.push({ ...d, id: 'e' + Date.now() }); else Object.assign(lista.find(x => x.id === u.id), d); }
-    else ({ error } = novo ? await db.from('unidades').insert(d) : await db.from('unidades').update(d).eq('id', u.id));
+    else if (novo) ({ error } = await db.from('unidades').insert(d));
+    else {
+      // Conferência: só grava se ninguém mudou esta unidade desde que a janela abriu
+      const r = await db.from('unidades').update(d).eq('id', u.id).eq('atualizado_em', u.atualizado_em).select('id');
+      error = r.error;
+      if (!error && !r.data?.length) { b.disabled = false; await carregar(); return msg('Esta unidade foi alterada em outra tela enquanto esta janela estava aberta. Nada foi gravado: feche, confira os dados novos e salve de novo.'); }
+    }
     b.disabled = false;
     if (error) return msg(/duplicate|unique/i.test(error.message) ? 'Já existe uma unidade com esse código.' : 'Não foi possível salvar: ' + error.message);
     fim(); await carregar(); avisarCasca('unidades');
@@ -206,6 +212,8 @@ function abrirForm(u) {
 }
 
 $('btnNova').onclick = () => abrirForm();
+// Ao vivo: unidade mudada em outra tela ou computador aparece aqui sozinha
+vigiarDados(['unidades'], () => carregar());
 $('tab').addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (tr) abrirForm(lista.find(u => String(u.id) === tr.dataset.id)); });
 $('tab').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.closest('tr[data-id]')?.click(); });
 carregar();

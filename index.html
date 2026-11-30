@@ -9,7 +9,7 @@
 <link rel="icon" href="assets/img/icone.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/css/estilo.css?v=11">
+<link rel="stylesheet" href="assets/css/estilo.css?v=12">
 </head>
 <body>
 <main class="login">
@@ -38,7 +38,11 @@ if (MODO_DEMO) {
   $('form').onsubmit = e => { e.preventDefault(); location.href = 'sistema.html'; };
 } else {
   const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  const motivo = new URLSearchParams(location.search).get('motivo');
+  const MOTIVOS = { inatividade: 'Você ficou 15 minutos sem usar o sistema e ele saiu por segurança. Entre de novo.',
+    'fim-do-dia': 'Às 23:59 o sistema fecha para todos e abre com a versão mais nova. Entre de novo.' };
   if (location.search.includes('sem-acesso')) $('msg').textContent = 'Seu usuário não está liberado. Fale com o administrador.';
+  else if (MOTIVOS[motivo]) { $('msg').textContent = MOTIVOS[motivo]; $('msg').classList.add('ok'); }
   else db.auth.getSession().then(({ data }) => { if (data.session) location.replace('sistema.html'); });
   $('form').onsubmit = async e => {
     e.preventDefault();

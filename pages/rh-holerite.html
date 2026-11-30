@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Folha e holerites</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../assets/css/estilo.css?v=11">
+<link rel="stylesheet" href="../assets/css/estilo.css?v=12">
 </head>
 <body>
 <div class="tela">
@@ -27,10 +27,10 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=16"></script>
+<script src="../assets/js/menu.js?v=17"></script>
 <script src="../assets/js/icones.js?v=1"></script>
-<script src="../assets/js/tela.js?v=5"></script>
-<script src="../assets/js/exemplo.js?v=13"></script>
+<script src="../assets/js/tela.js?v=6"></script>
+<script src="../assets/js/exemplo.js?v=14"></script>
 <script src="../assets/js/folha.js?v=4"></script>
 <script src="../assets/js/escala.js?v=2"></script>
 <script src="../assets/js/cadastro.js?v=7"></script>
@@ -107,7 +107,7 @@ function holerite(c) {
     <div class="form-nota">Base INSS ${reais(h.baseInss)} · FGTS do mês ${reais(h.fgts)} · INSS 2026 e regras conferidas com os holerites do contador. Férias saem em recibo à parte.</div>`;
   janela(`Holerite ${nomeComp(comp)} · ${c.nome}`, corpo, 'Imprimir', () => {
     const w = window.open('', '_blank'); if (!w) return 'O navegador bloqueou a janela de impressão.';
-    w.document.write(`<!doctype html><meta charset="utf-8"><title>Holerite ${nomeComp(comp)} · ${esc(c.nome)}</title><link rel="stylesheet" href="../assets/css/estilo.css?v=11"><body style="padding:20px;background:#fff"><h2>Holerite ${nomeComp(comp)} · ${esc(c.nome)}</h2>${corpo}<script>setTimeout(()=>print(),300)<\/script>`);
+    w.document.write(`<!doctype html><meta charset="utf-8"><title>Holerite ${nomeComp(comp)} · ${esc(c.nome)}</title><link rel="stylesheet" href="../assets/css/estilo.css?v=12"><body style="padding:20px;background:#fff"><h2>Holerite ${nomeComp(comp)} · ${esc(c.nome)}</h2>${corpo}<script>setTimeout(()=>print(),300)<\/script>`);
     w.document.close();
   });
 }
@@ -180,7 +180,7 @@ $('btnExportar').onclick = () => exportarCSV(`folha-${comp}`, ['Competência', '
   FOLHA.folha(comp).holerites.filter(h => naTela(h.colab)).flatMap(h => h.itens.map(i => [nomeComp(comp), nomeEmpresa(h.colab.empresa), nomeUnidade(h.colab.unidade), h.colab.matricula, h.colab.nome,
     i.codigo, i.nome, i.ref, i.tipo === 'provento' ? numero(i.valor, 2) : '', i.tipo === 'desconto' ? numero(i.valor, 2) : ''])));
 // Lançamento, cadastro, adiantamento ou pagamento em outra aba: a folha se recalcula sozinha
-vigiarDados(['escala_dias', 'lancamentos', 'colaboradores', 'eventos', 'adiantamentos', 'fechamentos_folha', 'contas_pagar'], desenhar);
+vigiarDados(['escala_dias', 'escala_padrao', 'lancamentos', 'colaboradores', 'eventos', 'eventos_folha', 'adiantamentos', 'fechamentos_folha', 'contas_pagar', 'feriados', 'ferias'], desenhar);
 desenhar();
 </script>
 </body>

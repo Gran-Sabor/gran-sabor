@@ -18,7 +18,8 @@ function lancamento(nome, criar) {
 }
 
 // 3 empresas (CNPJs) — fictícias. A distribuição das unidades é suposição.
-const EMPRESAS = [
+// Com o banco, EMPRESAS = empresas reais montadas pelo CNPJ de cada unidade (menu.js · aplicarUnidadesBanco).
+const EMPRESAS = EMPRESAS_BANCO.length ? EMPRESAS_BANCO : [
   { id: 'emp1', nome: 'Empresa 1', razao: 'Empresa Exemplo Um Ltda',   cnpj: '11222333000181', cor: '#b4532a' },
   { id: 'emp2', nome: 'Empresa 2', razao: 'Empresa Exemplo Dois Ltda', cnpj: '44555666000110', cor: '#2c5f8a' },
   { id: 'emp3', nome: 'Empresa 3', razao: 'Empresa Exemplo Três Ltda', cnpj: '77888999000150', cor: '#2f7d4f' }
@@ -326,7 +327,8 @@ const custoFicha = f => { const total = f.itens.reduce((a, it) => a + it.qtd * i
    comp: [tipo 'ficha'|'insumo', id, quantidade por unidade vendida]
    Para produtos por kg a composição soma 1 kg (o "mix" do buffet).
    precos: por empresa (cada CNPJ pode praticar o seu) */
-const IMPOSTO_EMPRESA = { emp1: 6.0, emp2: 6.0, emp3: 4.5 }; // % sobre a venda (exemplo; o contador confirma)
+// % sobre a venda (exemplo; o contador confirma). Empresa sem valor próprio (empresas reais do banco) usa 6%.
+const IMPOSTO_EMPRESA = new Proxy({ emp1: 6.0, emp2: 6.0, emp3: 4.5 }, { get: (o, k) => k in o ? o[k] : 6.0 });
 const TAXA_CARTAO = 2.4;     // % média das maquininhas (exemplo)
 const META_CMV = { Buffet: 35, Marmitex: 35, Bebidas: 50 }; // CMV máximo desejado por grupo (% do preço)
 const metaCMV = p => META_CMV[p.grupo] ?? 35;
@@ -362,6 +364,13 @@ const PRODUTOS_VENDA = dadoComum('PRODUTOS_VENDA', () => PRODUTOS_DO_BANCO ? dad
   ['p05', 'Refrigerante lata 350 ml', 'Bebidas',    'un', 0, [['insumo', 'i14', 1]], { emp1: 6.00, emp2: 6.00, emp3: 5.50 }],
   ['p06', 'Suco natural (copo 300 ml)','Bebidas',   'un', 0, [['insumo', 'i15', .3]], { emp1: 7.00, emp2: 7.00, emp3: 6.50 }]
 ].map(([id, nome, grupo, un, perda, comp, precos]) => ({ id, codigo: id.toUpperCase(), nome, grupo, un, perda, comp: comp.map(([tipo, ref, qtd]) => ({ tipo, ref, qtd })), precos, ativo: true }))));
+// Ao vivo: o cardápio mudou em qualquer tela ou computador (a casca já releu do banco) → refaz PRODUTOS_VENDA
+// no MESMO objeto antes de a tela se redesenhar. Unidade nova ou CNPJ trocado também muda o preço por empresa.
+if (PRODUTOS_DO_BANCO) window.addEventListener('message', e => {
+  if (e.origin !== location.origin || e.data?.tipo !== 'dados' || !e.data.tabelas?.some(t => t === 'produtos' || t === 'unidades')) return;
+  const linhas = casca().__gsDados?.PRODUTOS_BANCO;
+  if (Array.isArray(linhas)) PRODUTOS_VENDA.splice(0, PRODUTOS_VENDA.length, ...linhas.map(produtoDoBanco));
+});
 // Custo de 1 unidade vendida (ou 1 kg), já com a perda/sobra do buffet
 const custoProduto = p => p.comp.reduce((a, c) => a + c.qtd * (c.tipo === 'ficha' ? custoFicha(FICHAS.find(f => f.id === c.ref) || { itens: [] }).kg : insumo(c.ref).custo), 0) * (1 + (p.perda || 0) / 100);
 // Margem de contribuição de um preço numa empresa (preço − custo − imposto − cartão)
