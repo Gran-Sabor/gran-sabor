@@ -50,7 +50,11 @@ const TIPOS = [
   ['autorizacoes_consumo', 'Autorizações de consumo', 'consumo_interno'], ['ferias', 'Férias', 'ferias'], ['contratos_experiencia', 'Contratos de experiência', 'experiencia'],
   ['rescisoes', 'Rescisões', 'rescisao'], ['escala_dias', 'Escala (dias)', 'escala'], ['escala_padrao', 'Escala (folga padrão)', 'escala_config'], ['feriados', 'Feriados', 'escala_config'],
   ['freela_diarias', 'Diárias de freelancer', 'faltas_freelas'], ['holerites_contador', 'Holerites do contador', 'holerites_contador'],
-  ['caixas', 'Caixas (PDV)', 'fechamento_cx'], ['vendas', 'Vendas (PDV)', 'vendas_dia']
+  ['caixas', 'Caixas (PDV)', 'fechamento_cx'], ['vendas', 'Vendas (PDV)', 'vendas_dia'], ['comandas', 'Comandas (PDV)', 'vendas_dia'],
+  ['fornecedores', 'Fornecedores', 'fornecedores'], ['clientes_pj', 'Clientes PJ', 'clientes'], ['centros', 'Centros de custo', 'centros_custo'],
+  ['consumos_pj', 'Consumo dos convênios', 'faturamento_pj'], ['fechamentos_pj', 'Fechamentos PJ', 'faturamento_pj'], ['receber_outros', 'Cartões e repasses', 'receber'],
+  ['notas_entrada', 'Notas de entrada (XML)', 'notas_entrada'], ['transferencias', 'Transferências', 'transferencias'], ['estoque', 'Estoque', 'posicao'],
+  ['fichas', 'Fichas técnicas', 'ficha_tecnica'], ['pagamentos_13', '13º salário', 'decimo'], ['extrato_cartoes', 'Extrato de cartões', 'conciliacao_cartoes']
 ];
 const nomeTipo = t => (TIPOS.find(x => x[0] === t) || [, t])[1];
 const EXEMPLO = [
@@ -65,7 +69,7 @@ let linhas = [], usuarios = [];
 const colabNome = id => { try { return (casca().__gsDados?.COLABORADORES || (typeof COLABORADORES !== 'undefined' ? COLABORADORES : [])).find(c => c.id === id)?.nome || ''; } catch { return ''; } };
 function descricao(r) {
   const d = r.dados || {};
-  const partes = [r.favorecido, r.cliente, r.nome, r.descricao, r.historico, r.documento,
+  const partes = [r.favorecido, r.cliente, r.nome, d.nome, d.numero && ('nº ' + d.numero), d.cliente, d.origem, d.insumo, r.descricao, r.historico, r.documento,
     colabNome(r.colaborador_id || d.colab || d.colaborador), d.evento && ('evento ' + d.evento), r.tipo, d.obs || r.obs,
     r.matricula_contador && ('matrícula ' + r.matricula_contador), d.operador, r.pdv && ('PDV ' + r.pdv)];
   return [...new Set(partes.filter(Boolean).map(String))].join(' · ').slice(0, 200) || r.id;

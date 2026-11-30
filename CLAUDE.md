@@ -43,9 +43,13 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   por faixa, DSR = HE ÷ úteis × domingos e feriados, uniforme, gorjeta estimada, salário-família, arredondamento 299).
   Nome e (depois de "revisado") incidências vêm de `eventos_folha`. Mudou regra do contador: muda em `FOLHA.PARAM`.
 - Lançamentos da folha no banco: `lancamentos`, `adiantamentos`, `fechamentos_folha`, `autorizacoes_consumo` (registro em
-  `dados` jsonb). `assets/js/folha-banco.js` (na casca) espelha LANCAMENTOS/ADIANTAMENTOS/FECHAMENTOS_FOLHA/AUTORIZACOES_CONSUMO:
+  `dados` jsonb). `assets/js/espelho-banco.js` (na casca, `criarEspelho`) espelha LANCAMENTOS/ADIANTAMENTOS/FECHAMENTOS_FOLHA/AUTORIZACOES_CONSUMO:
   as telas mexem na lista e avisam; a casca grava com conferência (inclusão, alteração e exclusão) e aplica o Realtime.
   Contas a pagar da folha (adiantamento, salários, INSS, FGTS) saem de `FOLHA.criarContas` com chave fixa (não duplica).
+- Tudo o que era só memória agora é tabela (revisão 1.2, `TELAS_BANCO` em espelho-banco.js, mesmo formato `id` + `dados` jsonb):
+  fornecedores, clientes_pj, centros, consumos_pj, fechamentos_pj, receber_outros, notas_entrada, compra_itens (mapa nota → itens),
+  transferencias, estoque (id = insumo@local), fichas, pagamentos_13, taxas_contrato, extrato_cartoes, comandas, regra_consumo (mapa).
+  A tabela tem o MESMO nome do `avisarMudanca` da tela. Lista nova em memória = tabela nova na migração + entrada em `TELAS_BANCO`.
 - PDV no banco: `caixas` e `vendas` (registro inteiro em `dados` jsonb, colunas de busca calculadas). `assets/js/caixas-banco.js`
   (na casca) carrega CAIXAS/VENDAS antes das abas, grava o que as telas mudaram (ao ouvir `avisarMudanca('caixas'|'vendas')`)
   com conferência e aplica o Realtime no mesmo objeto. Um PDV só tem um caixa aberto (índice único). Início mostra "Caixas agora".
