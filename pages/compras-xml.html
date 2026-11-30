@@ -27,11 +27,14 @@
   </div>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="../assets/js/config.js?v=2"></script>
+<script src="../assets/js/banco.js?v=1"></script>
 <script src="../assets/js/menu.js?v=19"></script>
 <script src="../assets/js/icones.js?v=1"></script>
-<script src="../assets/js/tela.js?v=6"></script>
-<script src="../assets/js/exemplo.js?v=16"></script>
-<script src="../assets/js/cadastro.js?v=7"></script>
+<script src="../assets/js/tela.js?v=7"></script>
+<script src="../assets/js/exemplo.js?v=17"></script>
+<script src="../assets/js/cadastro.js?v=8"></script>
 <script>
 // Mesma lista de todas as abas. O nome do fornecedor vem sempre do cadastro (se mudar lá, muda aqui)
 const notas = NOTAS_ENTRADA;
@@ -68,7 +71,7 @@ function lerXML(texto) {
   return {
     chave: (inf.getAttribute('Id') || '').replace(/^NFe/, ''),
     numero: t(ide, 'nNF'), serie: t(ide, 'serie'), emissao: (t(ide, 'dhEmi') || t(ide, 'dEmi')).slice(0, 10),
-    emitCnpj: t(emit, 'CNPJ') || t(emit, 'CPF'), emitNome: t(emit, 'xNome'),
+    emitCnpj: t(emit, 'CNPJ') || t(emit, 'CPF'), emitNome: t(emit, 'xNome'), emitUF: t(emit, 'UF'),
     destCnpj: t(dest, 'CNPJ') || t(dest, 'CPF'), destNome: t(dest, 'xNome'),
     valor: Number(t(inf.getElementsByTagName('ICMSTot')[0], 'vNF')),
     itens: [...inf.getElementsByTagName('det')].map(d => { const p = d.getElementsByTagName('prod')[0];
@@ -85,9 +88,16 @@ function sugerir(nf, item) {
   return melhor;
 }
 
+function cadastrarFornecedor(nf, empresa) {
+  const f = { id: 'fx' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), nome: (nf.emitNome || 'Fornecedor ' + fmtDoc(nf.emitCnpj)).slice(0, 120),
+    cnpj: nf.emitCnpj, categoria: 'Outros', prazo: '', uf: (nf.emitUF || '').slice(0, 2), empresas: [empresa], ativo: true, contato: 'Cadastrado pelo XML da NF ' + nf.numero };
+  FORNECEDORES.unshift(f); avisarMudanca('fornecedores');
+  return f;
+}
+
 function conferir(nf) {
   const emp = EMPRESAS.find(e => e.cnpj === nf.destCnpj);
-  const forn = FORNECEDORES.find(f => f.cnpj === nf.emitCnpj);
+  let forn = FORNECEDORES.find(f => f.cnpj === nf.emitCnpj);
   const repetida = nf.chave && notas.some(n => n.chave === nf.chave);
   const unidades = UNIDADES.filter(u => u.id !== 'todas' && emp && UNIDADE_EMPRESA[u.id] === emp.id);
   const parcelas = nf.parcelas.length ? nf.parcelas : [{ numero: '001', vencimento: diasDaqui(30), valor: nf.valor }];
@@ -119,7 +129,12 @@ function conferir(nf) {
       const sels = [...f.querySelectorAll('[data-item]')];
       sels.forEach(s => { if (s.value) vinculos[nf.emitCnpj + '|' + nf.itens[+s.dataset.item].codigo] = s.value; });
       const faltam = sels.filter(s => !s.value).length;
-      notas.unshift({ id: 'x' + Date.now(), numero: nf.numero, serie: nf.serie, chave: nf.chave, fornecedor: forn?.id, fornNome: nf.emitNome, empresa: emp.id, unidade: f.unidade.value,
+      // Fornecedor novo entra no cadastro na mesma ação (o próximo XML dele já o reconhece); o que já existe passa a
+      // fornecer também para esta empresa, se ainda não fornecia
+      const fornAgora = FORNECEDORES.find(x => x.cnpj === nf.emitCnpj) || cadastrarFornecedor(nf, emp.id);
+      if (!(fornAgora.empresas || []).includes(emp.id)) { fornAgora.empresas = [...(fornAgora.empresas || []), emp.id]; avisarMudanca('fornecedores'); }
+      forn = fornAgora;
+      notas.unshift({ id: 'x' + Date.now(), numero: nf.numero, serie: nf.serie, chave: nf.chave, fornecedor: forn.id, fornNome: nf.emitNome, empresa: emp.id, unidade: f.unidade.value,
         emissao: nf.emissao, valor: nf.valor, itens: nf.itens.length, parcelas: parcelas.length, situacao: faltam ? `falta vincular ${faltam} item(ns)` : 'lançada' });
       lancarCadeia(notas[0], nf, parcelas, f, forn);
       desenhar();
@@ -158,12 +173,29 @@ function lancarCadeia(nota, nf, parcelas, f, forn) {
   f.querySelectorAll('[data-item]').forEach(s => { if (!s.value) return;
     const it = nf.itens[+s.dataset.item], fator = n(f.querySelector(`[data-fator="${s.dataset.item}"]`).value), q = it.qtd * fator, ins = INSUMOS.find(x => x.id === s.value);
     const total = ESTOQUE.filter(e => e.insumo === ins.id).reduce((a, e) => a + Math.max(0, e.saldo), 0);
-    ins.custo = +((total * ins.custo + it.total) / (total + q)).toFixed(4);          // custo médio ponderado
+    ins.custo = custoMedio(total, ins.custo, q, it.total);
+    if (INSUMOS_DO_BANCO && db) gravarCusto(ins.id, total, q, it.total);
     const e = ESTOQUE.find(x => x.insumo === ins.id && x.local === nota.unidade);
     if (e) e.saldo = +(e.saldo + q).toFixed(3); else ESTOQUE.push({ insumo: ins.id, local: nota.unidade, saldo: +q.toFixed(3), min: 0, consumo: 0 });   // primeira entrada do insumo nesse local
     rateio.push([ins.id, q]); });
   if (nota.unidade === 'central' && rateio.length) COMPRA_ITENS[nota.id] = rateio;
   avisarMudanca('notas_entrada', 'contas_pagar', 'estoque', 'insumos', 'compra_itens');
+}
+
+// Custo médio ponderado: o que já há em estoque ao custo de antes + o que entrou pelo valor da nota
+const custoMedio = (saldo, custo, q, valor) => saldo + q > 0 ? +((saldo * (custo || 0) + valor) / (saldo + q)).toFixed(4) : (custo || 0);
+/* Grava o custo médio no cadastro do insumo (banco). Relê o custo de agora e só grava se ninguém mudou desde
+   a releitura (conferência por atualizado_em); se mudou, refaz a conta com o valor novo (até 3 vezes). */
+async function gravarCusto(id, saldo, q, valor) {
+  for (let tentativa = 0; tentativa < 3; tentativa++) {
+    const { data: r, error: e1 } = await db.from('insumos').select('custo_medio, atualizado_em').eq('id', id).maybeSingle();
+    if (e1 || !r) break;
+    const { data, error } = await db.from('insumos').update({ custo_medio: custoMedio(saldo, Number(r.custo_medio), q, valor) }).eq('id', id).eq('atualizado_em', r.atualizado_em).select('id');
+    if (error) break;
+    if (data.length) { try { await casca().dadosBanco.gravou('insumos'); } catch {} return; }
+  }
+  janela('Custo médio não gravado', `<p>A nota entrou, mas o custo médio de <b>${esc((INSUMOS.find(i => i.id === id) || {}).nome || 'um insumo')}</b> não chegou ao banco
+    (sem conexão ou alterado em outra tela ao mesmo tempo). Confira o custo no cadastro do insumo.</p>`, 'Fechar', () => '');
 }
 
 async function abrirArquivos(files) {
@@ -174,10 +206,10 @@ async function abrirArquivos(files) {
 }
 
 // XML fictício (estrutura real de NF-e, dados inventados): Atacado Mercearia Central → Empresa 2
-const XML_EXEMPLO = `<?xml version="1.0" encoding="UTF-8"?><nfeProc><NFe><infNFe Id="NFe35251134567890000110550020000120371000120378" versao="4.00">
+const XML_EXEMPLO = `<?xml version="1.0" encoding="UTF-8"?><nfeProc><NFe><infNFe Id="NFe35251134567890000130550020000120371000120378" versao="4.00">
 <ide><serie>2</serie><nNF>12037</nNF><dhEmi>${hojeISO()}T09:12:00-03:00</dhEmi></ide>
-<emit><CNPJ>34567890000110</CNPJ><xNome>Atacado Mercearia Central</xNome></emit>
-<dest><CNPJ>44555666000110</CNPJ><xNome>Empresa Exemplo Dois Ltda</xNome></dest>
+<emit><CNPJ>34567890000130</CNPJ><xNome>Atacado Mercearia Central</xNome></emit>
+<dest><CNPJ>44555666000181</CNPJ><xNome>Empresa Exemplo Dois Ltda</xNome></dest>
 <det nItem="1"><prod><cProd>7801</cProd><xProd>ARROZ BRANCO TIPO 1 5KG</xProd><NCM>10063021</NCM><CFOP>5102</CFOP><uCom>FD</uCom><qCom>10.0000</qCom><vUnCom>131.50</vUnCom><vProd>1315.00</vProd></prod></det>
 <det nItem="2"><prod><cProd>7802</cProd><xProd>FEIJAO CARIOCA 1KG</xProd><NCM>07133319</NCM><CFOP>5102</CFOP><uCom>FD</uCom><qCom>3.0000</qCom><vUnCom>72.00</vUnCom><vProd>216.00</vProd></prod></det>
 <det nItem="3"><prod><cProd>7810</cProd><xProd>OLEO DE SOJA 900ML CX 20</xProd><NCM>15079011</NCM><CFOP>5102</CFOP><uCom>CX</uCom><qCom>2.0000</qCom><vUnCom>138.00</vUnCom><vProd>276.00</vProd></prod></det>
@@ -194,6 +226,7 @@ $('btnExemplo').onclick = () => conferir(lerXML(XML_EXEMPLO));
 $('btnExportar').onclick = () => exportarCSV('notas-de-entrada', ['Emissão', 'Número', 'Série', 'Fornecedor', 'Empresa', 'Unidade', 'Itens', 'Valor', 'Parcelas', 'Situação'],
   notas.filter(n => noFiltro(filtro, n)).map(n => [dataBR(n.emissao + 'T12:00'), n.numero, n.serie, fornNome(n), nomeEmpresa(n.empresa), nomeUnidade(n.unidade), n.itens, numero(n.valor, 2), n.parcelas, n.situacao]));
 vigiarDados(['notas_entrada', 'fornecedores'], desenhar);
+if (TELAS_NO_BANCO) document.querySelector('.etiqueta.exemplo')?.remove();
 desenhar();
 </script>
 </body>

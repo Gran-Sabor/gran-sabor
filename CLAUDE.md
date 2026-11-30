@@ -50,6 +50,15 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   fornecedores, clientes_pj, centros, consumos_pj, fechamentos_pj, receber_outros, notas_entrada, compra_itens (mapa nota → itens),
   transferencias, estoque (id = insumo@local), fichas, pagamentos_13, taxas_contrato, extrato_cartoes, comandas, regra_consumo (mapa).
   A tabela tem o MESMO nome do `avisarMudanca` da tela. Lista nova em memória = tabela nova na migração + entrada em `TELAS_BANCO`.
+  Tela de cadastro sobre lista espelhada: `montarCadastro({ espelhado: true })` (some a etiqueta "exemplo" quando `TELAS_NO_BANCO`).
+  Único no banco: índice parcial em `dados->>'cnpj'` (fornecedores, clientes_pj) e em unidade + código (centros), só não cancelados.
+- Cadastros (revisão grupo 2): CNPJ/CPF com dígito conferido (`cnpjValido`, `cpfValido`, `erroDoc` em tela.js) e sem repetir.
+  Nas telas a unidade é o `codigo` da tabela; loja = `tipo === 'loja'` (nunca pelo nome do código). Filtro de empresa só aparece quando a tela tem `escopo`
+  (`barraFiltros({ empresa: false })`). Custo médio do insumo NÃO se digita: o XML grava `insumos.custo_medio` (média ponderada,
+  com conferência). XML com fornecedor novo cadastra o fornecedor na mesma ação. Reimportar a Saipos só muda o nome (categoria só se
+  estiver em "Sem categoria"; `vende_por` fica); sem 1.01/1.02 a importação para e sugere criá-las ali. Produto pertence à categoria
+  pelo id (`categoriaId`). Categoria financeira: o banco dá o código (trava por grupo), usada não troca de tipo e 1.01/1.02 não se
+  desativam (gatilho `categoria_financeira_proteger`).
 - PDV no banco: `caixas` e `vendas` (registro inteiro em `dados` jsonb, colunas de busca calculadas). `assets/js/caixas-banco.js`
   (na casca) carrega CAIXAS/VENDAS antes das abas, grava o que as telas mudaram (ao ouvir `avisarMudanca('caixas'|'vendas')`)
   com conferência e aplica o Realtime no mesmo objeto. Um PDV só tem um caixa aberto (índice único). Início mostra "Caixas agora".

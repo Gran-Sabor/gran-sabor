@@ -35,9 +35,9 @@
 <script src="../assets/js/banco.js?v=1"></script>
 <script src="../assets/js/menu.js?v=19"></script>
 <script src="../assets/js/icones.js?v=1"></script>
-<script src="../assets/js/tela.js?v=6"></script>
-<script src="../assets/js/exemplo.js?v=16"></script>
-<script src="../assets/js/cadastro.js?v=7"></script>
+<script src="../assets/js/tela.js?v=7"></script>
+<script src="../assets/js/exemplo.js?v=17"></script>
+<script src="../assets/js/cadastro.js?v=8"></script>
 <script>
 /* Regras (números de imposto e cartão ainda de exemplo, a confirmar com a Gran Sabor e o contador):
    - Custo = composição (fichas técnicas e insumos de revenda) + perda/sobra do buffet.
@@ -246,7 +246,7 @@ function editarBanco(p) {
   p = p || { codigo: '', nome: '', grupo: selCat.value || '', un: 'un', convenio: false, ativo: true, precosUn: {} };
   const cats = [...new Set(produtos.map(x => x.grupo))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
   // Categoria vem do cadastro "Categorias de produto" (as de venda, ativas; a atual aparece mesmo se inativa)
-  const atualCat = catsProd().find(c => normalizar(c.nome) === normalizar(p.grupo));
+  const atualCat = catsProd().find(c => c.id === p.categoriaId) || catsProd().find(c => normalizar(c.nome) === normalizar(p.grupo));
   const cp = opcoesCategoriaProduto(catsProd(), 'compra', atualCat && atualCat.id);
   janela(novo ? 'Novo produto' : `Editar · ${p.nome}`, `
     <div class="form-grade">
@@ -292,8 +292,10 @@ function editarBanco(p) {
       const atual = agora ? produtoDoBanco(agora) : null;
       const m = mudouDesde(foto, atual && { atualizadoEm: atual.atualizadoEm, precosUn: JSON.stringify(atual.precosUn) }, ['atualizadoEm', 'precosUn'], 'Este produto');
       if (m) { await recarregar(); return m; }
-      const { error } = await db.from('produtos').update(d).eq('id', id);
+      // e grava só se continuar igual (outra gravação, ex.: importação da Saipos, pode entrar entre a releitura e aqui)
+      const { data: gravou, error } = await db.from('produtos').update(d).eq('id', id).eq('atualizado_em', atual.atualizadoEm).select('id');
       if (error) return 'Não foi possível gravar: ' + error.message;
+      if (!gravou.length) { await recarregar(); return 'Este produto mudou em outra tela agora mesmo. Nada foi gravado: feche, confira e faça de novo.'; }
     }
     // Preços: grava os preenchidos e tira os que ficaram vazios
     if (precos.length) { const { error } = await db.from('produto_precos').upsert(precos.map(x => ({ ...x, produto_id: id, cancelado_em: null })), { onConflict: 'produto_id,unidade_id' }); if (error) { await recarregar(); return 'O produto foi gravado, mas os preços não: ' + error.message; } }
@@ -305,8 +307,10 @@ function editarBanco(p) {
 
 /* ---------- Importar planilha do PDV (Saipos) ----------
    Colunas usadas: Código Saipos, Descrição, Categoria, Preço, Pesável (Sim = por kg) e Inativo ("Ativo" = ativo).
-   Produto novo entra completo; produto que já existe (mesmo código) só atualiza nome, categoria e "vende por",
-   para não desfazer o que já foi ajustado aqui (ativo, convênio). O preço vai para as lojas escolhidas. */
+   Produto novo entra completo; produto que já existe (mesmo código) só atualiza o nome, e a categoria apenas se
+   ainda estiver em "Sem categoria", para não desfazer o que já foi ajustado aqui (subgrupo, vende por, ativo,
+   convênio). O preço vai para as lojas escolhidas. */
+const semCategoria = p => !String(p.grupo || '').trim() || normalizar(p.grupo).trim() === 'sem categoria';
 const CDN_XLSX = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
 const carregarXlsx = () => window.XLSX ? Promise.resolve() : new Promise((ok, falha) => {
   const s = document.createElement('script'); s.src = CDN_XLSX; s.onload = ok; s.onerror = () => falha(new Error('não foi possível abrir o leitor de planilhas (sem internet?)')); document.head.appendChild(s); });
@@ -336,9 +340,49 @@ async function lerPlanilha(arquivo) {
   return { ok, erros };
 }
 
-async function importar(arquivo) {
-  let lida;
-  try { lida = await lerPlanilha(arquivo); } catch (e) { return janela('Importar planilha', `<p>Não foi possível ler <b>${esc(arquivo.name)}</b>: ${esc(e.message)}.</p>`, 'Fechar', () => ''); }
+/* Sem as categorias de receita padrão (1.01 vendas · 1.02 convênio) o produto entraria sem categoria financeira
+   e a venda ficaria fora da DRE. Em vez de mandar a pessoa para outra tela, sugere o cadastro aqui mesmo:
+   confirma (pode ajustar o nome) e a importação segue. Devolve true quando já pode importar. */
+const PADRAO_RECEITA = [['1.01', 'Vendas nas lojas (recebido)', 'venda ao consumidor nas lojas'], ['1.02', 'Convênios PJ', 'preço de convênio com empresa cliente']];
+function faltaReceitaPadrao() {
+  const todas = catsFin();
+  return PADRAO_RECEITA.map(([codigo, nome, uso]) => ({ codigo, nome, uso, ja: todas.find(c => c.codigo === codigo) }))
+    .filter(x => !(x.ja && x.ja.tipo === 'receita' && x.ja.ativo !== false));
+}
+function sugerirReceitaPadrao(falta, continuar) {
+  const errada = falta.find(x => x.ja && x.ja.tipo !== 'receita');
+  if (errada) return janela('Importar planilha', `<div class="aviso perigo">O código ${esc(errada.codigo)} (${esc(errada.ja.nome)}) está cadastrado como <b>despesa</b>.
+    A venda precisa de uma categoria de <b>receita</b> nesse código. Peça a quem cuida do financeiro para conferir em Cadastros › Categoria financeira.</div>`, 'Fechar', () => '');
+  janela('Antes de importar: categoria de receita', `
+    <div class="aviso">Toda venda precisa de categoria financeira, para entrar na linha certa da DRE. Falta${falta.length > 1 ? 'm' : ''} a${falta.length > 1 ? 's' : ''} categoria${falta.length > 1 ? 's' : ''} padrão abaixo.
+      Confira o nome e clique em <b>Criar e continuar</b>: ela${falta.length > 1 ? 's' : ''} entra${falta.length > 1 ? 'm' : ''} no plano de contas (grupo 1 · Receitas) e a importação segue.</div>
+    <table class="tabela"><thead><tr><th>Código</th><th>Nome</th><th>Usada em</th><th>Situação</th></tr></thead><tbody>${falta.map((x, i) => `<tr>
+      <td class="mono">${esc(x.codigo)}</td><td><input class="campo" name="nome${i}" maxlength="80" value="${esc(x.ja ? x.ja.nome : x.nome)}"${x.ja ? ' readonly' : ''}></td>
+      <td class="sub">${esc(x.uso)}</td><td>${x.ja ? '<span class="etiqueta pendente">inativa: será reativada</span>' : '<span class="etiqueta">nova</span>'}</td></tr>`).join('')}</tbody></table>`,
+  'Criar e continuar', async fm => {
+    const agora = faltaReceitaPadrao();   // relê: outra tela pode ter criado enquanto isso
+    for (const [i, x] of falta.entries()) {
+      if (!agora.some(a => a.codigo === x.codigo)) continue;
+      const nome = fm[`nome${i}`].value.trim(); if (!nome) return 'Informe o nome da categoria ' + x.codigo + '.';
+      const { error } = x.ja ? await db.from('categorias_financeiras').update({ ativo: true }).eq('id', x.ja.id)
+        : await db.from('categorias_financeiras').insert({ codigo: x.codigo, nome, tipo: 'receita', natureza: 'variavel', dre: 'Vendas brutas', grupo: 'Receitas' });
+      if (error && /duplicate|unique/i.test(error.message)) {   // outra tela criou agora? relê e segue se já está lá
+        try { await casca().dadosBanco.gravou('categorias_financeiras'); } catch {}
+        if (!faltaReceitaPadrao().some(a => a.codigo === x.codigo)) continue;
+      }
+      if (error) return /permission|row-level|policy/i.test(error.message) ? 'Seu perfil não cadastra categoria financeira. Peça a quem cuida do financeiro para criar ' + x.codigo + ' ' + nome + ' e importe de novo.'
+        : /duplicate|unique/i.test(error.message) ? `Já existe uma categoria de receita chamada "${nome}" com outro código. Use outro nome.` : 'Não foi possível criar: ' + error.message;
+    }
+    try { await casca().dadosBanco.gravou('categorias_financeiras'); } catch {}
+    setTimeout(continuar, 0);
+  });
+}
+
+async function importar(arquivo, lida) {
+  if (!lida) try { lida = await lerPlanilha(arquivo); } catch (e) { return janela('Importar planilha', `<p>Não foi possível ler <b>${esc(arquivo.name)}</b>: ${esc(e.message)}.</p>`, 'Fechar', () => ''); }
+  try { await casca().dadosBanco?.garantir('categorias_financeiras'); } catch {}   // confere com o plano de contas já lido
+  const falta = faltaReceitaPadrao();
+  if (falta.length) return sugerirReceitaPadrao(falta, () => importar(arquivo, lida));
   const { ok, erros } = lida;
   if (!ok.length) return janela('Importar planilha', `<p>Nenhum produto válido em <b>${esc(arquivo.name)}</b>.</p>${erros.length ? `<p class="sub">${erros.slice(0, 10).map(esc).join('<br>')}</p>` : ''}`, 'Fechar', () => '');
   const existe = new Set(produtos.map(p => p.codigo)), novos = ok.filter(x => !existe.has(x.codigo));
@@ -348,7 +392,7 @@ async function importar(arquivo) {
   janela(`Importar planilha · ${arquivo.name}`, `
     <div class="kpis">
       <div class="kpi"><div class="kpi-tit">Produtos lidos</div><div class="kpi-valor">${ok.length}</div><div class="kpi-ctx">${ok.filter(x => x.vende_por === 'kg').length} por kg</div></div>
-      <div class="kpi"><div class="kpi-tit">Novos</div><div class="kpi-valor">${novos.length}</div><div class="kpi-ctx">${ok.length - novos.length} já cadastrados (atualiza nome e categoria)</div></div>
+      <div class="kpi"><div class="kpi-tit">Novos</div><div class="kpi-valor">${novos.length}</div><div class="kpi-ctx">${ok.length - novos.length} já cadastrados (atualiza só o nome; categoria só se estiver em "Sem categoria")</div></div>
       <div class="kpi"><div class="kpi-tit">Prováveis repetidos</div><div class="kpi-valor">${rep.size}</div><div class="kpi-ctx">entram e ficam marcados</div></div>
       <div class="kpi"><div class="kpi-tit">Com problema</div><div class="kpi-valor"><span class="${erros.length ? 'desce' : ''}">${erros.length}</span></div><div class="kpi-ctx">ficam de fora</div></div></div>
     ${erros.length ? `<div class="aviso perigo">${erros.slice(0, 8).map(esc).join('<br>')}${erros.length > 8 ? `<br>… e mais ${erros.length - 8}` : ''}</div>` : ''}
@@ -362,6 +406,7 @@ async function importar(arquivo) {
   `Importar ${ok.length} produtos`, async fm => {
     const ids = [...fm.querySelectorAll('[name="loja"]:checked')].map(i => i.value);
     if (!ids.length) return 'Escolha ao menos uma loja para gravar o preço.';
+    if (faltaReceitaPadrao().length) return 'A categoria de receita padrão (1.01 / 1.02) foi desativada em outra tela agora. Nada foi importado: feche e importe de novo.';
     fm.querySelectorAll('[data-conv]').forEach(i => { ok[i.dataset.conv].convenio = i.checked; });
     const pedaco = (l, t = 400) => Array.from({ length: Math.ceil(l.length / t) }, (_, k) => l.slice(k * t, k * t + t));
     // 1. Produtos novos (completos) e já existentes (só nome, categoria e vende por)
@@ -370,9 +415,16 @@ async function importar(arquivo) {
       const { error } = await db.from('produtos').upsert(lote.map(x => ({ codigo: x.codigo, nome: x.nome, categoria: x.categoria, vende_por: x.vende_por, convenio: x.convenio, ativo: x.ativo, origem: 'saipos',
         ...(catPadraoId(x) ? { categoria_financeira_id: catPadraoId(x) } : {}) })), { onConflict: 'codigo' });
       if (error) { await recarregar(); return 'Parou no meio: ' + error.message + '. O que entrou já aparece na lista; importe de novo para completar.'; } }
-    for (const lote of pedaco(ok.filter(x => existe.has(x.codigo)))) {
-      const { error } = await db.from('produtos').upsert(lote.map(x => ({ codigo: x.codigo, nome: x.nome, categoria: x.categoria, vende_por: x.vende_por })), { onConflict: 'codigo' });
-      if (error) { await recarregar(); return 'Parou no meio: ' + error.message + '. Importe de novo para completar.'; } }
+    // Já cadastrado: só o nome. A categoria só entra se o produto ainda estiver em "Sem categoria" (não desfaz o
+    // subgrupo que a Fernanda organizou) e "vende por" fica como está no cadastro.
+    const atualiza = ok.filter(x => existe.has(x.codigo)).map(x => { const p = produtos.find(y => y.codigo === x.codigo), m = {};
+      if (p.nome !== x.nome) m.nome = x.nome;
+      if (semCategoria(p) && normalizar(x.categoria) !== normalizar(p.grupo) && !semCategoria({ grupo: x.categoria })) m.categoria = x.categoria;
+      return [p.id, m]; }).filter(([, m]) => Object.keys(m).length);
+    for (const lote of pedaco(atualiza, 8)) {
+      const res = await Promise.all(lote.map(([id, m]) => db.from('produtos').update(m).eq('id', id)));
+      const e = res.find(r => r.error);
+      if (e) { await recarregar(); return 'Parou no meio: ' + e.error.message + '. Importe de novo para completar.'; } }
     // 2. Preço nas lojas escolhidas
     const { data: todos, error: e2 } = await db.from('produtos').select('id, codigo').in('codigo', ok.map(x => x.codigo));
     if (e2) { await recarregar(); return 'Os produtos entraram, mas não consegui gravar os preços: ' + e2.message; }

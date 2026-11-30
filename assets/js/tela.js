@@ -33,7 +33,8 @@ function casaBusca(texto, q) {
 
 /* ---------- Barra de filtros padrão: Empresa · Unidade · (período) · Busca ----------
    As 3 empresas sempre separadas. Começa pela unidade escolhida no topo. */
-function barraFiltros(el, { aoMudar, periodo = false, unidade = true, placeholder = 'Buscar…' }) {
+// empresa: false esconde o seletor de empresa (tela cujo cadastro não é de uma empresa: insumos, categorias...)
+function barraFiltros(el, { aoMudar, periodo = false, unidade = true, empresa = true, placeholder = 'Buscar…' }) {
   const f = { empresa: '', unidade: '', busca: '', de: '', ate: '' };
   const un = unidadeAtual();
   if (un && un !== 'todas' && typeof UNIDADE_EMPRESA !== 'undefined') { f.unidade = un; f.empresa = UNIDADE_EMPRESA[un] || ''; }
@@ -41,7 +42,7 @@ function barraFiltros(el, { aoMudar, periodo = false, unidade = true, placeholde
   el.className = 'filtros';
   const opcoesEmpresa = () => `<option value="">Todas as empresas</option>${EMPRESAS.map(e => `<option value="${e.id}">${esc(e.nome)}</option>`).join('')}`;
   el.innerHTML = `
-    <select class="campo" data-f="empresa" aria-label="Empresa">${opcoesEmpresa()}</select>
+    <select class="campo${empresa ? '' : ' oculto'}" data-f="empresa" aria-label="Empresa"${empresa ? '' : ' hidden'}>${opcoesEmpresa()}</select>
     ${unidade ? '<select class="campo" data-f="unidade" aria-label="Unidade"></select>' : ''}
     ${periodo ? `<input class="campo" type="date" data-f="de" aria-label="De"><input class="campo" type="date" data-f="ate" aria-label="Até">` : ''}
     <input class="campo busca" type="search" data-f="busca" placeholder="${esc(placeholder)}" aria-label="Buscar">`;
@@ -86,6 +87,29 @@ function exportarCSV(nome, cabecalho, linhas) {
 const fmtDoc = c => { c = String(c || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
   return c.length === 14 ? `${c.slice(0, 2)}.${c.slice(2, 5)}.${c.slice(5, 8)}/${c.slice(8, 12)}-${c.slice(12)}`
     : c.length === 11 ? `${c.slice(0, 3)}.${c.slice(3, 6)}.${c.slice(6, 9)}-${c.slice(9)}` : c; };
+// Dígitos verificadores (CNPJ também no formato novo, com letras; CPF só números). Recusa 11111111111111 e afins.
+function cnpjValido(c) {
+  c = String(c || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  if (!/^[0-9A-Z]{12}[0-9]{2}$/.test(c) || /^(\w)\1{13}$/.test(c)) return false;
+  const dv = n => { let soma = 0, peso = n - 7;
+    for (let i = 0; i < n; i++) { soma += (c.charCodeAt(i) - 48) * peso; peso = peso === 2 ? 9 : peso - 1; }
+    const r = soma % 11; return r < 2 ? 0 : 11 - r; };
+  return dv(12) === +c[12] && dv(13) === +c[13];
+}
+function cpfValido(c) {
+  c = String(c || '').replace(/\D/g, '');
+  if (!/^\d{11}$/.test(c) || /^(\d)\1{10}$/.test(c)) return false;
+  const dv = n => { let soma = 0; for (let i = 0; i < n; i++) soma += +c[i] * (n + 1 - i); const r = soma * 10 % 11; return r === 10 ? 0 : r; };
+  return dv(9) === +c[9] && dv(10) === +c[10];
+}
+// Texto do erro (ou '') para CNPJ/CPF digitado; vazio passa (quem exige usa obrig)
+function erroDoc(c, { cpf = true } = {}) {
+  c = String(c || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  if (!c) return '';
+  if (c.length === 14) return cnpjValido(c) ? '' : 'CNPJ inválido: confira os números (o dígito verificador não bate).';
+  if (c.length === 11 && cpf) return cpfValido(c) ? '' : 'CPF inválido: confira os números (o dígito verificador não bate).';
+  return cpf ? 'CNPJ (14) ou CPF (11) incompleto.' : 'CNPJ incompleto (são 14 caracteres).';
+}
 
 /* =====================================================================
    DADOS SEMPRE ATUALIZADOS EM TODA A CADEIA (regra aprendida na Drogarema)

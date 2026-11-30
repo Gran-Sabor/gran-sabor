@@ -13,9 +13,9 @@
 <script src="../assets/js/banco.js?v=1"></script>
 <script src="../assets/js/menu.js?v=19"></script>
 <script src="../assets/js/icones.js?v=1"></script>
-<script src="../assets/js/tela.js?v=6"></script>
-<script src="../assets/js/exemplo.js?v=16"></script>
-<script src="../assets/js/cadastro.js?v=7"></script>
+<script src="../assets/js/tela.js?v=7"></script>
+<script src="../assets/js/exemplo.js?v=17"></script>
+<script src="../assets/js/cadastro.js?v=8"></script>
 <script src="../assets/js/financeiro.js?v=3"></script>
 <script>
 /* Insumos e matéria-prima = o que se COMPRA (carnes, hortifrúti, mercearia, bebida de revenda, embalagem, limpeza...).
@@ -183,7 +183,7 @@ const SO_DIG = s => String(s || '').replace(/\D/g, '');
       { campo: 'un', titulo: 'Unidade de estoque', tipo: 'select', opcoes: UNS, larg: 'c4' },
       { campo: 'controlaEstoque', titulo: 'Controla estoque', tipo: 'check', larg: 'c4' },
       campoFin,
-      { campo: 'custo', titulo: 'Custo médio (R$)', tipo: 'dinheiro', larg: 'c4' },
+      { campo: 'custo', titulo: 'Custo médio (R$) · vem das notas', tipo: 'dinheiro', larg: 'c4', somenteLeitura: 'sempre' },
       { campo: 'min', titulo: 'Estoque mínimo', tipo: 'numero', larg: 'c4' },
       { campo: 'ncm', titulo: 'NCM', larg: 'c2', max: 8, dica: 'vem do XML' },
       { campo: 'ativo', titulo: 'Ativo', tipo: 'check', larg: 'c2' }
@@ -195,7 +195,7 @@ const SO_DIG = s => String(s || '').replace(/\D/g, '');
       if ((d.custo ?? 0) < 0 || (d.min ?? 0) < 0) return 'Custo e estoque mínimo não podem ser negativos.';
       return '';
     },
-    rodapeForm: () => 'O código é automático e sequencial e não muda. Insumo não se apaga: desmarque "Ativo". Despesa (limpeza, gás) normalmente não controla estoque, mas pode. O custo médio passa a ser atualizado sozinho a cada nota de entrada (XML).',
+    rodapeForm: () => 'O código é automático e sequencial e não muda. Insumo não se apaga: desmarque "Ativo". Despesa (limpeza, gás) normalmente não controla estoque, mas pode. O custo médio não se digita: ele é calculado sozinho a cada nota de entrada (XML), pela média ponderada do estoque.',
     extraForm: listaCodigos,
     depoisForm: (v, item) => {
       aberto = { v, item };
@@ -206,7 +206,7 @@ const SO_DIG = s => String(s || '').replace(/\D/g, '');
     },
     salvar: async (d, item) => {
       const reg = { nome: d.nome, categoria_produto_id: d.categoriaId, unidade: d.un, controla_estoque: d.controlaEstoque, categoria_financeira_id: d.catFin,
-        custo_medio: d.custo ?? 0, estoque_minimo: d.min ?? 0, ncm: d.ncm || null, ativo: d.ativo };
+        estoque_minimo: d.min ?? 0, ncm: d.ncm || null, ativo: d.ativo };
       const dup = m => /insumos_nome/.test(m) ? 'Já existe um insumo com esse nome.' : 'Não foi possível gravar: ' + m;
       if (!item) {
         // o banco dá o código (o último + 1)
