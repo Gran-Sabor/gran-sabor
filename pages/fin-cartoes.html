@@ -31,7 +31,7 @@
 <script src="../assets/js/menu.js?v=19"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=6"></script>
-<script src="../assets/js/exemplo.js?v=15"></script>
+<script src="../assets/js/exemplo.js?v=16"></script>
 <script src="../assets/js/vendas.js?v=6"></script>
 <script src="../assets/js/cadastro.js?v=7"></script>
 <script>
@@ -114,11 +114,11 @@ function extratoExemplo() {
     if (t.forma === 'vr' && h % 3 === 0) prazoExtra = 15;                                   // caiu depois do combinado
     const bruto = h % 89 === 5 ? VENDA.r2(t.bruto + 1) : t.bruto, tx = VENDA.r2(bruto * taxa / 100);
     const prev = new Date(t.previsao + 'T12:00'); prev.setDate(prev.getDate() + prazoExtra);
-    EXTRATO_CARTOES.push({ id: 'ex' + (++k), ref: t.chave, data: t.data, unidade: t.unidade, empresa: t.empresa, forma: t.forma, bandeira: t.bandeira, nsu: t.nsu, bruto, taxa: tx, liquido: VENDA.r2(bruto - tx), previsao: isoLocal(prev), situacao: '', obs: '' }); n++;
+    EXTRATO_CARTOES.push({ id: 'ex' + Date.now().toString(36) + (++k), ref: t.chave, data: t.data, unidade: t.unidade, empresa: t.empresa, forma: t.forma, bandeira: t.bandeira, nsu: t.nsu, bruto, taxa: tx, liquido: VENDA.r2(bruto - tx), previsao: isoLocal(prev), situacao: '', obs: '' }); n++;
   });
   // Uma venda no extrato que não está no PDV (passada na maquininha sem registrar a venda)
   const u = filtro.unidade || 'loja2', d = filtro.ate || diasDaqui(-1);
-  if (n) EXTRATO_CARTOES.push({ id: 'ex' + (++k), ref: '', data: d, unidade: u, empresa: UNIDADE_EMPRESA[u], forma: 'cre', bandeira: 'Visa', nsu: '999001', bruto: 58.4, taxa: VENDA.r2(58.4 * 0.0289), liquido: VENDA.r2(58.4 * 0.9711), previsao: d, situacao: '', obs: '' });
+  if (n) EXTRATO_CARTOES.push({ id: 'ex' + Date.now().toString(36) + (++k), ref: '', data: d, unidade: u, empresa: UNIDADE_EMPRESA[u], forma: 'cre', bandeira: 'Visa', nsu: '999001', bruto: 58.4, taxa: VENDA.r2(58.4 * 0.0289), liquido: VENDA.r2(58.4 * 0.9711), previsao: d, situacao: '', obs: '' });
   return n;
 }
 function importarCSV(txt) {
@@ -133,7 +133,7 @@ function importarCSV(txt) {
   lin.slice(1).forEach(l => { const c = l.split(sep).map(x => x.replace(/^"|"$/g, '').trim()); const bruto = num(c[ci.bruto]); if (!(bruto > 0)) return;
     let taxa = num(c[ci.taxa]); if (taxa > 0 && taxa < 20 && String(c[ci.taxa]).includes('%')) taxa = VENDA.r2(bruto * taxa / 100);
     const u = filtro.unidade || 'loja1';
-    EXTRATO_CARTOES.push({ id: 'ex' + (++k), ref: '', data: dt(c[ci.data]), unidade: u, empresa: UNIDADE_EMPRESA[u], forma: ci.mod >= 0 ? mod(c[ci.mod]) : 'cre', bandeira: ci.band >= 0 ? c[ci.band] : '—', nsu: ci.nsu >= 0 ? c[ci.nsu].replace(/\D/g, '') : '',
+    EXTRATO_CARTOES.push({ id: 'ex' + Date.now().toString(36) + (++k), ref: '', data: dt(c[ci.data]), unidade: u, empresa: UNIDADE_EMPRESA[u], forma: ci.mod >= 0 ? mod(c[ci.mod]) : 'cre', bandeira: ci.band >= 0 ? c[ci.band] : '—', nsu: ci.nsu >= 0 ? c[ci.nsu].replace(/\D/g, '') : '',
       bruto, taxa, liquido: VENDA.r2(bruto - taxa), previsao: ci.prev >= 0 && c[ci.prev] ? dt(c[ci.prev]) : dt(c[ci.data]), situacao: '', obs: '' }); n++; });
   return n ? '' : 'Nenhuma linha com valor no arquivo.';
 }

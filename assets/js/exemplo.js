@@ -462,7 +462,7 @@ const ADIANTAMENTOS = dadoComum('ADIANTAMENTOS', () => RH_DO_BANCO ? [] : COLABO
 /* ---------- Fechamentos da folha (uma linha por competência) ---------- */
 // totais: foto do que foi fechado, por empresa, para comparar com a conta de agora
 const FECHAMENTOS_FOLHA = dadoComum('FECHAMENTOS_FOLHA', () => []);
-// Lançamentos, adiantamentos, fechamento e autorizações de consumo gravados no banco (casca: folha-banco.js)
+// Lançamentos, adiantamentos, fechamento e autorizações de consumo gravados no banco (casca: espelho-banco.js)
 const FOLHA_NO_BANCO = !!dadoComum('FOLHA_BANCO', () => false);
 
 /* ---------- 13º e férias ---------- */
