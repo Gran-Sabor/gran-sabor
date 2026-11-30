@@ -42,6 +42,7 @@ const TABELAS_PRAZOS = ['ferias', 'contratos_experiencia'];
 
 window.dadosBanco = (() => {
   const listas = {}, estado = {}, ouvintes = [];
+  const canceladas = {};   // linhas canceladas (nada se exclui): fora das contas, só na tela Cancelados
   let canal = null, conectado = false;
   const POR_VEZ = 1000;   // o Supabase devolve no máximo 1.000 linhas por pedido
 
@@ -75,19 +76,28 @@ window.dadosBanco = (() => {
     const cfg = TABELAS_BANCO[tabela], est = estado[tabela] || (estado[tabela] = {});
     if (est.lendo) { est.deNovo = true; return est.lendo; }
     est.lendo = (async () => {
-      const lista = listas[tabela] || (listas[tabela] = []);
+      const lista = listas[tabela] || (listas[tabela] = []), canc = canceladas[tabela] || (canceladas[tabela] = []);
       if (cfg.incremental && est.ultimo && !completo) {
         // margem de 2 minutos: gravação que começou antes e terminou depois não fica de fora
         const desde = new Date(new Date(est.ultimo).getTime() - 120000).toISOString();
         const [novas, apagadas] = await Promise.all([lerTudo(tabela, desde), lerApagadas(tabela, desde)]);
         const pos = new Map(lista.map((r, i) => [r.id, i]));
-        novas.forEach(r => pos.has(r.id) ? (lista[pos.get(r.id)] = r) : lista.push(r));
+        novas.filter(r => !r.cancelado_em).forEach(r => pos.has(r.id) ? (lista[pos.get(r.id)] = r) : lista.push(r));
+        // Cancelada em qualquer tela: sai da lista das contas e relatórios e vai para a lista de canceladas
+        const cancNovas = novas.filter(r => r.cancelado_em);
+        if (cancNovas.length) {
+          const ids = new Set(cancNovas.map(r => r.id));
+          for (let i = lista.length - 1; i >= 0; i--) if (ids.has(lista[i].id)) lista.splice(i, 1);
+          const cpos = new Map(canc.map((r, i) => [r.id, i]));
+          cancNovas.forEach(r => cpos.has(r.id) ? (canc[cpos.get(r.id)] = r) : canc.push(r));
+        }
         // Linha apagada em qualquer tela ou computador sai também daqui (e de todas as telas que usam a lista)
         if (apagadas.size) for (let i = lista.length - 1; i >= 0; i--) if (apagadas.has(lista[i].id) && !novas.some(r => r.id === lista[i].id)) lista.splice(i, 1);
         est.ultimo = maisRecente(novas) > est.ultimo ? maisRecente(novas) : est.ultimo;
       } else {
         const todas = await lerTudo(tabela);
-        lista.splice(0, lista.length, ...todas);
+        lista.splice(0, lista.length, ...todas.filter(r => !r.cancelado_em));
+        canc.splice(0, canc.length, ...todas.filter(r => r.cancelado_em));
         est.ultimo = maisRecente(todas);
       }
       est.carregado = true; est.lidoEm = Date.now();
@@ -179,6 +189,7 @@ window.dadosBanco = (() => {
     aoVivoExtra: (tabelas, reler) => { ligarAoVivo(); tabelas.forEach(t => { extras[t] = reler; }); },
     aoMudarConexao: f => ouvintesConexao.push(f),
     lista: t => listas[t] || (listas[t] = []),
+    canceladas: t => canceladas[t] || (canceladas[t] = []),
     aoMudar: f => ouvintes.push(f),
     aoVivo: () => conectado
   };

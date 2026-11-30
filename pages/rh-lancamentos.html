@@ -24,12 +24,12 @@
   </div>
 </div>
 
-<script src="../assets/js/menu.js?v=18"></script>
+<script src="../assets/js/menu.js?v=19"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=6"></script>
-<script src="../assets/js/exemplo.js?v=14"></script>
-<script src="../assets/js/folha.js?v=4"></script>
-<script src="../assets/js/escala.js?v=2"></script>
+<script src="../assets/js/exemplo.js?v=15"></script>
+<script src="../assets/js/folha.js?v=5"></script>
+<script src="../assets/js/escala.js?v=3"></script>
 <script src="../assets/js/cadastro.js?v=7"></script>
 <script>
 /* Regras (exemplo):
@@ -116,7 +116,7 @@ $('btnNovo').onclick = () => lancar();
 $('tab').onclick = e => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; const l = LANCAMENTOS.find(x => x.id === tr.dataset.id);
   if (!l) return; if (l.evento === C.consumo) return abrirTela('consumo_interno');
   if (TELA_PROPRIA[l.evento] && !e.target.closest('[data-tirar]')) return janela('Lançamento de outra tela', `<p>${esc(ev(l.evento).nome)} se lança em ${esc(TELA_PROPRIA[l.evento][1])}. Este lançamento antigo pode ser excluído aqui (botão ×).</p>`, 'Entendi', () => {});
-  if (e.target.closest('[data-tirar]')) { if (fechada()) return; janela('Excluir lançamento', `<p>Excluir ${esc(ev(l.evento).nome)} de ${esc(colab(l.colab).nome)}?</p>`, 'Excluir', () => {
+  if (e.target.closest('[data-tirar]')) { if (fechada()) return; janela('Cancelar lançamento', `<p>Cancelar ${esc(ev(l.evento).nome)} de ${esc(colab(l.colab).nome)}? Ele sai da folha e fica guardado na tela Cancelados.</p>`, 'Cancelar lançamento', () => {
     if (fechada()) return 'A competência foi fechada em outra tela.'; LANCAMENTOS.splice(LANCAMENTOS.indexOf(l), 1); desenhar(); avisarMudanca('lancamentos'); }); return; }
   lancar(l); };
 $('btnExportar').onclick = () => exportarCSV(`lancamentos-${comp}`, ['Competência', 'Matrícula', 'Colaborador', 'Empresa', 'Unidade', 'Evento', 'Quantidade', 'Valor', 'Observação'],

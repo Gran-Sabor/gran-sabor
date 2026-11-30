@@ -11,10 +11,10 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=18"></script>
+<script src="../assets/js/menu.js?v=19"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=6"></script>
-<script src="../assets/js/exemplo.js?v=14"></script>
+<script src="../assets/js/exemplo.js?v=15"></script>
 <script src="../assets/js/cadastro.js?v=7"></script>
 <script src="../assets/js/financeiro.js?v=3"></script>
 <script>
@@ -46,7 +46,7 @@ const nomeUso = u => (USOS.find(x => x[0] === u) || [, u])[1];
   const opcoesPai = item => lista.filter(c => !c.pai_id && c.id !== item.id && (c.ativo || c.id === item.pai_id))
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(c => [c.id, c.nome]);
   // Renomeou: o banco já trocou o nome nos produtos; relê o cardápio para todas as abas
-  const reler = async () => { const { data } = await db.from('produtos').select('*, produto_precos(preco, unidades(codigo))').order('categoria').order('nome');
+  const reler = async () => { const { data } = await db.from('produtos').select('*, produto_precos(preco, cancelado_em, unidades(codigo))').order('categoria').order('nome');
     if (data) { trocarProdutosBanco(data); avisarMudanca('produtos'); } };
   montarCadastro({
     titulo: 'Categorias de produto', sub: 'Agrupam o cardápio e os insumos · código próprio e automático · a Fernanda revisa',

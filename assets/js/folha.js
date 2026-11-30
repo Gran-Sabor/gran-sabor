@@ -209,7 +209,7 @@ const FOLHA = (() => {
       ids.forEach(id => { const i = CONTAS_PAGAR.findIndex(c => c.id === id); if (i >= 0) CONTAS_PAGAR.splice(i, 1); }); return ''; }
     await cb().gravou('contas_pagar');
     if (ids.some(id => (conta(id) || {}).pagoEm)) return 'Uma das contas acabou de ser paga no financeiro. Nada foi alterado.';
-    const { error } = await banco().from('contas_pagar').delete().in('id', ids).is('pago_em', null);
+    const { error } = await banco().from('contas_pagar').update({ cancelado_em: new Date().toISOString() }).in('id', ids).is('pago_em', null);   // cancela (não exclui)
     await cb().gravou('contas_pagar');
     return error ? 'Não foi possível tirar as contas: ' + error.message : '';
   }

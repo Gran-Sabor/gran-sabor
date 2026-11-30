@@ -28,12 +28,12 @@
   </div>
 </div>
 
-<script src="../assets/js/menu.js?v=18"></script>
+<script src="../assets/js/menu.js?v=19"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=6"></script>
-<script src="../assets/js/exemplo.js?v=14"></script>
-<script src="../assets/js/folha.js?v=4"></script>
-<script src="../assets/js/escala.js?v=2"></script>
+<script src="../assets/js/exemplo.js?v=15"></script>
+<script src="../assets/js/folha.js?v=5"></script>
+<script src="../assets/js/escala.js?v=3"></script>
 <script src="../assets/js/consumo.js?v=2"></script>
 <script src="../assets/js/vendas.js?v=6"></script>
 <script src="../assets/js/cadastro.js?v=7"></script>
@@ -98,7 +98,7 @@ function detalhe(c) {
     <div class="sub">${esc(nomeEmpresa(c.empresa))} · ${esc(nomeUnidade(c.unidade))} · matrícula ${c.matricula} · ${esc(CARGOS[c.cargo])}</div>
     <table class="tabela"><thead><tr><th>Data</th><th>Loja</th><th>Origem</th><th>Descrição</th><th class="num">Valor</th><th></th></tr></thead><tbody>
     ${ls.map(l => `<tr data-l="${l.id}"><td>${dataDe(l) ? dataBR(dataDe(l) + 'T12:00') : '—'} ${esc(l.hora || '')}</td><td>${esc(nomeUnidade(lojaDe(l)))}</td><td>${origemTxt(l)}</td><td class="sub">${esc(l.obs)}</td>
-      <td class="num">${reais(l.valor)}</td><td>${fechada ? '' : `<button type="button" class="btn btn-mini" data-cancelar>${CONSUMO.origem(l) === 'pdv' ? 'Cancelar venda' : 'Excluir'}</button>`}</td></tr>`).join('')
+      <td class="num">${reais(l.valor)}</td><td>${fechada ? '' : `<button type="button" class="btn btn-mini" data-cancelar>${CONSUMO.origem(l) === 'pdv' ? 'Cancelar venda' : 'Cancelar'}</button>`}</td></tr>`).join('')
       || '<tr><td colspan="6" class="vazio">Nenhum consumo neste mês.</td></tr>'}</tbody>
     <tfoot><tr><td colspan="4">Desconto no holerite de ${nomeComp(comp)}</td><td class="num"><b>${reais(tot)}</b></td><td></td></tr></tfoot></table>
     <div class="form-grade">
@@ -126,8 +126,8 @@ function detalhe(c) {
 // Cancela um consumo: do PDV cancela a venda inteira (devolve estoque e tira da folha); do RH só exclui o lançamento
 function cancelar(l, c) {
   const pdv = CONSUMO.origem(l) === 'pdv', foto = { ...l };
-  janela(pdv ? 'Cancelar consumo do PDV' : 'Excluir consumo', `<p>${pdv ? 'Cancelar' : 'Excluir'} o consumo de <b>${esc(c.nome)}</b> de ${reais(l.valor)} (${esc(l.obs)})?</p>
-    ${pdv ? '<label>Justificativa (mín. 15 letras)<input name="m" class="campo" maxlength="160"></label><div class="form-nota">Cancela a venda no PDV, devolve o estoque e tira o desconto da folha.</div>' : ''}`, pdv ? 'Cancelar consumo' : 'Excluir', f => {
+  janela(pdv ? 'Cancelar consumo do PDV' : 'Cancelar consumo', `<p>Cancelar o consumo de <b>${esc(c.nome)}</b> de ${reais(l.valor)} (${esc(l.obs)})?</p>
+    ${pdv ? '<label>Justificativa (mín. 15 letras)<input name="m" class="campo" maxlength="160"></label><div class="form-nota">Cancela a venda no PDV, devolve o estoque e tira o desconto da folha.</div>' : ''}`, 'Cancelar consumo', f => {
     const agora = LANCAMENTOS.find(x => x.id === l.id), m = mudouDesde(foto, agora, ['colab', 'valor', 'comp'], 'Este consumo'); if (m) { desenhar(); return m; }
     if (CONSUMO.fechada(l.comp)) { desenhar(); return 'A folha deste mês foi fechada em outra tela. Nada foi feito.'; }
     if (pdv) { const v = vendaDe(l); if (!v) return 'A venda deste consumo não foi encontrada.';

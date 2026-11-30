@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cancelados</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/estilo.css?v=12">
+<style>
+  .filtros-canc { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .filtros-canc .campo { width: auto; min-width: 140px; }
+  .filtros-canc .busca { flex: 1; min-width: 200px; }
+  @media (max-width: 860px) { #tab th:nth-child(5), #tab td:nth-child(5), #tab th:nth-child(7), #tab td:nth-child(7) { display: none; } .filtros-canc .campo { flex: 1; } }
+</style>
+</head>
+<body>
+<div class="tela">
+  <div class="tela-cab">
+    <h1>Cancelados</h1>
+    <span class="sub">Nada se exclui no sistema: o que foi cancelado sai das contas e relatórios e fica guardado aqui, com quem e quando cancelou.</span>
+    <div class="dir">
+      <span class="etiqueta exemplo oculto" id="etqExemplo" title="Banco não ligado: nada é gravado">exemplo</span>
+      <button type="button" class="btn" id="btnCsv">Exportar</button>
+    </div>
+  </div>
+  <section class="kpis" id="kpis" aria-label="Resumo"></section>
+  <div class="filtros-canc">
+    <select class="campo" id="fTipo" aria-label="Tela"></select>
+    <select class="campo" id="fPor" aria-label="Quem cancelou"></select>
+    <input class="campo" type="date" id="fDe" aria-label="Cancelado de">
+    <input class="campo" type="date" id="fAte" aria-label="Cancelado até">
+    <input class="campo busca" type="search" id="fBusca" placeholder="Buscar nome, documento, valor, motivo…" aria-label="Buscar">
+  </div>
+  <section class="cartao">
+    <div class="cartao-cab"><h2>Lançamentos cancelados</h2><span class="dir sub" id="conta"></span></div>
+    <div class="rolagem"><table class="tabela" id="tab"></table></div>
+  </section>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="../assets/js/config.js?v=2"></script>
+<script src="../assets/js/banco.js?v=1"></script>
+<script src="../assets/js/menu.js?v=19"></script>
+<script src="../assets/js/icones.js?v=1"></script>
+<script src="../assets/js/tela.js?v=6"></script>
+<script>
+// Cada tabela que cancela: nome na tela e a tela de origem (para abrir com um clique)
+const TIPOS = [
+  ['contas_pagar', 'Contas a pagar', 'pagar'], ['contas_receber', 'Contas a receber', 'receber'], ['extrato_lancamentos', 'Extrato bancário', 'conciliacao'],
+  ['lancamentos', 'Lançamentos da folha', 'lancamentos'], ['adiantamentos', 'Adiantamentos', 'adiantamento'], ['fechamentos_folha', 'Fechamentos da folha', 'holerites'],
+  ['autorizacoes_consumo', 'Autorizações de consumo', 'consumo_interno'], ['ferias', 'Férias', 'ferias'], ['contratos_experiencia', 'Contratos de experiência', 'experiencia'],
+  ['rescisoes', 'Rescisões', 'rescisao'], ['escala_dias', 'Escala (dias)', 'escala'], ['escala_padrao', 'Escala (folga padrão)', 'escala_config'], ['feriados', 'Feriados', 'escala_config'],
+  ['freela_diarias', 'Diárias de freelancer', 'faltas_freelas'], ['holerites_contador', 'Holerites do contador', 'holerites_contador'],
+  ['caixas', 'Caixas (PDV)', 'fechamento_cx'], ['vendas', 'Vendas (PDV)', 'vendas_dia']
+];
+const nomeTipo = t => (TIPOS.find(x => x[0] === t) || [, t])[1];
+const EXEMPLO = [
+  { _t: 'contas_pagar', id: 'x1', favorecido: 'Fornecedor (exemplo)', documento: 'NF 123', valor: 850, vencimento: '2026-12-05', cancelado_em: '2026-11-29T14:10:00-03:00', cancelado_por: 'u1', motivo_cancelamento: 'Lançada em duplicidade' },
+  { _t: 'lancamentos', id: 'x2', dados: { comp: '2026-11', colab: 'c01', evento: '024', valor: 120 }, cancelado_em: '2026-11-28T09:02:00-03:00', cancelado_por: 'u2' },
+  { _t: 'escala_dias', id: 'x3', colaborador_id: 'c02', data: '2026-11-30', tipo: 'falta', cancelado_em: '2026-11-30T08:00:00-03:00', cancelado_por: 'u1' }
+];
+const USU_EXEMPLO = [{ id: 'u1', nome: 'Gestor (exemplo)' }, { id: 'u2', nome: 'RH (exemplo)' }];
+let linhas = [], usuarios = [];
+
+// O que mostrar de cada linha, seja qual for a tabela (colunas próprias ou registro em "dados")
+const colabNome = id => { try { return (casca().__gsDados?.COLABORADORES || (typeof COLABORADORES !== 'undefined' ? COLABORADORES : [])).find(c => c.id === id)?.nome || ''; } catch { return ''; } };
+function descricao(r) {
+  const d = r.dados || {};
+  const partes = [r.favorecido, r.cliente, r.nome, r.descricao, r.historico, r.documento,
+    colabNome(r.colaborador_id || d.colab || d.colaborador), d.evento && ('evento ' + d.evento), r.tipo, d.obs || r.obs,
+    r.matricula_contador && ('matrícula ' + r.matricula_contador), d.operador, r.pdv && ('PDV ' + r.pdv)];
+  return [...new Set(partes.filter(Boolean).map(String))].join(' · ').slice(0, 200) || r.id;
+}
+const valorDe = r => { const d = r.dados || {}; const v = r.valor ?? r.liquido ?? d.valor ?? d.total ?? d.liquido; return v == null ? null : Number(v); };
+const dataDe = r => { const d = r.dados || {}; return r.vencimento || r.data || r.inicio || r.data_saida || r.competencia || (d.comp ? d.comp + '-01' : '') || d.data || ''; };
+const quem = id => (usuarios.find(u => u.id === id) || {}).nome || (id ? 'usuário ' + String(id).slice(0, 6) : '—');
+
+async function carregar() {
+  if (!db) { linhas = EXEMPLO; usuarios = USU_EXEMPLO; $('etqExemplo').classList.remove('oculto'); return desenhar(); }
+  // Cada tabela é lida à parte: a que o perfil não abre volta vazia (o banco barra) e não atrapalha as outras
+  const res = await Promise.all([db.from('usuarios').select('id, nome'),
+    ...TIPOS.map(([t]) => db.from(t).select('*').not('cancelado_em', 'is', null).order('cancelado_em', { ascending: false }).limit(1000))]);
+  usuarios = res[0].data || [];
+  linhas = res.slice(1).flatMap((r, i) => (r.data || []).map(x => ({ ...x, _t: TIPOS[i][0] })));
+  linhas.sort((a, b) => String(b.cancelado_em).localeCompare(String(a.cancelado_em)));
+  montarFiltros(); desenhar();
+}
+
+function montarFiltros() {
+  const tv = $('fTipo').value, pv = $('fPor').value;
+  const tipos = [...new Set(linhas.map(r => r._t))];
+  $('fTipo').innerHTML = '<option value="">Todas as telas</option>' + TIPOS.filter(([t]) => tipos.includes(t)).map(([t, n]) => `<option value="${t}">${esc(n)}</option>`).join('');
+  const pes = [...new Set(linhas.map(r => r.cancelado_por).filter(Boolean))];
+  $('fPor').innerHTML = '<option value="">Todos os usuários</option>' + pes.map(id => `<option value="${esc(id)}">${esc(quem(id))}</option>`).join('');
+  $('fTipo').value = tipos.includes(tv) ? tv : ''; $('fPor').value = pes.includes(pv) ? pv : '';
+}
+
+function filtradas() {
+  const t = $('fTipo').value, p = $('fPor').value, de = $('fDe').value, ate = $('fAte').value, q = $('fBusca').value;
+  return linhas.filter(r => (!t || r._t === t) && (!p || r.cancelado_por === p)
+    && (!de || r.cancelado_em.slice(0, 10) >= de) && (!ate || r.cancelado_em.slice(0, 10) <= ate)
+    && casaBusca([nomeTipo(r._t), descricao(r), quem(r.cancelado_por), r.motivo_cancelamento, valorDe(r) != null ? numero(valorDe(r), 2) : '', dataDe(r) ? dataBR(dataDe(r) + (dataDe(r).length === 10 ? 'T12:00' : '')) : ''].join(' '), q));
+}
+
+function desenhar() {
+  montarFiltros();
+  const ls = filtradas(), mes = new Date().toISOString().slice(0, 7);
+  const pagar = ls.filter(r => r._t === 'contas_pagar').reduce((s, r) => s + (valorDe(r) || 0), 0);
+  $('kpis').innerHTML = [
+    ['Cancelados', ls.length, `${linhas.length} no total`],
+    ['Neste mês', ls.filter(r => r.cancelado_em.slice(0, 7) === mes).length, 'cancelados no mês atual'],
+    ['Contas a pagar', reais(pagar), `${ls.filter(r => r._t === 'contas_pagar').length} conta(s) cancelada(s)`],
+    ['Sem motivo', ls.filter(r => !r.motivo_cancelamento).length, 'cancelados sem justificativa']
+  ].map(([t, v, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${v}</div><div class="kpi-ctx">${c}</div></div>`).join('');
+  $('conta').textContent = `${ls.length} linha(s)`;
+  const hora = s => new Date(s).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  $('tab').innerHTML = `<thead><tr><th>Cancelado em</th><th>Tela</th><th>O que era</th><th class="num">Valor</th><th>Data</th><th>Quem cancelou</th><th>Motivo</th></tr></thead><tbody>${ls.slice(0, 500).map(r => {
+    const v = valorDe(r), d = dataDe(r), tela = (TIPOS.find(x => x[0] === r._t) || [])[2];
+    return `<tr><td>${hora(r.cancelado_em)}</td><td><a href="#" data-tela="${esc(tela || '')}">${esc(nomeTipo(r._t))}</a></td><td>${esc(descricao(r))}</td>
+      <td class="num">${v == null ? '' : reais(v)}</td><td>${d ? dataBR(d.length === 10 ? d + 'T12:00' : d) : ''}</td><td>${esc(quem(r.cancelado_por))}</td><td>${esc(r.motivo_cancelamento || '')}</td></tr>`; }).join('')
+    || '<tr><td colspan="7" class="vazio">Nada cancelado com estes filtros.</td></tr>'}</tbody>`;
+}
+
+$('tab').onclick = e => { const a = e.target.closest('[data-tela]'); if (a) { e.preventDefault(); if (a.dataset.tela) abrirTela(a.dataset.tela); } };
+['fTipo', 'fPor', 'fDe', 'fAte', 'fBusca'].forEach(id => $(id).addEventListener('input', desenhar));
+$('btnCsv').onclick = () => exportarCSV('cancelados', ['Cancelado em', 'Tela', 'O que era', 'Valor', 'Data', 'Quem cancelou', 'Motivo'],
+  filtradas().map(r => [new Date(r.cancelado_em).toLocaleString('pt-BR'), nomeTipo(r._t), descricao(r), valorDe(r) ?? '', dataDe(r), quem(r.cancelado_por), r.motivo_cancelamento || '']));
+// Ao vivo: cancelou em qualquer tela ou computador, aparece aqui na hora
+vigiarDados(TIPOS.map(([t]) => t).concat('usuarios'), () => carregar());
+carregar();
+</script>
+</body>
+</html>

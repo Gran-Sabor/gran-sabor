@@ -77,6 +77,10 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   a compra leva a do cadastro do insumo (XML dividido por categoria). Indicadores, resumos, DRE e relatórios somam por essa categoria.
   Plano: linha da DRE › grupo › categoria (`assets/js/plano-dre.js`); categoria do escritório é rateada entre as lojas (regra em aberto).
   A Gran Sabor começa do zero: não há controle antigo a migrar.
+- Nada se exclui (regra do Alexandre, 30/11/2026): lançamento é CANCELADO (`cancelado_em`/`cancelado_por`/`motivo_cancelamento`,
+  gatilho `marcar_cancelamento`), cadastro é INATIVADO (`ativo`/`situacao`). DELETE bloqueado em todas as tabelas (`bloquear_exclusao`).
+  `dadosBanco.lista(t)` já vem sem os cancelados (estão em `dadosBanco.canceladas(t)`); a tela Configurações › Cancelados mostra todos.
+  Regra "um por..." (índice único) vale só para os não cancelados. Tabela nova de lançamento: mesmas colunas e gatilho.
 - Nunca push direto na `main`: ramo próprio + pacote; o Alexandre faz o merge.
 
 ## Dados sempre atualizados em toda a cadeia (lição da Drogarema, 08/11/2026)

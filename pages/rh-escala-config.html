@@ -31,12 +31,12 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=18"></script>
+<script src="../assets/js/menu.js?v=19"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=6"></script>
-<script src="../assets/js/exemplo.js?v=14"></script>
-<script src="../assets/js/folha.js?v=4"></script>
-<script src="../assets/js/escala.js?v=2"></script>
+<script src="../assets/js/exemplo.js?v=15"></script>
+<script src="../assets/js/folha.js?v=5"></script>
+<script src="../assets/js/escala.js?v=3"></script>
 <script src="../assets/js/cadastro.js?v=7"></script>
 <script>
 /* Configuração da escala. Tudo é editado em janela (popup): enquanto ela está aberta a tela não se redesenha,
@@ -199,7 +199,7 @@ function abaFeriados() {
   return `<section class="cartao"><div class="cartao-cab"><h2>Feriados</h2><span class="dir"><button type="button" class="btn btn-mini" data-novofer>+ Novo feriado</button></span></div>
     <table class="tabela"><thead><tr><th>Data</th><th>Dia</th><th>Feriado</th><th></th></tr></thead><tbody>
     ${fs.map(f => `<tr${f.data < hoje ? ' class="inativa"' : ''}><td>${dataBR(f.data + 'T12:00')}</td><td>${ESC.SEMANA[ESC.dow(f.data)]}</td><td>${esc(f.nome)}</td>
-      <td class="num"><button type="button" class="btn btn-mini" data-apagafer="${esc(f.id)}">Excluir</button></td></tr>`).join('') || '<tr><td colspan="4" class="vazio">Nenhum feriado.</td></tr>'}</tbody></table></section>
+      <td class="num"><button type="button" class="btn btn-mini" data-apagafer="${esc(f.id)}">Cancelar</button></td></tr>`).join('') || '<tr><td colspan="4" class="vazio">Nenhum feriado.</td></tr>'}</tbody></table></section>
     <div class="form-nota">Os nacionais já vêm cadastrados; inclua os municipais e estaduais das cidades das lojas. Quem trabalha no feriado aparece na Escala com o botão "Lançar HE 100%".</div>`;
 }
 function novoFeriado() {
@@ -213,7 +213,7 @@ function novoFeriado() {
 async function apagarFeriado(id) {
   if (!ESC.REAL) { delete FERIADOS[id]; avisarMudanca('feriados'); return desenhar(); }
   const f = ESC.feriados().find(x => x.id === id); if (!f) return desenhar();
-  const e = await ESC.apagar('feriados', f); if (e) janela('Não foi possível excluir', `<p>${esc(e)}</p>`, 'Entendi', () => {});
+  const e = await ESC.apagar('feriados', f); if (e) janela('Não foi possível cancelar', `<p>${esc(e)}</p>`, 'Entendi', () => {});
 }
 
 function desenhar() {
