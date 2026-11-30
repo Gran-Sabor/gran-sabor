@@ -55,14 +55,14 @@
   </div>
 </div>
 
-<script src="../assets/js/menu.js?v=20"></script>
+<script src="../assets/js/menu.js?v=21"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=18"></script>
 <script src="../assets/js/vendas.js?v=6"></script>
-<script src="../assets/js/folha.js?v=5"></script>
+<script src="../assets/js/folha.js?v=6"></script>
 <script src="../assets/js/escala.js?v=3"></script>
-<script src="../assets/js/prazos-rh.js?v=3"></script>
+<script src="../assets/js/prazos-rh.js?v=4"></script>
 <script>
 /* Tudo calculado na hora a partir das vendas do PDV, do estoque e das contas (dados de exemplo
    até o banco ser ligado). Mudou em outra aba, o Início se redesenha sozinho. */
@@ -157,7 +157,16 @@ function desenharCaixas(un) {
       <td class="num so-largo">${somaA('suprimentos') ? '+' + reais(somaA('suprimentos')) : '—'}</td><td class="num">${reais(somaA('dinheiroGaveta'))}</td></tr></tfoot>` : ''}`;
 }
 
-const pagar7 = () => CONTAS_PAGAR.filter(c => !c.pagoEm && c.vencimento <= diasDaqui(7)).sort((a, b) => a.vencimento.localeCompare(b.vencimento));
+// Contas a pagar dos próximos 7 dias (e vencidas). Com o banco: as contas REAIS (revisão 4.15), não as de exemplo.
+const bancoFin = () => { try { const d = casca().dadosBanco; return d && FOLHA.real() ? d : null; } catch { return null; } };
+const pagar7 = () => {
+  const d = bancoFin(), ate = diasDaqui(7);
+  const ls = d ? d.lista('contas_pagar').filter(c => !c.pago_em && c.vencimento <= ate).map(c => ({ favorecido: c.favorecido || c.documento || '', vencimento: c.vencimento, valor: Number(c.valor),
+      unidade: (d.lista('unidades').find(u => u.id === c.unidade_id) || {}).codigo || '' }))
+    : CONTAS_PAGAR.filter(c => !c.pagoEm && c.vencimento <= ate);
+  return ls.sort((a, b) => a.vencimento.localeCompare(b.vencimento));
+};
+try { bancoFin()?.garantir('contas_pagar', 'unidades').then(() => avisarMudanca('contas_pagar')).catch(() => {}); } catch {}
 
 const somar = (lst, k) => lst.reduce((a, x) => a + x[k], 0);
 const variacao = (atual, ant) => { if (!ant) return '<span class="sub">sem venda para comparar</span>'; const v = (atual - ant) / ant * 100;

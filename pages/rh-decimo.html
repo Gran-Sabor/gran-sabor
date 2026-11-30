@@ -9,8 +9,8 @@
 </head>
 <body>
 <div class="tela">
-  <div class="tela-cab"><h1>13º salário</h1><span class="sub">Avos por colaborador · 1ª parcela até 30/11 e 2ª até 20/12 · gera as contas a pagar por empresa</span>
-    <div class="dir"><span class="etiqueta exemplo" title="Dados fictícios: nada é gravado">exemplo</span>
+  <div class="tela-cab"><h1>13º salário</h1><span class="sub">Avos por colaborador · 1ª parcela até 30/11 e 2ª até 20/12 · gera as contas a pagar por unidade (13º, INSS, FGTS e IRRF)</span>
+    <div class="dir"><span class="etiqueta exemplo oculto" id="etqExemplo" title="Dados fictícios: nada é gravado">exemplo</span>
       <span class="comp-nav"><button type="button" class="btn btn-ico" id="anoAnt" aria-label="Ano anterior">‹</button><b id="anoTxt"></b><button type="button" class="btn btn-ico" id="anoProx" aria-label="Próximo ano">›</button></span>
       <button type="button" class="btn" id="btnExportar">Exportar</button>
       <button type="button" class="btn" id="btnP1">Gerar 1ª parcela</button>
@@ -23,24 +23,27 @@
   <div class="form-nota">Base de exemplo: salário do cadastro ÷ 12 × avos (mês com 15 dias ou mais de trabalho). Médias de horas extras e tabelas de INSS/IRRF o contador confirma.</div>
 </div>
 
-<script src="../assets/js/menu.js?v=20"></script>
+<script src="../assets/js/menu.js?v=21"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=18"></script>
-<script src="../assets/js/folha.js?v=5"></script>
+<script src="../assets/js/folha.js?v=6"></script>
 <script src="../assets/js/escala.js?v=3"></script>
 <script src="../assets/js/cadastro.js?v=8"></script>
 <script>
 /* Regras (exemplo):
    - 1ª parcela = metade do 13º, sem descontos, até 30/11. 2ª parcela = total − 1ª − INSS − IRRF, até 20/12.
-   - Gerar cria o registro de cada pessoa e UMA conta a pagar por empresa. Pago = conta paga (uma fonte só).
+   - Gerar cria o registro de cada pessoa e as contas a pagar POR UNIDADE (FOLHA.criarContas, chave fixa 13:ano:parcela:unidade:tipo):
+     13º (categoria 13º salário), FGTS 8% da parcela bruta (dia 20 do mês seguinte) e, na 2ª, INSS (20/12) e IRRF (DARF, 20/01).
+     Pago = conta paga (uma fonte só).
    - Valores sempre da folha.js; na hora de gerar, o sistema refaz a conta e confere. */
 let ano = Number(hojeISO().slice(0, 4));
 const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, placeholder: 'Colaborador, matrícula, cargo… (atalho: /)' });
 const naTela = c => noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) && casaBusca([c.nome, c.matricula, CARGOS[c.cargo]].join(' '), filtro.busca);
 const prazo = p => p === 1 ? `${ano}-11-30` : `${ano}-12-20`;
 const pagto = (c, p) => PAGAMENTOS_13.find(x => x.colab === c.id && x.ano === ano && x.parcela === p);
-const pago = x => x && (x.pagoEm || (CONTAS_PAGAR.find(c => c.id === x.conta) || {}).pagoEm);
+const pago = x => x && (x.pagoEm || (FOLHA.conta(x.conta) || {}).pagoEm);
+$('etqExemplo').classList.toggle('oculto', TELAS_NO_BANCO);
 const elegiveis = () => COLABORADORES.filter(c => c.ativo && FOLHA.avos13(c, ano) > 0);
 const etq = (x, p) => !x ? `<span class="sub">prévia</span>` : pago(x) ? '<span class="etiqueta completa">pago</span>' : `<span class="etiqueta pendente">a pagar ${dataBR(prazo(p) + 'T12:00').slice(0, 5)}</span>`;
 
@@ -70,23 +73,38 @@ function desenhar() {
     || '<tr><td colspan="9" class="vazio">Ninguém com esses filtros.</td></tr>'}</tbody>`;
 }
 
+const porUnidade = lista => [...new Set(lista.map(x => x.c.unidade))].sort().map(un => ({ un, ls: lista.filter(x => x.c.unidade === un) }));
+// Contas de uma parcela, por unidade. FGTS = 8% do valor bruto da parcela (1ª: metade do 13º; 2ª: a outra metade).
+function contasDaParcela(p, grupos) {
+  const venc = (iso) => FOLHA.diaUtilAte(iso), soma = (ls, f) => FOLHA.r2(ls.reduce((a, x) => a + f(x), 0));
+  const bruto = x => p === 1 ? x.d.primeira : FOLHA.r2(x.d.total - x.d.primeira);
+  const fgtsVenc = p === 1 ? `${ano}-12-20` : `${ano + 1}-01-20`;
+  return grupos.flatMap(({ un, ls }) => [
+    { tipo: 'decimo', favorecido: `13º salário · ${p}ª parcela (colaboradores)`, documento: `13º ${ano} ${p}/2 · ${ls.length} pessoa(s)`, valor: soma(ls, x => x.valor), vencimento: venc(prazo(p)),
+      obs: ls.map(x => `${x.c.nome} ${reais(x.valor)}`).join('; ') },
+    { tipo: 'fgts', favorecido: 'FGTS (Caixa)', documento: `FGTS 13º ${ano} ${p}/2`, valor: soma(ls, x => bruto(x) * 0.08), vencimento: venc(fgtsVenc) },
+    ...(p === 2 ? [
+      { tipo: 'inss', favorecido: 'Receita Federal (INSS)', documento: `INSS 13º ${ano}`, valor: soma(ls, x => x.d.inss), vencimento: venc(`${ano}-12-20`) },
+      { tipo: 'irrf', favorecido: 'Receita Federal (IRRF)', documento: `IRRF 13º ${ano} (DARF)`, valor: soma(ls, x => x.d.irrf), vencimento: venc(`${ano + 1}-01-20`) }] : [])
+  ].map(x => ({ ...x, unidade: un, chave: `13:${ano}:${p}:${un}:${x.tipo}` })));
+}
 function gerar(p) {
   const calc = () => elegiveis().map(c => { const d = FOLHA.decimo(c, ano); return { c, d, valor: p === 1 ? d.primeira : d.segunda }; });
-  const lista = calc(), foto = JSON.stringify(lista.map(x => [x.c.id, x.valor]));
+  const lista = calc(), foto = JSON.stringify(lista.map(x => [x.c.id, x.valor])), prev = contasDaParcela(p, porUnidade(lista));
+  const v = (un, t) => (prev.find(x => x.unidade === un && x.tipo === t) || {}).valor || 0;
   janela(`Gerar ${p}ª parcela do 13º · ${ano}`, `
-    <table class="tabela"><thead><tr><th>Empresa</th><th class="num">Pessoas</th><th class="num">${p === 1 ? 'Valor' : 'Líquido'}</th>${p === 2 ? '<th class="num">INSS</th>' : ''}</tr></thead><tbody>
-    ${EMPRESAS.map(e => { const ls = lista.filter(x => x.c.empresa === e.id); return `<tr><td>${etqEmpresa(e.id)}</td><td class="num">${ls.length}</td><td class="num">${reais(ls.reduce((a, x) => a + x.valor, 0))}</td>${p === 2 ? `<td class="num">${reais(ls.reduce((a, x) => a + x.d.inss, 0))}</td>` : ''}</tr>`; }).join('')}</tbody></table>
-    <div class="form-nota">Cria ${p === 1 ? 'uma conta' : 'duas contas (líquido e INSS)'} a pagar por empresa com vencimento em ${dataBR(prazo(p) + 'T12:00')}.</div>`, 'Gerar', () => {
+    <table class="tabela"><thead><tr><th>Unidade</th><th class="num">Pessoas</th><th class="num">${p === 1 ? 'Valor' : 'Líquido'}</th><th class="num">FGTS</th>${p === 2 ? '<th class="num">INSS</th><th class="num">IRRF</th>' : ''}</tr></thead><tbody>
+    ${porUnidade(lista).map(({ un, ls }) => `<tr><td>${esc(nomeUnidade(un))}</td><td class="num">${ls.length}</td><td class="num">${reais(v(un, 'decimo'))}</td><td class="num">${reais(v(un, 'fgts'))}</td>${p === 2 ? `<td class="num">${reais(v(un, 'inss'))}</td><td class="num">${reais(v(un, 'irrf'))}</td>` : ''}</tr>`).join('')}</tbody></table>
+    <div class="form-nota">Cria por unidade a conta do 13º (vence ${dataBR(prazo(p) + 'T12:00')}, categoria 13º salário), a do FGTS${p === 2 ? ', a do INSS e a do IRRF (DARF)' : ''}. Contas com valor zero não são criadas.</div>`, 'Gerar', async () => {
     const agora = calc();
     if (JSON.stringify(agora.map(x => [x.c.id, x.valor])) !== foto) { desenhar(); return 'O cadastro mudou enquanto a janela estava aberta. Nada foi gerado: confira de novo.'; }
     if (elegiveis().some(c => pagto(c, p))) { desenhar(); return 'Esta parcela acabou de ser gerada em outra tela.'; }
-    EMPRESAS.forEach(e => { const ls = agora.filter(x => x.c.empresa === e.id); if (!ls.length) return;
-      const un = ls[0].c.unidade, centro = (CENTROS.find(c => c.unidade === un) || {}).id, id = `13${ano}${p}${e.id}${Date.now()}`;
-      CONTAS_PAGAR.push({ id, favorecido: `13º salário · ${p}ª parcela`, documento: `13º ${ano} ${p}/2 · ${ls.length} pessoa(s)`, unidade: un, empresa: e.id, centro, categoria: '4.04',
-        valor: FOLHA.r2(ls.reduce((a, x) => a + x.valor, 0)), vencimento: prazo(p), pagoEm: null });
-      if (p === 2) CONTAS_PAGAR.push({ id: id + 'i', favorecido: 'Receita Federal (INSS)', documento: `INSS 13º ${ano}`, unidade: un, empresa: e.id, centro, categoria: '4.02',
-        valor: FOLHA.r2(ls.reduce((a, x) => a + x.d.inss, 0)), vencimento: prazo(2), pagoEm: null });
-      ls.forEach(x => PAGAMENTOS_13.push({ id: `p13${x.c.id}${ano}${p}`, colab: x.c.id, ano, parcela: p, valor: x.valor, inss: p === 2 ? x.d.inss : 0, irrf: p === 2 ? x.d.irrf : 0, conta: id, pagoEm: null })); });
+    const grupos = porUnidade(agora), itens = contasDaParcela(p, grupos), validos = itens.filter(x => x.valor >= 0.01);
+    const r = await FOLHA.criarContas(validos);
+    if (r.erro) { desenhar(); return r.erro; }
+    const idDe = (un, t) => r.ids[validos.findIndex(x => x.unidade === un && x.tipo === t)] || null;
+    grupos.forEach(({ un, ls }) => ls.forEach(x => PAGAMENTOS_13.push({ id: `p13${x.c.id}${ano}${p}`, colab: x.c.id, ano, parcela: p, valor: x.valor, inss: p === 2 ? x.d.inss : 0, irrf: p === 2 ? x.d.irrf : 0,
+      conta: idDe(un, 'decimo'), contas: Object.fromEntries(['fgts', 'inss', 'irrf'].map(t => [t, idDe(un, t)]).filter(([, id]) => id)), pagoEm: null })));
     desenhar(); avisarMudanca('pagamentos_13', 'contas_pagar');
   });
 }

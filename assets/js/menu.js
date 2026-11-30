@@ -34,7 +34,7 @@ const MENU = [
   { grupo: 'Financeiro', icone: 'financeiro', itens: [
     { id: 'pagar',          nome: 'Contas a pagar', arquivo: 'pages/fin-pagar.html' },
     { id: 'receber',        nome: 'Contas a receber', arquivo: 'pages/fin-receber.html' },
-    { id: 'fluxo',          nome: 'Fluxo de caixa' },
+    { id: 'fluxo',          nome: 'Fluxo de caixa', arquivo: 'pages/fin-fluxo.html' },
     { id: 'conciliacao',    nome: 'Extratos e conciliação', arquivo: 'pages/fin-conciliacao.html' },
     { id: 'conciliacao_cartoes', nome: 'Conciliação de cartões', arquivo: 'pages/fin-cartoes.html' },
     { id: 'dividas',        nome: 'Dívidas e empréstimos' }

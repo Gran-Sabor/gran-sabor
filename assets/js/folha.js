@@ -126,7 +126,7 @@ const FOLHA = (() => {
     // Salário-família: por filho, se a remuneração do mês não passa do limite
     if (c.filhosSF > 0 && baseInss <= PARAM.salarioFamilia.limite) add(C.salarioFamilia, `${c.filhosSF}`, PARAM.salarioFamilia.cota * c.filhosSF);
     const vInss = inss(baseInss); add(C.inss, '', vInss);
-    add(C.irrf, `${c.dependentes} dep.`, irrf(baseIr, vInss, c.dependentes));
+    const vIr = irrf(baseIr, vInss, c.dependentes); add(C.irrf, `${c.dependentes} dep.`, vIr);
     // Vale-transporte: 6% do salário do mês (limitado ao custo do vale, se informado no cadastro)
     if (c.optanteVT) add(C.vt, '6%', c.vt > 0 ? Math.min(salMes * 0.06, c.vt * cal.uteis * dias / 30) : salMes * 0.06);
     const adi = ADIANTAMENTOS.filter(a => a.comp === comp && a.colab === c.id && adiantamentoPago(a)).reduce((s, a) => s + a.valor, 0);
@@ -134,17 +134,20 @@ const FOLHA = (() => {
     // Arredondamento (299): o contador paga o líquido em reais inteiros, sempre para cima
     if (PARAM.arredondarLiquido) { const liq = r2(soma('provento') - soma('desconto')); const arr = r2(Math.ceil(liq - 1e-9) - liq); if (liq > 0 && arr > 0) add(C.arredondamento, '', arr); }
     const bruto = r2(soma('provento')), descontos = r2(soma('desconto'));
-    return { colab: c, comp, itens, dias, bruto, descontos, liquido: r2(bruto - descontos), fgts: r2(baseFgts * 0.08), baseInss, baseFgts, baseIr, inss: vInss, adiantamento: r2(adi) };
+    return { colab: c, comp, itens, dias, bruto, descontos, liquido: r2(bruto - descontos), fgts: r2(baseFgts * 0.08), baseInss, baseFgts, baseIr, inss: vInss, irrf: r2(vIr), adiantamento: r2(adi) };
   }
   /* Folha inteira de uma competência, com totais por empresa (os 3 CNPJs sempre separados) */
   function folha(comp, filtro = () => true) {
     const hs = COLABORADORES.filter(c => c.ativo && filtro(c)).map(c => holerite(c, comp)).filter(h => h.dias || h.afastado);
-    const porEmpresa = {};
-    EMPRESAS.forEach(e => porEmpresa[e.id] = { bruto: 0, descontos: 0, liquido: 0, inss: 0, fgts: 0, pessoas: 0 });
-    hs.forEach(h => { const t = porEmpresa[h.colab.empresa]; if (!t) return;
-      t.bruto += h.bruto; t.descontos += h.descontos; t.liquido += h.liquido; t.inss += h.inss || 0; t.fgts += h.fgts; t.pessoas++; });
-    Object.values(porEmpresa).forEach(t => Object.keys(t).forEach(k => t[k] = r2(t[k])));
-    return { comp, holerites: hs, porEmpresa };
+    const porEmpresa = {}, porUnidade = {};
+    const zero = () => ({ bruto: 0, descontos: 0, liquido: 0, inss: 0, fgts: 0, irrf: 0, pessoas: 0 });
+    const somar = (t, h) => { t.bruto += h.bruto; t.descontos += h.descontos; t.liquido += h.liquido; t.inss += h.inss || 0; t.fgts += h.fgts; t.irrf += h.irrf || 0; t.pessoas++; };
+    EMPRESAS.forEach(e => porEmpresa[e.id] = zero());
+    // Por unidade (4.11): o custo de cada loja/central/escritório fica na unidade de cada pessoa, não na do primeiro da lista
+    hs.forEach(h => { const t = porEmpresa[h.colab.empresa]; if (!t) return; somar(t, h);
+      const u = porUnidade[h.colab.unidade] ||= { ...zero(), empresa: h.colab.empresa }; somar(u, h); });
+    [...Object.values(porEmpresa), ...Object.values(porUnidade)].forEach(t => Object.keys(t).forEach(k => { if (k !== 'empresa') t[k] = r2(t[k]); }));
+    return { comp, holerites: hs, porEmpresa, porUnidade };
   }
 
   /* ---------- Contas a pagar da folha (adiantamento, salários, INSS, FGTS) ----------
@@ -173,7 +176,21 @@ const FOLHA = (() => {
   /* Gera contas a pagar da folha. itens: [{ chave, tipo: 'salario'|'inss'|'fgts', favorecido, documento, unidade, valor, vencimento, obs }]
      chave fixa (ex.: adiantamento:2026-11:emp1): gerar duas vezes, em dois computadores, não duplica.
      Devolve { ids } ou { erro }. Categoria financeira obrigatória: sem ela, nada é gerado. */
-  const CAT = { salario: [/sal[aá]rio|folha|ordenado/i, '4.01'], inss: [/inss|previd/i, '4.02'], fgts: [/fgts/i, '4.02'] };
+  // Categoria de cada conta da folha (revisão 4.2: "triangulação" evento → conta → categoria). Código do plano da DRE
+  // (plano-dre.js) + nome conferido; [3] = código no modo demonstração (plano de exemplo).
+  const CAT = {
+    salario:      [/^sal[aá]rios?\b|folha de pag/i, '4.01', 'Salários', '4.01'],
+    adiantamento: [/vale|adiantamento/i, '4.02', 'Vale (adiantamento 40%)', '4.01'],
+    fgts:         [/fgts/i, '4.04', 'FGTS', '4.02'],
+    inss:         [/inss|previd/i, '4.05', 'INSS', '4.02'],
+    ferias:       [/f[eé]rias/i, '4.07', 'Férias', '4.04'],
+    decimo:       [/13|d[eé]cimo/i, '4.08', '13º salário', '4.04'],
+    irrf:         [/darf|federa|irrf|imposto de renda/i, '2.04', 'Tributos federais (DARF)', '2.01']
+  };
+  function categoriaFolha(tipo, cats) {
+    const [re, cod] = CAT[tipo];
+    return cats.find(k => k.codigo === cod && re.test(k.nome)) || cats.find(k => re.test(k.nome)) || null;
+  }
   const banco = () => (typeof db !== 'undefined' ? db : null);
   async function criarContas(itens) {
     itens = itens.filter(x => x.valor >= 0.01);
@@ -181,7 +198,7 @@ const FOLHA = (() => {
     if (!real()) {
       const ids = itens.map(x => { const id = 'cp' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
         CONTAS_PAGAR.push({ id, favorecido: x.favorecido, documento: x.documento, unidade: x.unidade, empresa: UNIDADE_EMPRESA[x.unidade],
-          centro: (CENTROS.find(c => c.unidade === x.unidade) || {}).id, categoria: CAT[x.tipo][1], valor: r2(x.valor), vencimento: x.vencimento, pagoEm: null, origem: 'folha', obs: x.obs || '' });
+          centro: (CENTROS.find(c => c.unidade === x.unidade) || {}).id, categoria: CAT[x.tipo][3], valor: r2(x.valor), vencimento: x.vencimento, pagoEm: null, origem: 'folha', obs: x.obs || '', chave: x.chave });
         return id; });
       return { ids };
     }
@@ -190,8 +207,8 @@ const FOLHA = (() => {
     const cats = cb().lista('categorias_financeiras').filter(x => x.tipo === 'despesa' && x.ativo !== false);
     const linhas = [];
     for (const x of itens) {
-      const cat = cats.find(k => CAT[x.tipo][0].test(k.nome)) || (x.tipo !== 'salario' && cats.find(k => /encargo/i.test(k.nome)));
-      if (!cat) return { erro: `Cadastre antes a categoria financeira de ${x.tipo === 'salario' ? 'salários' : x.tipo.toUpperCase()} em Cadastros › Categoria financeira: todo pagamento precisa de categoria.` };
+      const cat = categoriaFolha(x.tipo, cats);
+      if (!cat) return { erro: `Cadastre antes a categoria financeira "${CAT[x.tipo][1]} ${CAT[x.tipo][2]}" em Cadastros › Categoria financeira: todo pagamento precisa de categoria.` };
       const un = cb().lista('unidades').find(u => u.codigo === x.unidade);
       if (!un) return { erro: `Unidade ${x.unidade} não encontrada no banco.` };
       linhas.push({ id: crypto.randomUUID(), unidade_id: un.id, categoria_id: cat.id, favorecido: x.favorecido.slice(0, 120), documento: x.documento.slice(0, 60),
@@ -272,5 +289,5 @@ const FOLHA = (() => {
   /* A escala (turno do dia, folgas, faltas) fica em escala.js */
   const somaDias = (iso, n) => { const d = new Date(iso + 'T12:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 
-  return { r2, PARAM, evento, calendario, diaUtilAte, diaAdiantamento, conta, real, criarContas, apagarContas, ajustarConta, adiantamentoPago, valorPago, inss, irrf, valorHora, valorLancamento, holerite, folha, adiantamentoDe, avos13, decimo, periodosFerias, calculoFerias, somaDias, diasNoMes };
+  return { CAT, categoriaFolha, r2, PARAM, evento, calendario, diaUtilAte, diaAdiantamento, conta, real, criarContas, apagarContas, ajustarConta, adiantamentoPago, valorPago, inss, irrf, valorHora, valorLancamento, holerite, folha, adiantamentoDe, avos13, decimo, periodosFerias, calculoFerias, somaDias, diasNoMes };
 })();

@@ -11,12 +11,12 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=20"></script>
+<script src="../assets/js/menu.js?v=21"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=18"></script>
 <script src="../assets/js/cadastro.js?v=8"></script>
-<script src="../assets/js/financeiro.js?v=3"></script>
+<script src="../assets/js/financeiro.js?v=4"></script>
 <script>
 /* Eventos = linhas que aparecem no holerite. As incidências dizem se o valor entra na base do INSS, FGTS e IRRF.
    Com o banco: são os códigos da folha do contador (tabela eventos_folha). A importação dos holerites em PDF
@@ -103,6 +103,37 @@ const etqTipo = v => `<span class="etiqueta ${v === 'provento' ? 'completa' : v 
     },
     rodapeForm: () => 'Os códigos são os da folha do contador; a importação dos holerites (PDF) cria os que faltam. Evento não se apaga: desmarque "Ativo".'
   });
+
+  /* Sugerir categorias (revisão 4.2, "triangulação"): regra pelo nome e tipo do evento → código do plano da DRE.
+     Só preenche quem está SEM categoria e NÃO marca revisado: a Fernanda e o Alexandre conferem e marcam. */
+  const REGRAS = [
+    [/rescis|\bresc\b|aviso pr[eé]vio|indeniz|multa.*fgts|art\.? ?479/i, '4.10'], [/i\.?n\.?s\.?s\b|previd/i, '4.05'], [/i\.?r\.?r\.?f|imp.*renda/i, '2.04'], [/fgts/i, '4.04'],
+    [/f[eé]rias|1\/3|abono pecuni/i, '4.07'], [/13[ºo°]|d[eé]cimo/i, '4.08'], [/vale.?transp|\bvt\b/i, '4.03'],
+    [/consumo|refei[cç]|aliment/i, '4.06'], [/adiant|vale\b/i, '4.02'], [/freela|di[aá]ria/i, '4.09'], [/.*/, '4.01']
+  ];
+  const sugestao = e => { const cod = (REGRAS.find(([re]) => re.test(e.nome)) || [])[1];
+    return catsFin().find(c => c.codigo === cod && c.tipo === 'despesa' && c.ativo !== false); };
+  const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'btn'; btn.textContent = 'Sugerir categorias';
+  btn.title = 'Preenche a categoria financeira dos eventos que estão sem, pela regra do nome. Não marca como revisado.';
+  $('btnNovo').before(btn);
+  btn.onclick = () => {
+    const alvo = () => lista.filter(e => e.ativo && e.tipo !== 'informativo' && !e.categoria_financeira_id).map(e => ({ e, c: sugestao(e) })).filter(x => x.c);
+    const ls = alvo(), foto = JSON.stringify(ls.map(x => [x.e.id, x.e.atualizado_em]));
+    if (!ls.length) return janela('Sugerir categorias', '<p>Nenhum evento ativo sem categoria (ou faltam no plano as categorias 4.01 a 4.10 e 2.04).</p>', 'Fechar', () => {});
+    janela(`Sugerir categorias · ${ls.length} evento(s)`, `<div class="rolagem" style="max-height:55vh"><table class="tabela"><thead><tr><th>Código</th><th>Evento</th><th>Tipo</th><th>Categoria sugerida</th></tr></thead><tbody>
+      ${ls.map(({ e, c }) => `<tr><td class="mono">${esc(e.codigo)}</td><td>${esc(e.nome)}</td><td>${etqTipo(e.tipo)}</td><td>${esc(c.codigo + ' ' + c.nome)}</td></tr>`).join('')}</tbody></table></div>
+      <div class="form-nota">Grava a categoria sugerida e deixa cada evento como "a revisar". Depois abra cada um, confira e marque "Revisado". Desconto leva a categoria de onde o dinheiro vai (INSS → guia do INSS, adiantamento → vale, falta → salários).</div>`, 'Gravar sugestões', async () => {
+      const agora = alvo();
+      if (JSON.stringify(agora.map(x => [x.e.id, x.e.atualizado_em])) !== foto) return 'Algum evento mudou em outra tela enquanto a janela estava aberta. Nada foi gravado: abra de novo.';
+      let falhas = 0;
+      for (const { e, c } of agora) {
+        const { data, error } = await db.from('eventos_folha').update({ categoria_financeira_id: c.id }).eq('id', e.id).eq('atualizado_em', e.atualizado_em).is('categoria_financeira_id', null).select('id');
+        if (error || !data.length) falhas++;
+      }
+      await FIN.gravou('eventos_folha');
+      if (falhas) return `${agora.length - falhas} gravado(s); ${falhas} mudou(aram) em outra tela e ficou(aram) como estava(m).`;
+    });
+  };
 })();
 
 /* ---------- Modo demonstração (sem banco): eventos de exemplo ---------- */

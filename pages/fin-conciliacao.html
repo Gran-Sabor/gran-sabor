@@ -40,12 +40,12 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=20"></script>
+<script src="../assets/js/menu.js?v=21"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=18"></script>
 <script src="../assets/js/cadastro.js?v=8"></script>
-<script src="../assets/js/financeiro.js?v=3"></script>
+<script src="../assets/js/financeiro.js?v=4"></script>
 <script>
 /* Extrato bancário e conciliação (banco, ao vivo).
    - Importar: OFX do banco ou CSV. A mesma linha não entra duas vezes (chave por linha).
@@ -148,7 +148,8 @@ async function importar(arquivo) {
 }
 
 /* ---------- Conciliação ---------- */
-// Candidatos: mesma direção, ainda não ligados a outra linha, da unidade da conta (ou de todas, se a conta é do grupo)
+// Candidatos: mesma direção, ainda não ligados a outra linha, da unidade da conta (ou de todas, se a conta é do grupo),
+// pagos/recebidos NESTA conta bancária (os antigos do fluxo de caixa, sem conta, aparecem marcados "sem conta")
 function candidatos(x, dias = 3, soMesmoValor = true) {
   const usados = new Set(FIN.L('extrato_lancamentos').flatMap(e => [e.conta_pagar_id, e.conta_receber_id]).filter(Boolean));
   const un = FIN.conta(x.conta_bancaria_id).unidade_id, alvo = Math.abs(Number(x.valor));
@@ -156,7 +157,7 @@ function candidatos(x, dias = 3, soMesmoValor = true) {
   const lista = x.valor < 0
     ? FIN.L('contas_pagar').filter(c => c.pago_em).map(c => ({ c, tipo: 'pagar', data: c.pago_em, valor: Number(c.valor_pago), nome: c.favorecido || FIN.nomeCategoria(c.categoria_id) }))
     : FIN.L('contas_receber').filter(c => c.recebido_em).map(c => ({ c, tipo: 'receber', data: c.recebido_em, valor: Number(c.valor_recebido), nome: `${c.forma || 'Recebimento'}` }));
-  return lista.filter(k => !usados.has(k.c.id) && (!un || k.c.unidade_id === un) && dif(k.data) <= dias && (soMesmoValor ? Math.abs(k.valor - alvo) < 0.005 : Math.abs(k.valor - alvo) <= alvo * 0.1 + 0.01))
+  return lista.filter(k => !usados.has(k.c.id) && (!un || k.c.unidade_id === un) && (!k.c.conta_bancaria_id || k.c.conta_bancaria_id === x.conta_bancaria_id) && dif(k.data) <= dias && (soMesmoValor ? Math.abs(k.valor - alvo) < 0.005 : Math.abs(k.valor - alvo) <= alvo * 0.1 + 0.01))
     .map(k => ({ ...k, dist: dif(k.data) + Math.abs(k.valor - alvo) / (alvo || 1) })).sort((a, b) => a.dist - b.dist);
 }
 async function ligar(x, k) {
@@ -181,7 +182,7 @@ function conciliar(x) {
     <p class="sub">${FIN.dataBRIso(x.data)} · ${esc(x.favorecido)} ${x.documento ? '· doc ' + esc(x.documento) : ''}</p>
     <p>${exatos ? 'Contas com o mesmo valor, até 3 dias de diferença:' : cs.length ? 'Nenhuma com o mesmo valor. Parecidas (até 10% e 7 dias):' : `Nenhuma conta ${x.valor < 0 ? 'paga' : 'recebida'} parecida. Lance em contas a ${x.valor < 0 ? 'pagar' : 'receber'} e volte aqui.`}</p>
     ${cs.length ? `<div class="rolagem" style="max-height:46vh"><table class="tabela cand"><thead><tr><th></th><th>Data</th><th>Conta</th><th>Unidade</th><th class="num">Valor</th></tr></thead><tbody>
-      ${cs.slice(0, 40).map((k, i) => `<tr><td><input type="radio" name="cand" value="${i}"${i ? '' : ' checked'}></td><td>${FIN.dataBRIso(k.data)}</td><td>${esc(k.nome)}<small class="sub"> ${esc(FIN.nomeCategoria(k.c.categoria_id))}</small></td>
+      ${cs.slice(0, 40).map((k, i) => `<tr><td><input type="radio" name="cand" value="${i}"${i ? '' : ' checked'}></td><td>${FIN.dataBRIso(k.data)}</td><td>${esc(k.nome)}<small class="sub"> ${esc(FIN.nomeCategoria(k.c.categoria_id))}</small>${k.c.conta_bancaria_id ? '' : ' <span class="etiqueta pendente" title="Lançado sem conta bancária (fluxo de caixa): confira se foi mesmo nesta conta">sem conta</span>'}</td>
         <td>${esc(nomeUnidade(FIN.codUnidade(k.c.unidade_id)))}</td><td class="num">${reais(k.valor)}</td></tr>`).join('')}</tbody></table></div>` : ''}`,
   cs.length ? 'Conciliar' : 'Fechar', async f => {
     if (!cs.length) return;

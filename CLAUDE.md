@@ -68,6 +68,23 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   categoria (`origem 'xml'`, chave `xml|nota|parcela|categoria`) e `compra_itens` (central). `cancelar_nota_entrada(id, motivo)` estorna
   tudo: contas em aberto canceladas, parcela paga vira acerto em contas a receber, estoque e custo voltam. Conta de origem `xml` não se
   cancela nem muda de valor em Contas a pagar: cancela-se a nota.
+- Pagar e receber (revisão grupo 4): pagamento só pela função `pagar_conta(p)` (conta bancária obrigatória, conferência por
+  `atualizado_em`, desconto separado, juros/multa viram conta paga própria na categoria Juros bancários 9.05, pagamento parcial
+  gera conta do saldo `...|saldo|n`; folha/férias/13º não aceitam parcial). Desfazer: `estornar_pagamento(id, motivo)` /
+  `estornar_recebimento(id, motivo)`, histórico em `estornos_baixa`; conciliado no extrato não estorna. Gatilho `travar_conta_baixada`:
+  conta paga/recebida não muda valor, data, conta nem categoria (só obs), e baixa nova exige conta bancária (menos origem `fluxo`).
+  Títulos do PDV (`receber_outros`) e convênio PJ (`fechamentos_pj`, a partir do boleto) viram linhas de `contas_receber` pelo gatilho
+  `titulo_para_receber` (chave `titulo|id` / `pj|id`; recebe-se e estorna-se NO TÍTULO, com `valorRecebido`, `conta`, `motivoEstorno`);
+  recebido a menos vira conta paga de taxa (`...|taxa`, 9.03/9.02/9.08). Conta gerada por outra tela (xml, folha, pdv, pj) não muda
+  valor/unidade/categoria em Contas a pagar. Parcelas: `FIN.somaMeses` (dia 31 → último dia do mês). Saldo da conta bancária:
+  `FIN.saldoConta(id)` = saldo inicial (com data, digitado na conferência) + recebido − pago; tela Financeiro › Fluxo de caixa
+  (`pages/fin-fluxo.html`) = realizado + previsto dia a dia. Conciliação só liga conta paga/recebida NA MESMA conta bancária.
+- Folha → financeiro por UNIDADE (revisão 4.11): salários, INSS, FGTS e IRRF (DARF) do holerite (`folha().porUnidade`), adiantamento
+  (`adiantamento:comp:unidade`, categoria 4.02) e 13º (`13:ano:parcela:unidade:tipo`: 13º 4.08, FGTS 8% da parcela, INSS e IRRF na 2ª).
+  Categoria pela tabela `FOLHA.CAT` (tipo → código do plano + nome) em `FOLHA.categoriaFolha`. Depois de pago, diferença vira acerto:
+  conta separada (a mais a pagar) ou evento 600 na folha do mês seguinte (pago a mais) — folha em rh-holerite, férias em
+  `PRAZOS.acertoFerias` (chave `ferias-acerto:id:n`). Eventos do contador: botão "Sugerir categorias" em RH › Eventos (regra pelo nome;
+  não marca revisado).
 - Composição do produto (ficha técnica › produto): `produto_composicao` (mapa espelhado `PRODUTO_COMPOSICAO`, id = produto, `{ perda, comp }`).
   `produtoDoBanco` lê `comp`/`perda` por getter (mudou em outra tela, custo/CMV acompanham); edita-se no "Editar" do produto real.
 - PDV no banco: `caixas` e `vendas` (registro inteiro em `dados` jsonb, colunas de busca calculadas). `assets/js/caixas-banco.js`
