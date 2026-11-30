@@ -22,10 +22,10 @@
   <div id="conteudo"></div>
 </div>
 
-<script src="../assets/js/menu.js?v=19"></script>
+<script src="../assets/js/menu.js?v=20"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
-<script src="../assets/js/exemplo.js?v=17"></script>
+<script src="../assets/js/exemplo.js?v=18"></script>
 <script src="../assets/js/cadastro.js?v=8"></script>
 <script>
 /* Regras (exemplo, a confirmar com a Gran Sabor e o contador):
@@ -156,7 +156,9 @@ function receber(t) {
     if (rec.some(x => !(x >= 0))) return 'Informe as quantidades recebidas.';
     const amais = t.itens.find((it, k) => rec[k] > it.enviada + 0.001);
     if (amais) return `${insumo(amais.insumo).nome}: recebido maior que o enviado. Confira a pesagem (não dá para receber mais do que saiu).`;
-    t.itens.forEach((it, k) => { it.recebida = rec[k]; const d = saldoEm(it.insumo, t.destino); if (d) d.saldo = +(d.saldo + rec[k]).toFixed(2); });
+    t.itens.forEach((it, k) => { it.recebida = rec[k]; const d = saldoEm(it.insumo, t.destino);
+      // primeira vez que o insumo chega nesse local: cria a linha de estoque (a mercadoria não pode sumir)
+      if (d) d.saldo = +(d.saldo + rec[k]).toFixed(3); else if (rec[k] > 0) ESTOQUE.push({ insumo: it.insumo, local: t.destino, saldo: +rec[k].toFixed(3), min: 0, consumo: 0 }); });
     t.situacao = t.itens.some(it => Math.abs(it.recebida - it.enviada) > 0.001) ? 'divergente' : 'recebida';
     t.obs = f.obs.value.trim(); desenhar(); avisarMudanca('transferencias', 'estoque');
   });
@@ -207,7 +209,9 @@ function nova(pre) {
 
 /* ---------- Dividir compra: uma transferência por loja ---------- */
 function dividir(id) {
-  const ns = comprasCentral(); id = id || ns[0].id;
+  const ns = comprasCentral();
+  if (!ns.length) return janela('Dividir compra entre as lojas', '<p>Nenhuma compra da central para dividir. Ela aparece aqui depois que a nota (XML) de entrada na central for lançada.</p>', 'Fechar', () => '');
+  id = id || ns[0].id;
   const v = janela('Dividir compra entre as lojas', `
     <div class="form-grade"><label class="c8">Compra<select name="compra" class="campo">${ns.map(n => `<option value="${n.id}"${n.id === id ? ' selected' : ''}>NF ${esc(n.numero)} · ${esc(FORNECEDORES.find(f => f.id === n.fornecedor)?.nome)} · ${dataBR(n.emissao + 'T12:00')}</option>`).join('')}</select></label>
       <div class="c4" style="align-self:end"><button type="button" class="btn" id="sugerir" title="Divide o que ainda está na central conforme o consumo médio de cada loja">Sugerir pelo consumo</button></div></div>

@@ -338,11 +338,15 @@ const metaCMV = p => META_CMV[p.grupo] ?? 35;
 // antes de abrir as telas, e todas as abas usam a mesma lista. Os produtos fictícios abaixo só
 // aparecem no modo demonstração (ou se a tabela ainda não foi publicada no banco).
 const PRODUTOS_DO_BANCO = Array.isArray(dadoComum('PRODUTOS_BANCO', () => null));
+// Composição de cada produto real (fichas/insumos por unidade vendida e perda do buffet): tabela produto_composicao,
+// uma linha por produto ({ perda, comp }). O produto lê na hora (getter): mudou em qualquer tela, custo e margem acompanham.
+const PRODUTO_COMPOSICAO = dadoComum('PRODUTO_COMPOSICAO', () => ({}));
+const composicaoDe = id => PRODUTO_COMPOSICAO[id] || {};
 // Linha do banco → produto das telas. Preço guardado por loja; precos[empresa] = preço da loja daquela empresa.
 const produtoDoBanco = r => {
   const precosUn = {}, precos = {};
   (r.produto_precos || []).filter(x => !x.cancelado_em).forEach(x => { const un = x.unidades?.codigo; if (!un) return; precosUn[un] = Number(x.preco); if (UNIDADE_EMPRESA[un]) precos[UNIDADE_EMPRESA[un]] = Number(x.preco); });
-  return { id: r.id, codigo: r.codigo, nome: r.nome, grupo: r.categoria, categoriaId: r.categoria_produto_id || null, un: r.vende_por, perda: 0, comp: [], precos, precosUn,
+  return { id: r.id, codigo: r.codigo, nome: r.nome, grupo: r.categoria, categoriaId: r.categoria_produto_id || null, un: r.vende_por, get perda() { return Number(composicaoDe(r.id).perda) || 0; }, get comp() { const c = composicaoDe(r.id).comp; return Array.isArray(c) ? c : []; }, precos, precosUn,
     convenio: !!r.convenio, ativo: !!r.ativo, catFin: r.categoria_financeira_id || null, ...('controla_estoque' in r ? { controlaEstoque: !!r.controla_estoque } : {}), atualizadoEm: r.atualizado_em, doBanco: true };
 };
 // Categoria financeira (receita) da venda de um produto: a do cadastro ou o padrão.

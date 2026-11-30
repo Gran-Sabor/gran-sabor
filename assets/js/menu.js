@@ -121,7 +121,7 @@ function aplicarUnidadesBanco() {
   let doBanco = null;
   try { doBanco = JSON.parse(localStorage.getItem('gs_unidadesBanco')); } catch {}
   if (!Array.isArray(doBanco) || !doBanco.length) return false;
-  UNIDADES.splice(1, UNIDADES.length, ...doBanco.filter(u => u.ativo !== false).map(u => ({ id: u.id, nome: u.nome, tipo: u.tipo })));
+  UNIDADES.splice(1, UNIDADES.length, ...doBanco.filter(u => u.ativo !== false).map(u => ({ id: u.id, nome: u.nome, tipo: u.tipo, cnpj: u.cnpj || '' })));
   if (!doBanco.some(u => 'cnpj' in u) || (typeof MODO_DEMO !== 'undefined' && MODO_DEMO)) return true;
   Object.keys(UNIDADE_EMPRESA).forEach(k => delete UNIDADE_EMPRESA[k]);
   const emps = new Map();

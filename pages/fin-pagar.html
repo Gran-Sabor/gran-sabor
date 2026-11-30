@@ -34,10 +34,10 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=19"></script>
+<script src="../assets/js/menu.js?v=20"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
-<script src="../assets/js/exemplo.js?v=17"></script>
+<script src="../assets/js/exemplo.js?v=18"></script>
 <script src="../assets/js/cadastro.js?v=8"></script>
 <script src="../assets/js/financeiro.js?v=3"></script>
 <script>
@@ -178,6 +178,8 @@ function nova(c) {
         if (motivo.length < 5) return 'Escreva o motivo do cancelamento (pelo menos 5 letras).';
         if (['folha', 'ferias', 'rescisao', 'freela'].includes(c.origem))
           return 'Esta conta foi gerada pela folha (salários, férias, rescisão, freelancer): cancele pela tela de origem, para a folha ficar certa.';
+        if (c.origem === 'xml')
+          return 'Esta conta veio do XML de uma nota de entrada: cancele a NOTA em Compras › Notas de entrada. Assim o estoque, o custo médio e as outras parcelas voltam junto.';
         if (!REAL) { const i = CONTAS_PAGAR.findIndex(x => x.id === c.id); if (i >= 0) CONTAS_PAGAR.splice(i, 1); desenhar(); return avisarMudanca('contas_pagar'); }
         const { data, error } = await db.from('contas_pagar').update({ cancelado_em: new Date().toISOString(), motivo_cancelamento: motivo })
           .eq('id', c.id).eq('atualizado_em', foto.atualizado_em).is('pago_em', null).select('id');
@@ -188,6 +190,7 @@ function nova(c) {
       const valor = FIN.centavos(n(f.valor.value));
       if ((!REAL && !f.favorecido.value.trim()) || !(valor > 0)) return REAL ? 'Informe o valor.' : 'Informe favorecido e valor.';
       if (!f.categoria.value) return 'Escolha a categoria: sem ela a conta não entra certo na DRE nem nos relatórios.';
+      if (ed && c.origem === 'xml' && Math.abs(valor - c.valor) > 0.004) return 'O valor desta conta vem da nota de entrada (XML) e não muda aqui. Se a nota está errada, cancele-a em Compras › Notas de entrada e lance de novo.';
       if (!REAL) {
         const dados = { favorecido: f.favorecido.value.trim(), documento: f.documento.value.trim(), unidade: f.unidade.value, empresa: UNIDADE_EMPRESA[f.unidade.value], centro: f.centro.value, categoria: f.categoria.value };
         if (ed) { const mudou = mudouDesde(foto, CONTAS_PAGAR.find(x => x.id === c.id), ['valor', 'vencimento', 'pagoEm', 'favorecido'], 'Esta conta'); if (mudou) return mudou;

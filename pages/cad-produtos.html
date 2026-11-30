@@ -33,10 +33,10 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=19"></script>
+<script src="../assets/js/menu.js?v=20"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
-<script src="../assets/js/exemplo.js?v=17"></script>
+<script src="../assets/js/exemplo.js?v=18"></script>
 <script src="../assets/js/cadastro.js?v=8"></script>
 <script>
 /* Regras (números de imposto e cartão ainda de exemplo, a confirmar com a Gran Sabor e o contador):
@@ -248,6 +248,13 @@ function editarBanco(p) {
   // Categoria vem do cadastro "Categorias de produto" (as de venda, ativas; a atual aparece mesmo se inativa)
   const atualCat = catsProd().find(c => c.id === p.categoriaId) || catsProd().find(c => normalizar(c.nome) === normalizar(p.grupo));
   const cp = opcoesCategoriaProduto(catsProd(), 'compra', atualCat && atualCat.id);
+  // Composição (3.10): fichas técnicas e insumos por unidade vendida + perda; fica em produto_composicao (um por produto)
+  const fotoComp = COMP_BANCO && !novo ? JSON.stringify(PRODUTO_COMPOSICAO[p.id] || null) : null;
+  const compAtual = novo ? [] : p.comp, perdaAtual = novo ? 0 : p.perda;
+  const opcoesComp = sel => `<option value="">Escolha…</option><optgroup label="Fichas técnicas">${FICHAS.filter(f => f.ativo !== false || 'ficha:' + f.id === sel).map(f => `<option value="ficha:${esc(f.id)}"${sel === 'ficha:' + f.id ? ' selected' : ''}>${esc(f.nome)}</option>`).join('')}</optgroup>
+    <optgroup label="Insumos (revenda, embalagem)">${INSUMOS.filter(i => i.ativo !== false || 'insumo:' + i.id === sel).map(i => `<option value="insumo:${esc(i.id)}"${sel === 'insumo:' + i.id ? ' selected' : ''}>${esc(i.nome)} (${esc(i.un)})</option>`).join('')}</optgroup>`;
+  const lerComp = fm => [...fm.querySelectorAll('#comp tr')].map(tr => { const [tipo, ref] = tr.querySelector('select').value.split(':'); return { tipo, ref, qtd: n(tr.querySelector('input').value) }; })
+    .filter(c => c.ref && c.qtd > 0);
   janela(novo ? 'Novo produto' : `Editar · ${p.nome}`, `
     <div class="form-grade">
       <label class="c6">Produto *<input name="nome" class="campo" maxlength="80" value="${esc(p.nome)}"></label>
@@ -266,7 +273,12 @@ function editarBanco(p) {
     <table class="tabela"><thead><tr><th>Loja</th><th class="num" style="width:140px">Preço</th></tr></thead><tbody>
     ${lojas.map(l => `<tr><td>${esc(l.nome)} <span class="sub">${esc(nomeEmpresa(UNIDADE_EMPRESA[l.codigo]))}</span></td>
       <td><input class="campo" data-loja="${l.id}" inputmode="decimal" value="${p.precosUn[l.codigo] ? numero(p.precosUn[l.codigo], 2) : ''}"></td></tr>`).join('')}</tbody></table>
-    <div class="form-nota">Custo e margem aparecem quando o produto for ligado à ficha técnica. Categoria nova: crie em Cadastros › Categorias de produto. Produto não se apaga: desmarque "Ativo".</div>`, 'Salvar', async fm => {
+    ${COMP_BANCO ? `<div class="sub-tit">Composição <span class="sub" id="dicaComp"></span></div>
+    <table class="tabela"><thead><tr><th>Ficha técnica ou insumo</th><th class="num" style="width:120px">Quantidade</th><th class="num">Custo</th><th></th></tr></thead><tbody id="comp"></tbody></table>
+    <div class="form-grade"><div class="c6"><button type="button" class="btn btn-mini" id="mais">+ item</button></div>
+      <label class="c6">Perda / sobra (%)<input name="perda" class="campo" inputmode="decimal" value="${numero(perdaAtual || 0, 1)}" title="Comida que sobra no buffet e é descartada"></label></div>
+    <div class="form-nota" id="custoTot"></div>` : ''}
+    <div class="form-nota">${COMP_BANCO ? 'O custo vem das fichas técnicas e do custo médio dos insumos (atualizado pelo XML): margem e CMV acompanham sozinhos.' : 'Custo e margem aparecem quando o produto for ligado à ficha técnica.'} Categoria nova: crie em Cadastros › Categorias de produto. Produto não se apaga: desmarque "Ativo".</div>`, 'Salvar', async fm => {
     const nome = fm.nome.value.trim(), codigo = fm.codigo.value.trim(), categoria = fm.categoria.value.trim();
     if (!nome) return 'Informe o nome do produto.';
     if (!codigo) return 'Informe o código (o mesmo do PDV).';
@@ -276,6 +288,9 @@ function editarBanco(p) {
     const precos = []; let erro = '';
     fm.querySelectorAll('[data-loja]').forEach(i => { if (!i.value.trim()) return; const x = n(i.value); if (!(x > 0)) erro = 'Preço inválido: use números, ex.: 21,90.'; else precos.push({ unidade_id: i.dataset.loja, preco: Math.round(x * 100) / 100 }); });
     if (erro) return erro;
+    const comp = COMP_BANCO ? lerComp(fm) : null, perda = COMP_BANCO ? (n(fm.perda.value) || 0) : 0;
+    if (COMP_BANCO && !(perda >= 0 && perda < 100)) return 'A perda precisa ficar entre 0 e 99%.';
+    if (COMP_BANCO && !novo && JSON.stringify(PRODUTO_COMPOSICAO[p.id] || null) !== fotoComp) return 'A composição deste produto mudou em outra tela agora mesmo. Nada foi gravado: feche, confira e faça de novo.';
     // com o cadastro de categorias: grava o id (o banco preenche o nome); sem ele, o texto digitado
     const cat = cp.length ? { categoria_produto_id: categoria } : { categoria };
     const d = { nome, ...cat, vende_por: fm.un.value, convenio: fm.convenio.checked, ativo: fm.ativo.checked, categoria_financeira_id: fm.catFin.value || null,
@@ -301,9 +316,33 @@ function editarBanco(p) {
     if (precos.length) { const { error } = await db.from('produto_precos').upsert(precos.map(x => ({ ...x, produto_id: id, cancelado_em: null })), { onConflict: 'produto_id,unidade_id' }); if (error) { await recarregar(); return 'O produto foi gravado, mas os preços não: ' + error.message; } }
     const tirar = lojas.filter(l => !precos.some(x => x.unidade_id === l.id)).map(l => l.id);
     if (tirar.length) { const { error } = await db.from('produto_precos').update({ cancelado_em: new Date().toISOString() }).eq('produto_id', id).in('unidade_id', tirar).is('cancelado_em', null); if (error) { await recarregar(); return 'Não foi possível tirar o preço: ' + error.message; } }
+    // Composição: só grava se mudou (a casca grava no banco com conferência e avisa todas as abas)
+    if (COMP_BANCO) { const nova = { perda, comp }, antes = PRODUTO_COMPOSICAO[id];
+      if (JSON.stringify(nova) !== JSON.stringify(antes ? { perda: Number(antes.perda) || 0, comp: antes.comp || [] } : { perda: 0, comp: [] })) { PRODUTO_COMPOSICAO[id] = nova; avisarMudanca('produto_composicao'); } }
     await recarregar();
+  }, v => {
+    if (!COMP_BANCO) return;
+    const fm = v.querySelector('form');
+    const linha = c => { const tr = document.createElement('tr');
+      tr.innerHTML = `<td><select class="campo">${opcoesComp(c.ref ? c.tipo + ':' + c.ref : '')}</select></td><td><input class="campo" inputmode="decimal" value="${c.qtd ? numero(c.qtd, 3) : ''}"></td>
+        <td class="num" data-c></td><td><button type="button" class="btn btn-ico" aria-label="Tirar item" data-tirar>${icone('fechar')}</button></td>`;
+      fm.querySelector('#comp').appendChild(tr); };
+    const calc = () => {
+      fm.querySelectorAll('#comp tr').forEach(tr => { const [tipo, ref] = tr.querySelector('select').value.split(':'), q = n(tr.querySelector('input').value) || 0;
+        tr.querySelector('[data-c]').textContent = ref ? reais(q * (tipo === 'ficha' ? custoFicha(FICHAS.find(f => f.id === ref) || { itens: [] }).kg : insumo(ref).custo)) : '—'; });
+      const kg = fm.un.value === 'kg';
+      fm.querySelector('#dicaComp').textContent = kg ? `· preparos em kg, somando 1 kg (agora ${numero(lerComp(fm).filter(c => c.tipo === 'ficha').reduce((a, c) => a + c.qtd, 0), 3)} kg)` : '· preparos em kg por unidade vendida (0,150 = 150 g)';
+      const tmp = { comp: lerComp(fm), perda: n(fm.perda.value) || 0 };
+      fm.querySelector('#custoTot').textContent = tmp.comp.length ? `Custo por ${kg ? 'kg' : 'unidade'}: ${reais(custoProduto(tmp))} (já com ${numero(tmp.perda, 1)}% de perda).` : 'Sem composição: o produto fica sem custo, margem e CMV.';
+    };
+    (compAtual.length ? compAtual : [{}]).forEach(linha);
+    fm.querySelector('#mais').onclick = () => { linha({}); calc(); };
+    fm.addEventListener('input', calc); fm.addEventListener('change', calc);
+    fm.addEventListener('click', e => { if (e.target.closest('[data-tirar]')) { e.target.closest('tr').remove(); if (!fm.querySelector('#comp tr')) linha({}); calc(); } });
+    calc();
   });
 }
+const COMP_BANCO = TELAS_NO_BANCO && typeof PRODUTO_COMPOSICAO !== 'undefined';
 
 /* ---------- Importar planilha do PDV (Saipos) ----------
    Colunas usadas: Código Saipos, Descrição, Categoria, Preço, Pesável (Sim = por kg) e Inativo ("Ativo" = ativo).
@@ -461,7 +500,7 @@ $('btnExportar').onclick = () => exportarCSV('cardapio-margens', ['Código', 'Pr
     return [p.codigo, p.nome, p.grupo, p.un, p.convenio ? 'sim' : 'não', p.ativo ? 'sim' : 'não', s ? '' : numero(m.custo, 2), nomeEmpresa(e), m.preco ? numero(m.preco, 2) : '', numero(m.desp, 2),
       s ? '' : numero(m.margem, 2), s ? '' : numero(m.pct, 1), s ? '' : numero(m.cmv, 1), numero(metaCMV(p), 0)]; })));
 // Ficha técnica, custo de insumo ou produto mudou em outra aba: custo, margem e CMV se recalculam sozinhos
-vigiarDados(['produtos', 'fichas', 'insumos', 'categorias_financeiras', 'categorias_produto'], desenhar);
+vigiarDados(['produtos', 'fichas', 'insumos', 'categorias_financeiras', 'categorias_produto', 'produto_composicao'], desenhar);
 
 (async () => {
   if (REAL) {
