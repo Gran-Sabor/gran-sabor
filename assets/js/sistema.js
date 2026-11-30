@@ -26,7 +26,10 @@ async function iniciar() {
     usuario = { nome: cad.nome || session.user.email.split('@')[0], email: session.user.email };
     // Rescisão: só a pessoa marcada no banco (Fernanda e Alexandre), acima de qualquer perfil. O banco também barra (RLS).
     window.ACESSO_RESCISAO = cad.acesso_rescisao === true;
-    if (!ACESSO_RESCISAO) esconderTela('rescisao');
+    // Perfil de acesso: o menu mostra só as telas do perfil + telas avulsas da pessoa (o banco barra o resto)
+    MINHAS_TELAS = await lerMinhasTelas();
+    // Sem tela de RH: lê só o básico do colaborador (nome, cargo, unidade, turno), sem salário, CPF e Pix
+    if (!TELAS_DADOS_RH.some(podeAbrir)) TABELAS_BANCO.colaboradores.fonte = 'colaboradores_basico';
     // 15 min parado = sai (menos o caixa); 23:59 todos saem; aviso de versão nova e de ao vivo caído (sessao.js)
     SESSAO.iniciar(session.user);
   }
@@ -35,6 +38,7 @@ async function iniciar() {
   $('btnSair').onclick = sair;
   if (!MODO_DEMO) { $('avatar').onclick = $('usuarioNome').onclick = trocarSenha; $('usuarioNome').title = 'Trocar minha senha'; }
 
+  aplicarAcessos();
   if (!MODO_DEMO) await Promise.all([atualizarUnidades(), carregarProdutos(), carregarRH().then(() => FOLHA_BANCO.carregar()), carregarInsumos(), PDV_BANCO.carregar()]);
   montarUnidades();
   montarMenu();
@@ -42,13 +46,55 @@ async function iniciar() {
   if (!abas.some(a => a.id === 'inicio')) abas.unshift({ id: 'inicio' });
   abas.forEach(a => criarQuadro(a.id));
   ativar(lembrar('ativa', 'inicio'));
+  avisoSemPerfil();
   carregarAlertas();
+  if (!MODO_DEMO) dadosBanco.aoVivoExtra(['usuarios', 'perfis'], conferirAcessos);
 }
 
-// Tira a tela do menu, da busca e das abas lembradas (o bloqueio de verdade é no banco)
-function esconderTela(id) {
-  MENU.forEach(m => { const i = m.itens?.findIndex(t => t.id === id); if (i >= 0) m.itens.splice(i, 1); });
-  const i = TELAS.findIndex(t => t.id === id); if (i >= 0) TELAS.splice(i, 1);
+/* ---------- Perfil de acesso ----------
+   minhas_telas() (banco) devolve as telas do perfil + as avulsas da pessoa; '*' = gestor (todas).
+   Rescisão nunca vem do perfil: só com a marca acesso_rescisao (Fernanda e Alexandre).
+   O menu, a busca e as abas mostram só o permitido; o bloqueio de verdade é no banco (RLS). */
+let MINHAS_TELAS = ['*'];
+// Telas que leem salário, CPF e Pix do colaborador (as mesmas da regra colaboradores_perfil_ler no banco)
+const TELAS_DADOS_RH = ['colaboradores', 'escala_config', 'lancamentos', 'consumo_interno', 'adiantamento', 'holerites', 'holerites_contador',
+  'decimo', 'ferias', 'experiencia', 'rescisao', 'eventos_folha', 'custo_pessoal'];
+const podeAbrir = id => id === 'inicio' || (id === 'rescisao' ? window.ACESSO_RESCISAO !== false : MINHAS_TELAS.includes('*') || MINHAS_TELAS.includes(id));
+async function lerMinhasTelas() {
+  const { data, error } = await db.rpc('minhas_telas');
+  // função ainda não publicada no banco: mostra tudo (o banco continua barrando o que não pode)
+  if (error) { console.warn('Perfis ainda não estão no banco:', error.message); return ['*']; }
+  return Array.isArray(data) ? data : [];
+}
+function aplicarAcessos() {
+  const menu = MENU_COMPLETO.map(m => m.itens ? { ...m, itens: m.itens.filter(i => podeAbrir(i.id)) } : m)
+    .filter(m => m.itens ? m.itens.length : podeAbrir(m.id));
+  MENU.splice(0, MENU.length, ...menu);
+  TELAS.splice(0, TELAS.length, ...MENU.flatMap(m => m.itens ? m.itens.map(i => ({ ...i, grupo: m.grupo })) : [m]));
+}
+function avisoSemPerfil() {
+  alertasDe.acesso = TELAS.length <= 1 && !MODO_DEMO
+    ? [{ nivel: 'perigo', titulo: 'Seu usuário ainda não tem perfil de acesso', texto: 'Peça ao gestor para escolher o seu perfil em Configurações › Usuários e acessos.' }] : [];
+}
+// Ao vivo: o gestor mudou o perfil, as telas avulsas ou desativou a pessoa → o menu muda na hora e as abas não permitidas fecham
+async function conferirAcessos() {
+  const { data: cad } = await db.from('usuarios').select('*').eq('id', (await db.auth.getUser()).data.user?.id).maybeSingle();
+  if (!cad?.ativo) return SESSAO.encerrar('sem-acesso');
+  window.ACESSO_RESCISAO = cad.acesso_rescisao === true;
+  const telas = await lerMinhasTelas();
+  const tinhaRH = TELAS_DADOS_RH.some(podeAbrir);
+  MINHAS_TELAS = telas;
+  aplicarAcessos();
+  montarMenu();
+  abas.filter(a => !acharTela(a.id)).forEach(a => fechar(a.id));
+  ativar(ativa);
+  // ganhou ou perdeu tela de RH: os colaboradores passam a vir da tabela completa ou só do básico
+  if (tinhaRH !== TELAS_DADOS_RH.some(podeAbrir)) {
+    TABELAS_BANCO.colaboradores.fonte = tinhaRH ? 'colaboradores_basico' : undefined;
+    dadosBanco.gravou('colaboradores').catch(() => {});
+  }
+  avisoSemPerfil();
+  carregarAlertas();
 }
 
 async function sair() {
@@ -128,7 +174,7 @@ async function carregarProdutos() {
    (Realtime): todas as abas veem o valor novo na hora. Sem as tabelas, as telas seguem com o exemplo. */
 const colaboradorDoBanco = (r, cod) => ({ id: r.id, matricula: r.matricula, nome: r.nome, cpf: r.cpf || '', cargo: r.cargo, unidade: cod,
   empresa: UNIDADE_EMPRESA[cod] || '', admissao: r.admissao || '2000-01-01', semAdmissao: !r.admissao, aniversario: r.aniversario || '',
-  demissao: r.demissao || '', salario: Number(r.salario), vt: Number(r.vt), optanteVT: !!r.optante_vt, dependentes: r.dependentes || 0,
+  demissao: r.demissao || '', salario: Number(r.salario || 0), vt: Number(r.vt || 0), optanteVT: !!r.optante_vt, dependentes: r.dependentes || 0,
   turno: r.turno, situacao: r.situacao, pix: r.pix || '', matriculaContador: r.matricula_contador || '', empresaCnpj: r.empresa_cnpj || '', temContador: 'matricula_contador' in r, filhosSF: r.filhos_salario_familia || 0, cargoConfianca: !!r.cargo_confianca, quebraCaixa: Number(r.quebra_caixa || 0), temFolhaContador: 'cargo_confianca' in r, jornada: '44h semanais', ativo: r.situacao !== 'desligado', atualizado_em: r.atualizado_em, doBanco: true });
 // Onde moram os dados comuns das abas (o mesmo lugar que tela.js · dadoComum usa)
 function raizDados() {
@@ -325,6 +371,7 @@ window.addEventListener('message', e => {
     carregarAlertas();
   }
   if (e.data?.tipo === 'unidades' && !MODO_DEMO) dadosBanco.gravou('unidades').catch(() => {});
+  if (e.data?.tipo === 'acessos' && !MODO_DEMO) { dadosBanco.avisar('usuarios'); dadosBanco.avisar('perfis'); conferirAcessos().catch(() => {}); }
 });
 
 document.addEventListener('DOMContentLoaded', () => {

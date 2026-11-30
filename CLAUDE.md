@@ -57,6 +57,11 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   `EMPRESAS`); unidade sem CNPJ cai em "Sem CNPJ cadastrado". Os ids `emp1/2/3` só existem no modo demonstração.
 - Sessão (`assets/js/sessao.js`, na casca): 15 min sem uso = sai (menos com a aba Frente de caixa aberta); 23:59 de Brasília
   todos saem, as abas fecham e o cache é renovado. `versao.txt`: TODO pacote troca o conteúdo (faixa azul "Atualizar agora").
+- Perfis de acesso (`perfis` + `usuarios.perfil`/`telas_extra`; tela Configurações › Usuários e acessos, `pages/cfg-usuarios.html`):
+  Gestor (todas), Financeiro, Caixa, Gerente, Compras. `minhas_telas()` no banco ('*' = todas); a casca (`aplicarAcessos` em
+  sistema.js) filtra MENU/TELAS a partir de `MENU_COMPLETO` e refaz ao vivo. O bloqueio de verdade é no banco: regras RESTRITIVAS
+  `<tabela>_perfil_*` com `pode_alguma(telas)`. Tela nova que lê/grava uma tabela = somar o id da tela na regra dessa tabela.
+  Sem tela de RH, `colaboradores` vem de `colaboradores_basico` (sem salário, CPF, Pix). Rescisão segue só pela marca `acesso_rescisao`.
 - Banco: Supabase (projeto `sayplpvhnoeytfnkbvpm`, São Paulo). Migrações em `supabase/migrations/`,
   aplicadas pelo GitHub Actions no merge (segredos SUPABASE_ACCESS_TOKEN, SUPABASE_PROJECT_ID, SUPABASE_DB_PASSWORD).
 
