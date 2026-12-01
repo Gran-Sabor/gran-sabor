@@ -317,6 +317,16 @@ const FIN = (() => {
     const ultimo = new Date(alvo.getFullYear(), alvo.getMonth() + 1, 0).getDate();
     return iso(alvo.getFullYear(), alvo.getMonth() + 1, Math.min(d, ultimo));
   }
+  // Partes de uma conta a pagar (rateio entre categorias e unidades). Sem rateio: uma parte só, com a categoria e a unidade da conta.
+  // total = o valor que se quer dividir (valor, valor pago...): cada parte leva a sua proporção; a última leva os centavos.
+  function partes(r, total) {
+    total = Number(total == null ? r.valor : total) || 0;
+    const rt = Array.isArray(r.rateio) && r.rateio.length ? r.rateio : null;
+    if (!rt) return [{ unidade_id: r.unidade_id, categoria_id: r.categoria_id, valor: total }];
+    const soma = rt.reduce((s, x) => s + Number(x.valor || 0), 0) || 1; let acum = 0;
+    return rt.map((x, i) => { const v = i === rt.length - 1 ? centavos(total - acum) : centavos(Number(x.valor || 0) * total / soma); acum += v;
+      return { unidade_id: x.unidade_id, categoria_id: x.categoria_id, valor: v }; });
+  }
   // Saldo de uma conta bancária = saldo inicial + recebido − pago (desde a data do saldo inicial). Uma conta só para tudo.
   function saldoConta(id, ate = '9999-12-31') {
     const k = conta(id), desde = k.saldo_inicial_em || '0000-01-01';
@@ -326,7 +336,7 @@ const FIN = (() => {
   }
 
   return {
-    somaMeses, saldoConta,
+    somaMeses, saldoConta, partes,
     usar, garantir, gravou, L, unidades, unidade, unidadePorCodigo, codUnidade, empresaDaUnidade,
     categorias, categoria, nomeCategoria, carregarXlsx, contas, conta, nomeConta, empresaDaConta,
     num, centavos, dataBRIso, lerFluxo, montarFluxo, importarFluxo, lerExtrato, conferirSaldo
