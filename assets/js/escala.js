@@ -136,7 +136,10 @@ const ESC = (() => {
   const textoBuracos = bs => bs.map(x => `${hhmm(x.ini)}–${hhmm(x.fim)} (falta${x.falta > 1 ? 'm' : ''} ${x.falta})`).join(', ');
 
   /* ---------- Faltas (a folha desconta daqui: nada de lançar de novo) ---------- */
-  const faltasEntre = (c, ini, fim, tipos = ['falta']) => L('escala_dias').filter(x => x.colaborador_id === c.id && tipos.includes(x.tipo) && x.data >= ini && x.data <= fim);
+  /* Regra ÚNICA de falta (5.11): a folha e a tela Faltas usam esta. Só vale a marcação que manda no dia
+     (férias, afastamento ou desligamento por cima não contam) e dentro do contrato. */
+  const valeAusencia = (c, x) => (!c.demissao || x.data <= c.demissao) && (!c.admissao || x.data >= c.admissao) && dia(c, x.data).ex?.id === x.id;
+  const faltasEntre = (c, ini, fim, tipos = ['falta']) => L('escala_dias').filter(x => x.colaborador_id === c.id && tipos.includes(x.tipo) && x.data >= ini && x.data <= fim && valeAusencia(c, x));
   const faltasNoMes = (c, comp) => faltasEntre(c, comp + '-01', comp + '-31').length;
 
   /* ---------- Alertas da escala de um colaborador numa janela ---------- */
@@ -246,7 +249,7 @@ const ESC = (() => {
 
   const api = { REAL, SEM, SEMANA, NOME, somaDias, difDias, dow, hm, dm, faixa, hhmm, unCod, unId, unidadesEscala,
     turnos, turno, funcionamento, padraoDe, excecao, feriados, freelancers, freelancer, diarias, valeDiaria,
-    dia, padrao, trabalha, sigla, horas, horario, cobertura, textoBuracos, faltasEntre, faltasNoMes, alertas,
+    dia, padrao, trabalha, sigla, horas, horario, cobertura, textoBuracos, valeAusencia, faltasEntre, faltasNoMes, alertas,
     lista: L, salvar, apagar, avisar, salvarColaborador, novoId, garantirPagar, contaDe, gerarPagamento, aoGravar: null };
   return api;
 })();

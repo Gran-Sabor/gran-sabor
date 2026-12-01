@@ -9,7 +9,7 @@
 </head>
 <body>
 <div class="tela">
-  <div class="tela-cab"><h1>Férias</h1><span class="sub">Períodos, prazos e avisos · o recibo vira conta a pagar e a escala marca sozinha</span>
+  <div class="tela-cab"><h1>Férias</h1><span class="sub">Períodos, prazos e avisos · recibo e guias viram contas a pagar e o valor é confrontado com o contador</span>
     <div class="dir"><span class="etiqueta exemplo oculto" id="etqExemplo" title="Dados fictícios: some ao recarregar">exemplo</span>
       <button type="button" class="btn" id="btnExportar">Exportar</button>
       <button type="button" class="btn btn-pri" id="btnNovo">+ Programar férias</button></div></div>
@@ -31,9 +31,9 @@
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=18"></script>
-<script src="../assets/js/folha.js?v=6"></script>
-<script src="../assets/js/escala.js?v=3"></script>
-<script src="../assets/js/prazos-rh.js?v=4"></script>
+<script src="../assets/js/folha.js?v=7"></script>
+<script src="../assets/js/escala.js?v=4"></script>
+<script src="../assets/js/prazos-rh.js?v=5"></script>
 <script src="../assets/js/cadastro.js?v=8"></script>
 <script>
 /* Férias: a situação de cada pessoa, os prazos e os avisos saem de prazos-rh.js (a mesma conta do Início e do sino).
@@ -45,7 +45,7 @@ janela.nota = P.REAL ? 'Grava no banco e aparece na hora nas outras telas' : 'Ex
 $('etqExemplo').classList.toggle('oculto', P.REAL);
 if (P.REAL && !P.NO_BANCO) $('avisoBanco').innerHTML = '<div class="aviso">As férias ainda não estão no banco (falta juntar o pacote): dá para ver os prazos, mas não programar.</div>';
 const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, placeholder: 'Colaborador, matrícula, cargo… (atalho: /)' });
-const naTela = c => noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) && casaBusca([c.nome, c.matricula, CARGOS[c.cargo]].join(' '), filtro.busca);
+const naTela = c => noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) && casaBusca([c.nome, c.matricula, CARGOS[c.cargo] || c.cargo].join(' '), filtro.busca);
 const ativos = () => COLABORADORES.filter(c => c.ativo && c.situacao !== 'desligado' && naTela(c));
 const dias = d => d === 0 ? 'hoje' : d < 0 ? `há ${-d} d` : `em ${d} d`;
 const NV = { perigo: 'perigo', alerta: 'pendente', info: '' };
@@ -88,11 +88,11 @@ function desenhar() {
     const fs = FERIAS.filter(f => P.fimDe(f) >= h && naTela(colab(f.colab))).sort((a, b) => a.inicio.localeCompare(b.inicio));
     $('contagem').textContent = `${fs.length} férias`;
     $('tab').innerHTML = `<thead><tr><th>Colaborador</th><th>Início</th><th>Volta</th><th class="num">Dias</th><th>Aviso ao colaborador</th><th class="num">Recibo</th><th>Pagamento</th></tr></thead><tbody>
-      ${fs.map(f => { const c = colab(f.colab), conta = P.contaDe(f), calc = P.valorFerias(f).liquido, p = P.pagoEm(f), dif = conta && (p ? Math.abs(P.difPaga(f)) >= 0.01 : Math.abs(conta.valor - calc) >= 0.01);
+      ${fs.map(f => { const c = colab(f.colab), conta = P.contaDe(f), cf = P.confronto(f), calc = cf ? cf.h.liquido : P.valorFerias(f).liquido, p = P.pagoEm(f), dif = !cf && conta && (p ? Math.abs(P.difPaga(f)) >= 0.01 : Math.abs(conta.valor - calc) >= 0.01);
         return `<tr data-ferias="${f.id}" tabindex="0"><td><b>${esc(c.nome)}</b> ${etqEmpresa(c.empresa)}</td><td>${br(f.inicio)}</td><td>${br(P.voltaDe(f))}</td>
           <td class="num">${f.dias}${f.abono ? ' + 10 abono' : ''}</td>
           <td>${f.avisoEm ? `<span class="etiqueta completa">entregue ${br(f.avisoEm)}</span>` : f.inicio <= h ? '<span class="sub">—</span>' : `<span class="etiqueta ${P.prazoAviso(f) < h ? 'perigo' : 'pendente'}">até ${br(P.prazoAviso(f))}</span>`}</td>
-          <td class="num">${reais(conta ? conta.valor : calc)}${dif ? ` <span class="etiqueta pendente" title="O salário mudou: recalculado ${reais(calc)}">mudou</span>` : ''}</td>
+          <td class="num">${reais(conta ? conta.valor : calc)}${dif ? ` <span class="etiqueta pendente" title="O salário mudou: recalculado ${reais(calc)}">mudou</span>` : ''}${cf ? (cf.difere ? ` <span class="etiqueta perigo" title="O recibo do contador dá ${reais(cf.h.liquido)}">difere do contador</span>` : ' <span class="etiqueta completa">confere com o contador</span>') : P.REAL ? ' <span class="etiqueta" title="Importe o holerite de férias em RH › Holerites do contador">sem recibo do contador</span>' : ''}</td>
           <td>${p ? `<span class="etiqueta completa">pago ${br(p)}</span>` : `<span class="etiqueta ${P.prazoPagar(f) < h ? 'perigo' : 'pendente'}">até ${br(P.prazoPagar(f))}</span>`}</td></tr>`; }).join('')
       || '<tr><td colspan="7" class="vazio">Nenhuma férias programada.</td></tr>'}</tbody>`;
   }
@@ -128,7 +128,8 @@ function programar(cId) {
       ${f.abono.checked ? `<tr><td>Abono 10 d + 1/3 (sem INSS/IRRF)</td><td class="num">${reais(val.abono)}</td></tr>` : ''}
       <tr><td>INSS</td><td class="num desce">−${reais(val.inss)}</td></tr><tr><td>IRRF</td><td class="num desce">−${reais(val.irrf)}</td></tr>
       <tr><td><b>Líquido</b> · pagar até ${f.inicio.value ? br(FOLHA.somaDias(f.inicio.value, -P.REGRAS.pagarAntes)) : '—'}</td><td class="num"><b>${reais(val.liquido)}</b></td></tr></tbody></table>
-      <div class="form-nota">Ao programar: entra a conta a pagar do recibo de férias (${esc(nomeEmpresa(c.empresa))}), a escala marca os dias como férias
+      <table class="tabela"><tbody><tr><td>Guias (vencem dia 20 do mês seguinte)</td><td class="num">INSS ${reais(val.inss)} · IRRF ${reais(val.irrf)} · FGTS ${reais(val.fgts)}</td></tr></tbody></table>
+      <div class="form-nota">Ao programar: entram a conta a pagar do recibo de férias (${esc(nomeEmpresa(c.empresa))}) e as guias de INSS, IRRF e FGTS na categoria de cada evento; a escala marca os dias como férias
       e o aviso ao colaborador fica no Início até ser registrado (entregar até ${f.inicio.value ? br(FOLHA.somaDias(f.inicio.value, -P.REGRAS.avisoColaborador)) : '—'}).</div>`; };
   f.colab.onchange = periodos; f.addEventListener('input', calc); f.addEventListener('change', calc); periodos();
 }
@@ -161,13 +162,24 @@ function validar(f) {
 function detalhe(fId) {
   const f = FERIAS.find(x => x.id === fId); if (!f) return;
   const foto = JSON.parse(JSON.stringify(f)), c = colab(f.colab), v = P.valorFerias(f), conta = P.contaDe(f), p = P.pagoEm(f), h = hoje();
-  const pode = f.inicio > h && !p, dif = conta && !p && Math.abs(conta.valor - v.liquido) >= 0.01, difP = P.difPaga(f);
+  const cf = P.confronto(f), gs = P.guiasDe(f), faltaGuia = ['inss', 'irrf', 'fgts'].filter(t => v[t] >= 0.01 && !gs.some(g => g.tipo === t));
+  const pode = f.inicio > h && !p, dif = !cf && conta && !p && Math.abs(conta.valor - v.liquido) >= 0.01, difP = P.difPaga(f);
+  const NOMEG = { liquido: 'Líquido do recibo', inss: 'INSS (guia)', irrf: 'IRRF (DARF)', fgts: 'FGTS (guia)' };
   const w = janela(`Férias · ${c.nome}`, `<p>${br(f.inicio)} a ${br(P.fimDe(f))} (volta ${br(P.voltaDe(f))}) · ${f.dias} dias${f.abono ? ' + 10 de abono' : ''} · ${esc(nomeEmpresa(c.empresa))}</p>
     <table class="tabela"><tbody>
       <tr><td>Aviso ao colaborador</td><td>${f.avisoEm ? `entregue em ${br(f.avisoEm)}` : `entregar até <b>${br(P.prazoAviso(f))}</b>`}</td>
         <td class="num">${f.inicio > h ? `<input type="date" class="campo" id="dtAviso" value="${f.avisoEm || (h < f.inicio ? h : '')}" max="${h}" style="width:140px"> <button type="button" class="btn btn-mini" id="btAviso">${f.avisoEm ? 'Corrigir' : 'Registrar'}</button>${f.avisoEm ? ' <button type="button" class="btn btn-mini" id="btSemAviso">Tirar</button>' : ''}` : ''}</td></tr>
       <tr><td>Recibo (conta a pagar)</td><td>${conta ? reais(conta.valor) : reais(v.liquido)} · ${p ? `pago em ${br(p)}` : `pagar até <b>${br(P.prazoPagar(f))}</b>`}</td>
-        <td class="num">${dif ? `<button type="button" class="btn btn-mini" id="btValor">Passar para ${reais(v.liquido)}</button>` : Math.abs(difP) >= 0.01 ? `<button type="button" class="btn btn-mini" id="btValor">Lançar acerto</button>` : ''}</td></tr></tbody></table>
+        <td class="num">${dif ? `<button type="button" class="btn btn-mini" id="btValor">Passar para ${reais(v.liquido)}</button>` : !cf && Math.abs(difP) >= 0.01 ? `<button type="button" class="btn btn-mini" id="btValor">Lançar acerto</button>` : ''}</td></tr>
+      ${gs.map(g => `<tr><td>${NOMEG[g.tipo]}</td><td>${reais(g.valor)} · ${g.pagoEm ? `pago em ${br(g.pagoEm)}` : 'em aberto'}</td><td></td></tr>`).join('')}
+      ${faltaGuia.length ? `<tr><td>Guias</td><td class="desce">faltam ${faltaGuia.map(t => NOMEG[t]).join(', ')}</td><td class="num"><button type="button" class="btn btn-mini" id="btGuias">Gerar guias</button></td></tr>` : ''}</tbody></table>
+    ${cf ? `<h3 style="margin:10px 0 4px">Confronto com o recibo do contador (${esc(cf.h.comp.split('-').reverse().join('/'))})</h3>
+      <table class="tabela"><thead><tr><th></th><th class="num">Sistema</th><th class="num">Contador</th><th class="num">Diferença</th></tr></thead><tbody>
+      ${['liquido', 'inss', 'irrf', 'fgts'].map(k => `<tr><td>${NOMEG[k]}</td><td class="num">${reais(cf.sis[k] || 0)}</td><td class="num">${reais(cf.h[k] || 0)}</td>
+        <td class="num">${Math.abs(cf.dif[k]) >= 0.01 ? `<span class="etiqueta perigo">${reais(cf.dif[k])}</span>` : '<span class="sub">confere</span>'}</td></tr>`).join('')}</tbody></table>
+      ${cf.difere ? `<div class="aviso">O valor que vale é o do contador. "Usar valores do contador" passa a conta do recibo e as guias em aberto para esses valores; o que já foi pago vira acerto visível.
+        <button type="button" class="btn btn-mini" id="btContador">Usar valores do contador</button></div>` : ''}`
+    : P.REAL ? '<div class="form-nota">O recibo de férias de verdade vem do contador: depois de importar o holerite de férias (RH › Holerites do contador), o confronto aparece aqui.</div>' : ''}
     ${dif ? `<div class="aviso">O salário mudou depois de programar: recalculado dá ${reais(v.liquido)}. A conta só muda quando você clicar.</div>` : ''}
     ${Math.abs(difP) >= 0.01 ? `<div class="aviso">Recibo já pago, mas o valor recalculado dá ${reais(v.liquido)}. ${difP > 0 ? `Falta pagar ${reais(difP)}: "Lançar acerto" cria uma conta a pagar separada.` : `Foi pago ${reais(-difP)} a mais: "Lançar acerto" desconta na folha do mês que vem (evento 600).`}</div>` : ''}
     <div class="form-nota">${p ? 'Recibo pago: diferença só entra como acerto visível (conta separada ou desconto na próxima folha).' : pode ? 'Cancelar tira a conta a pagar do recibo e libera a escala.' : 'Férias em andamento.'}</div>`,
@@ -179,6 +191,8 @@ function detalhe(fId) {
     acao(() => P.registrarAviso(foto, d)); });
   w.querySelector('#btSemAviso')?.addEventListener('click', () => acao(() => P.registrarAviso(foto, null)));
   w.querySelector('#btValor')?.addEventListener('click', () => acao(() => P.atualizarValor(foto)));
+  w.querySelector('#btGuias')?.addEventListener('click', () => acao(() => P.gerarGuias(foto)));
+  w.querySelector('#btContador')?.addEventListener('click', () => acao(() => P.usarContador(foto)));
 }
 
 $('abas').onclick = e => { const b = e.target.closest('[data-aba]'); if (!b) return; aba = b.dataset.aba; $('abas').querySelectorAll('button').forEach(x => x.classList.toggle('ativa', x === b)); desenhar(); };
@@ -190,7 +204,7 @@ $('btnExportar').onclick = () => exportarCSV('ferias', ['Empresa', 'Unidade', 'M
     return [nomeEmpresa(c.empresa), nomeUnidade(c.unidade), c.matricula, c.nome, s.aberto ? br(s.aberto.aquisitivo) : '', s.aberto ? s.aberto.saldo : '', s.comecarAte ? br(s.comecarAte) : '',
       s.aberto ? br(s.aberto.limite) : '', s.sit[0], s.prog.map(f => `${br(f.inicio)} (${f.dias} d${f.avisoEm ? ', aviso ' + br(f.avisoEm) : ', sem aviso'})`).join(', ')]; }));
 P.aoGravar = desenhar;
-vigiarDados(['escala_dias', 'ferias', 'colaboradores', 'lancamentos', 'contas_pagar', 'feriados', 'unidades'], desenhar);
+vigiarDados(['escala_dias', 'ferias', 'colaboradores', 'lancamentos', 'contas_pagar', 'feriados', 'unidades', 'holerites_contador', 'eventos_folha', 'categorias_financeiras'], desenhar);
 desenhar();
 if (P.NO_BANCO) P.garantir().then(desenhar).catch(e => console.warn(e));
 </script>

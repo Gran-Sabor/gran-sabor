@@ -31,8 +31,8 @@
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=18"></script>
-<script src="../assets/js/folha.js?v=6"></script>
-<script src="../assets/js/escala.js?v=3"></script>
+<script src="../assets/js/folha.js?v=7"></script>
+<script src="../assets/js/escala.js?v=4"></script>
 <script src="../assets/js/cadastro.js?v=8"></script>
 <script>
 /* Faltas: lidas da escala (escala.js), nunca digitadas aqui. O desconto mostrado é o mesmo do holerite (folha.js).
@@ -50,7 +50,7 @@ function faltas() {
   const de = filtro.de || '0000', ate = filtro.ate || '9999';
   return ESC.lista('escala_dias').filter(x => ['falta', 'atestado', 'abonada'].includes(x.tipo) && x.data >= de && x.data <= ate).map(x => {
     const c = COLABORADORES.find(y => y.id === x.colaborador_id); if (!c) return null;
-    const r = ESC.dia(c, x.data); if (r.ex?.id !== x.id) return null;   // férias/afastamento por cima: não conta
+    if (!ESC.valeAusencia(c, x)) return null;   // mesma regra da folha: férias/afastamento por cima ou fora do contrato não conta
     const cob = ESC.diarias().filter(d => d.cobre_colaborador_id === c.id && d.data === x.data && ESC.valeDiaria(d));
     return { x, c, empresa: c.empresa, unidade: c.unidade, desconto: x.tipo === 'falta' ? FOLHA.r2(c.salario / 30) : 0, cob };
   }).filter(Boolean).filter(i => noFiltro(filtro, i) && casaBusca([i.c.nome, nomeCargo(i.c), i.x.obs, ESC.NOME[i.x.tipo]].join(' '), filtro.busca))
@@ -179,7 +179,7 @@ $('btnExportar').onclick = () => aba === 'faltas'
       diarias().map(i => [nomeEmpresa(i.empresa), nomeUnidade(i.un), dataBR(i.x.data + 'T12:00'), i.fl.nome, i.x.funcao, ESC.hm(i.x.entrada), ESC.hm(i.x.saida), ESC.MOTIVOS[i.x.motivo],
         i.x.cobre_colaborador_id ? colab(i.x.cobre_colaborador_id).nome : '', numero(i.valor, 2), ESC.SITUACOES[i.x.situacao], i.conta ? (i.conta.pago ? 'pago' : 'a pagar') : '']));
 ESC.aoGravar = desenhar;
-vigiarDados(['colaboradores', 'escala_dias', 'escala_padrao', 'escala_funcionamento', 'freelancers', 'freela_diarias', 'contas_pagar', 'ferias', 'unidades'], desenhar);
+vigiarDados(['colaboradores', 'escala_dias', 'escala_padrao', 'escala_funcionamento', 'freelancers', 'freela_diarias', 'contas_pagar', 'ferias', 'unidades', 'feriados'], desenhar);
 desenhar();
 ESC.garantirPagar().then(desenhar).catch(e => console.warn('Contas a pagar:', e.message));
 </script>

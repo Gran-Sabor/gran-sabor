@@ -138,9 +138,70 @@ const PRAZOS = (() => {
     : e.code === '23514' ? 'Algum valor não é aceito pelo banco: ' + e.message : e.message;
   const redesenhar = () => { try { api.aoGravar?.(); } catch (e) { console.warn(e); } };
   const pronto = () => !REAL || NO_BANCO ? '' : 'As tabelas de férias e experiência ainda não estão no banco (o pacote precisa ser juntado). Nada foi gravado.';
-  async function garantir() { if (NO_BANCO) await cb().garantir('contas_pagar', 'categorias_financeiras'); }
+  async function garantir() { if (NO_BANCO) { await cb().garantir('contas_pagar', 'categorias_financeiras'); await cb().garantir('holerites_contador').catch(e => console.warn(e)); } }   // confronto com o contador (5.1)
 
-  // Programa as férias e já gera a conta a pagar do recibo (vence 2 dias antes do início)
+  /* Guias do recibo de férias (5.8): INSS (evento 771), IRRF (DARF) e FGTS viram contas a pagar na categoria do evento,
+     vencendo no dia 20 do mês seguinte ao início. Chave fixa ferias-<tipo>:<id> (não duplica; cancelar férias cancela as guias). */
+  const TIPOS_GUIA = ['inss', 'irrf', 'fgts'];
+  const chaveGuia = (t, id) => `ferias-${t}:${id}`;
+  const vencGuia = ini => { const d = new Date(ini.slice(0, 7) + '-01T12:00'); d.setMonth(d.getMonth() + 1, 20); return d.toISOString().slice(0, 10); };
+  function itensGuias(c, val, id, inicio) {
+    const doc = `férias ${br(inicio)}`, obs = `Recibo de férias de ${c.nome} (${br(inicio)})`, v = vencGuia(inicio);
+    const NOME = { inss: ['Receita Federal (INSS)', 'INSS · ', COD_FOLHA.inssFerias], irrf: ['Receita Federal (IRRF)', 'DARF IRRF · ', COD_FOLHA.irrf], fgts: ['FGTS', 'FGTS · ', null] };
+    return TIPOS_GUIA.map(t => ({ chave: chaveGuia(t, id), tipo: t, evento: NOME[t][2], favorecido: NOME[t][0], documento: NOME[t][1] + doc,
+      unidade: c.unidade, valor: val[t], vencimento: v, obs }));
+  }
+  // Guias já geradas destas férias (contas a pagar não canceladas, pela chave)
+  function guiasDe(f) {
+    const cs = REAL ? (cb()?.lista('contas_pagar') || []) : CONTAS_PAGAR;
+    return TIPOS_GUIA.map(t => { const k = chaveGuia(t, f.id), x = cs.find(y => (REAL ? y.chave_importacao : y.chave) === k);
+      return x ? { tipo: t, id: x.id, valor: Number(x.valor), pagoEm: REAL ? x.pago_em : x.pagoEm, atualizado_em: x.atualizado_em } : null; }).filter(Boolean);
+  }
+
+  /* 5.1: o recibo de férias de verdade vem da contabilidade; o sistema só CONFRONTA. Holerite do contador tipo "ferias"
+     do mesmo colaborador no mês do início (ou no mês do pagamento). */
+  function contadorDe(f) {
+    if (!REAL || !cb()) return null;
+    const meses = [f.inicio.slice(0, 7), prazoPagar(f).slice(0, 7)];
+    const hs = (cb().lista('holerites_contador') || []).filter(h => h.colaborador_id === f.colab && h.tipo === 'ferias');
+    const h = meses.map(m => hs.find(x => String(x.competencia).slice(0, 7) === m)).find(Boolean);
+    return h ? { id: h.id, comp: String(h.competencia).slice(0, 7), liquido: Number(h.liquido), inss: Number(h.valor_inss), irrf: Number(h.valor_irrf), fgts: Number(h.valor_fgts) } : null;
+  }
+  // Diferença (contador − sistema) no líquido e nas guias; vazio se não há holerite do contador
+  function confronto(f) {
+    const h = contadorDe(f); if (!h) return null;
+    const conta = contaDe(f), gs = guiasDe(f), v = valorFerias(f);
+    const sis = { liquido: conta ? conta.valor : v.liquido, ...Object.fromEntries(TIPOS_GUIA.map(t => [t, (gs.find(g => g.tipo === t) || {}).valor ?? v[t]])) };
+    const dif = Object.fromEntries(['liquido', ...TIPOS_GUIA].map(k => [k, FOLHA.r2((h[k] || 0) - (sis[k] || 0))]));
+    return { h, sis, dif, difere: Object.values(dif).some(x => Math.abs(x) >= 0.01) };
+  }
+  // Passa a conta do recibo e as guias (ainda não pagas) aos valores do contador. Pago: a diferença vira acerto.
+  async function usarContador(foto) {
+    const f = FERIAS.find(x => x.id === foto.id); if (!f) return 'Estas férias não existem mais.';
+    if (REAL) await cb().gravou('contas_pagar', 'holerites_contador');
+    const cf = confronto(f); if (!cf) return 'O holerite de férias do contador ainda não foi importado (RH › Holerites do contador).';
+    if (!cf.difere) { redesenhar(); return 'Os valores já batem com o contador.'; }
+    const conta = contaDe(f), c = colab(f.colab), novos = [];
+    if (conta && Math.abs(cf.dif.liquido) >= 0.01) {
+      if (conta.pagoEm) {
+        if (cf.dif.liquido < 0) return 'O recibo foi pago a mais que o contador: lance o desconto na folha (evento 600) pela tela Lançamentos.';
+        novos.push({ chave: `ferias-acerto:${f.id}:${acertosDe(f).n + 1}`, tipo: 'ferias', favorecido: ('Férias · ' + c.nome + ' (acerto contador)').slice(0, 120),
+          documento: `Acerto férias ${br(f.inicio)}`, unidade: c.unidade, valor: cf.dif.liquido, vencimento: hojeISO(), obs: 'Diferença para o recibo do contador' });
+      } else { const e = await FOLHA.ajustarConta(conta.id, cf.h.liquido); if (e) return e; }
+    }
+    const gs = guiasDe(f);
+    for (const t of TIPOS_GUIA) {
+      if (Math.abs(cf.dif[t]) < 0.01) continue;
+      const g = gs.find(x => x.tipo === t);
+      if (g && !g.pagoEm) { const e = cf.h[t] >= 0.01 ? await FOLHA.ajustarConta(g.id, cf.h[t]) : await FOLHA.apagarContas([g.id]); if (e) return e; }
+      else if (!g) novos.push(itensGuias(c, cf.h, f.id, f.inicio).find(x => x.tipo === t));
+      else if (cf.dif[t] > 0) novos.push({ ...itensGuias(c, { [t]: cf.dif[t] }, f.id, f.inicio).find(x => x.tipo === t), chave: chaveGuia(t, f.id) + ':acerto:' + Date.now().toString(36) });
+    }
+    if (novos.length) { const r = await FOLHA.criarContas(novos); if (r.erro) return r.erro; }
+    avisarMudanca('contas_pagar'); redesenhar(); return '';
+  }
+
+  // Programa as férias e já gera a conta a pagar do recibo (vence 2 dias antes do início) e as guias
   async function programarFerias(c, { aquisitivo, inicio, dias, abono, avisoEm, obs = '' }) {
     const e = pronto(); if (e) return e;
     const val = FOLHA.calculoFerias(c, dias, abono);
@@ -149,8 +210,8 @@ const PRAZOS = (() => {
     const nota = `${dias} dias${abono ? ' + abono 10' : ''} · período ${br(aquisitivo)}`;
     if (REAL) {
       await garantir();
-      const cats = cb().lista('categorias_financeiras').filter(x => x.tipo === 'despesa' && x.ativo);
-      const cat = cats.find(x => /f[ée]rias/i.test(x.nome)) || cats.find(x => /folha/i.test(x.grupo)) || null;
+      const cats = cb().lista('categorias_financeiras').filter(x => x.tipo === 'despesa' && x.ativo !== false);
+      const cat = FOLHA.categoriaFolha('ferias', cats, COD_FOLHA.ferias);   // evento 120 revisado manda; sem isso, a categoria de férias
       if (!cat) return 'Cadastre antes a categoria financeira de férias (ex.: 4.07 Férias) em Cadastros › Categoria financeira: todo pagamento precisa de categoria.';
       const { error } = await banco().from('contas_pagar').insert({ id: contaId, unidade_id: ESC.unId(c.unidade), categoria_id: cat?.id || null,
         favorecido: ('Férias · ' + c.nome).slice(0, 120), documento: doc.slice(0, 60), valor: val.liquido, vencimento: venc,
@@ -158,12 +219,25 @@ const PRAZOS = (() => {
       if (error) return traduz(error);
       const { error: e2 } = await banco().from('ferias').insert({ id, colaborador_id: c.id, aquisitivo, inicio, dias, abono, aviso_em: avisoEm || null, conta_pagar_id: contaId, obs });
       if (e2) { await banco().from('contas_pagar').update({ cancelado_em: new Date().toISOString() }).eq('id', contaId); await cb().gravou('contas_pagar'); return traduz(e2); }
-      await cb().gravou('ferias', 'contas_pagar'); redesenhar(); return '';
+      const g = await FOLHA.criarContas(itensGuias(c, val, id, inicio));
+      await cb().gravou('ferias', 'contas_pagar'); redesenhar();
+      return g.erro ? 'Férias programadas, mas as guias (INSS, IRRF, FGTS) não foram geradas: ' + g.erro + ' Abra as férias e clique em "Gerar guias".' : '';
     }
     CONTAS_PAGAR.push({ id: contaId, favorecido: 'Férias · ' + c.nome, documento: doc, unidade: c.unidade, empresa: c.empresa,
       centro: (CENTROS.find(x => x.unidade === c.unidade) || {}).id, categoria: '4.04', valor: val.liquido, vencimento: venc, pagoEm: null, ferias: id, obs: nota, origem: 'folha' });
     FERIAS.push({ id, colab: c.id, aquisitivo, inicio, dias, abono, avisoEm: avisoEm || null, pagoEm: null, conta: contaId, obs, atualizado_em: new Date().toISOString() });
+    await FOLHA.criarContas(itensGuias(c, val, id, inicio));
     avisarMudanca('ferias', 'contas_pagar'); redesenhar(); return '';
+  }
+
+  // Férias programadas antes das guias (ou guia que falhou): gera só as que faltam, com o valor de agora
+  async function gerarGuias(foto) {
+    const f = FERIAS.find(x => x.id === foto.id); if (!f) return 'Estas férias não existem mais.';
+    if (REAL) await cb().gravou('contas_pagar');
+    const tem = guiasDe(f).map(g => g.tipo), c = colab(f.colab);
+    const r = await FOLHA.criarContas(itensGuias(c, valorFerias(f), f.id, f.inicio).filter(x => !tem.includes(x.tipo)));
+    if (r.erro) return r.erro;
+    avisarMudanca('contas_pagar'); redesenhar(); return '';
   }
 
   // Cancela férias ainda não pagas (some a conta a pagar do recibo junto). Relê na hora.
@@ -174,6 +248,8 @@ const PRAZOS = (() => {
     if (REAL) {
       await cb().gravou('contas_pagar');
       if (pagoEm(f)) return 'O recibo acabou de ser pago no financeiro. Nada foi cancelado.';
+      if (guiasDe(f).some(g => g.pagoEm)) return 'Uma guia destas férias (INSS, IRRF ou FGTS) já foi paga. Nada foi cancelado.';
+      const eg = await FOLHA.apagarContas(guiasDe(f).map(g => g.id)); if (eg) return eg;
       if (f.conta) {
         const { data, error } = await banco().from('contas_pagar').update({ cancelado_em: new Date().toISOString() }).eq('id', f.conta).is('pago_em', null).select('id');
         if (error) return traduz(error);
@@ -185,6 +261,7 @@ const PRAZOS = (() => {
       redesenhar(); return '';
     }
     if (pagoEm(f)) return 'O recibo acabou de ser pago no financeiro. Nada foi cancelado.';
+    const eg = await FOLHA.apagarContas(guiasDe(f).map(g => g.id)); if (eg) return eg;
     const conta = CONTAS_PAGAR.findIndex(x => x.id === f.conta); if (conta >= 0) CONTAS_PAGAR.splice(conta, 1);
     FERIAS.splice(FERIAS.indexOf(f), 1); avisarMudanca('ferias', 'contas_pagar'); redesenhar(); return '';
   }
@@ -208,8 +285,10 @@ const PRAZOS = (() => {
   async function atualizarValor(foto) {
     const f = FERIAS.find(x => x.id === foto.id), conta = f && contaDe(f);
     if (!f || !conta) return 'Estas férias não têm conta a pagar.';
+    if (contadorDe(f)) return usarContador(foto);
     if (conta.pagoEm) return acertoFerias(foto);
-    const novo = valorFerias(f).liquido;
+    const novo = valorFerias(f).liquido, vg = valorFerias(f);
+    for (const g of guiasDe(f)) if (!g.pagoEm && Math.abs(g.valor - vg[g.tipo]) >= 0.01) { const e = await FOLHA.ajustarConta(g.id, vg[g.tipo]); if (e) return e; }
     if (REAL) {
       const { data, error } = await banco().from('contas_pagar').update({ valor: novo }).eq('id', conta.id).is('pago_em', null).eq('atualizado_em', conta.atualizado_em).select('id');
       await cb().gravou('contas_pagar');
@@ -234,7 +313,8 @@ const PRAZOS = (() => {
   // Diferença ainda sem acerto (positivo = falta pagar; negativo = pago a mais). 0 se não pago.
   function difPaga(f) {
     const conta = contaDe(f); if (!conta || !pagoEm(f)) return 0;
-    const a = acertosDe(f); return FOLHA.r2(valorFerias(f).liquido - (conta.valor + a.contas - a.descontos));
+    const a = acertosDe(f), ref = contadorDe(f)?.liquido ?? valorFerias(f).liquido;   // o recibo do contador, quando existe, é a referência
+    return FOLHA.r2(ref - (conta.valor + a.contas - a.descontos));
   }
   async function acertoFerias(foto) {
     const f = FERIAS.find(x => x.id === foto.id); if (!f) return 'Estas férias não existem mais.';
@@ -267,6 +347,6 @@ const PRAZOS = (() => {
   }
 
   const api = { REAL, NO_BANCO, REGRAS, br, fimDe, voltaDe, prazoAviso, prazoPagar, contaDe, pagoEm, ferias, valorFerias,
-    contratos, contratoDe, experiencia, FASES, avisos, garantir, programarFerias, cancelarFerias, registrarAviso, atualizarValor, difPaga, acertoFerias, salvarContrato, aoGravar: null };
+    contratos, contratoDe, experiencia, FASES, avisos, garantir, guiasDe, gerarGuias, contadorDe, confronto, usarContador, programarFerias, cancelarFerias, registrarAviso, atualizarValor, difPaga, acertoFerias, salvarContrato, aoGravar: null };
   return api;
 })();

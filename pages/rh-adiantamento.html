@@ -28,8 +28,8 @@
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=18"></script>
-<script src="../assets/js/folha.js?v=6"></script>
-<script src="../assets/js/escala.js?v=3"></script>
+<script src="../assets/js/folha.js?v=7"></script>
+<script src="../assets/js/escala.js?v=4"></script>
 <script src="../assets/js/cadastro.js?v=8"></script>
 <script>
 /* Regras (conferidas nos holerites do contador):
@@ -42,7 +42,7 @@ let comp = COMPETENCIA_ATUAL;
 janela.nota = FOLHA_NO_BANCO ? 'Grava no banco e aparece na hora nas outras telas' : 'Exemplo: as alterações somem ao recarregar';
 $('etqExemplo').classList.toggle('oculto', FOLHA_NO_BANCO);
 const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, placeholder: 'Colaborador, matrícula, cargo… (atalho: /)' });
-const naTela = c => noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) && casaBusca([c.nome, c.matricula, CARGOS[c.cargo]].join(' '), filtro.busca);
+const naTela = c => noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) && casaBusca([c.nome, c.matricula, CARGOS[c.cargo] || c.cargo].join(' '), filtro.busca);
 const doMes = () => ADIANTAMENTOS.filter(a => a.comp === comp);
 const dia = () => FOLHA.diaAdiantamento(comp);
 const folhaFechada = () => FECHAMENTOS_FOLHA.some(f => f.comp === comp && !f.reabertaEm);
@@ -71,7 +71,7 @@ function desenhar() {
       return `<tr data-id="${c.id}" tabindex="0"><td><b>${esc(c.nome)}</b> <small class="sub">${esc(CARGOS[c.cargo] || c.cargo)}</small></td><td class="so-largo">${esc(nomeUnidade(c.unidade))}</td>
         <td class="num">${reais(c.salario)}</td><td class="num" title="${a || dir.direito ? `40%: ${reais(a ? a.valor : dir.valor)} + arredondamento ${reais(a ? a.arred || 0 : dir.arred)}` : ''}">${a ? `<b>${reais(pagarDe(l))}</b>` : dir.direito ? `<span class="sub">${reais(pagarDe(l))}</span>` : '—'}</td>
         <td>${a ? (FOLHA.adiantamentoPago(a) ? `<span class="etiqueta completa">pago ${dataBR(FOLHA.adiantamentoPago(a) + 'T12:00')}</span>` : '<span class="etiqueta pendente">a pagar</span>')
-          : dir.direito ? '<span class="sub">prévia</span>' : `<span class="etiqueta">sem direito · ${esc(dir.motivo)}</span>`}</td></tr>`; }).join('')).join('')
+          : dir.direito ? '<span class="sub">prévia</span>' : `<span class="etiqueta">sem direito · ${esc(dir.motivo)}</span>`}${dir.proporcional ? ` <span class="etiqueta" title="Férias ou entrada/saída no mês: 40% proporcional aos dias do holerite">${dir.proporcional} d (proporcional)</span>` : ''}</td></tr>`; }).join('')).join('')
     || '<tr><td colspan="5" class="vazio">Ninguém com esses filtros.</td></tr>'}</tbody>`;
 }
 

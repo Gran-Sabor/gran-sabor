@@ -32,8 +32,8 @@
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=18"></script>
-<script src="../assets/js/folha.js?v=6"></script>
-<script src="../assets/js/escala.js?v=3"></script>
+<script src="../assets/js/folha.js?v=7"></script>
+<script src="../assets/js/escala.js?v=4"></script>
 <script src="../assets/js/consumo.js?v=2"></script>
 <script src="../assets/js/vendas.js?v=6"></script>
 <script src="../assets/js/cadastro.js?v=8"></script>
@@ -49,7 +49,7 @@ let comp = COMPETENCIA_ATUAL;
 janela.nota = FOLHA_NO_BANCO ? 'Grava no banco e aparece na hora nas outras telas' : 'Exemplo: as alterações somem ao recarregar';
 $('etqExemplo').classList.toggle('oculto', FOLHA_NO_BANCO);
 const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, placeholder: 'Colaborador, matrícula, loja… (atalho: /)' });
-const doFiltro = c => noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) && casaBusca([c.nome, c.matricula, CARGOS[c.cargo], nomeUnidade(c.unidade)].join(' '), filtro.busca);
+const doFiltro = c => noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) && casaBusca([c.nome, c.matricula, (CARGOS[c.cargo] || c.cargo || ""), nomeUnidade(c.unidade)].join(' '), filtro.busca);
 const num = v => Number(String(v || '').replace(/\./g, '').replace(',', '.'));
 const vendaDe = l => l.venda && VENDAS.find(v => v.id === l.venda);
 const lojaDe = l => l.unidade || vendaDe(l)?.unidade || '';
@@ -95,7 +95,7 @@ function detalhe(c) {
   const ls = CONSUMO.doMes(c.id, comp).sort((a, b) => (dataDe(a) + (a.hora || '')).localeCompare(dataDe(b) + (b.hora || '')));
   const a = CONSUMO.autorizacao(c.id), fechada = CONSUMO.fechada(comp), tot = CONSUMO.total(c.id, comp);
   const v = janela(`Consumo ${nomeComp(comp)} · ${c.nome}`, `
-    <div class="sub">${esc(nomeEmpresa(c.empresa))} · ${esc(nomeUnidade(c.unidade))} · matrícula ${c.matricula} · ${esc(CARGOS[c.cargo])}</div>
+    <div class="sub">${esc(nomeEmpresa(c.empresa))} · ${esc(nomeUnidade(c.unidade))} · matrícula ${c.matricula} · ${esc((CARGOS[c.cargo] || c.cargo || ""))}</div>
     <table class="tabela"><thead><tr><th>Data</th><th>Loja</th><th>Origem</th><th>Descrição</th><th class="num">Valor</th><th></th></tr></thead><tbody>
     ${ls.map(l => `<tr data-l="${l.id}"><td>${dataDe(l) ? dataBR(dataDe(l) + 'T12:00') : '—'} ${esc(l.hora || '')}</td><td>${esc(nomeUnidade(lojaDe(l)))}</td><td>${origemTxt(l)}</td><td class="sub">${esc(l.obs)}</td>
       <td class="num">${reais(l.valor)}</td><td>${fechada ? '' : `<button type="button" class="btn btn-mini" data-cancelar>${CONSUMO.origem(l) === 'pdv' ? 'Cancelar venda' : 'Cancelar'}</button>`}</td></tr>`).join('')
