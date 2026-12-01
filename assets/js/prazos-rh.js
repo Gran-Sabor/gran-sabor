@@ -208,7 +208,7 @@ const PRAZOS = (() => {
   async function atualizarValor(foto) {
     const f = FERIAS.find(x => x.id === foto.id), conta = f && contaDe(f);
     if (!f || !conta) return 'Estas férias não têm conta a pagar.';
-    if (conta.pagoEm) return 'O recibo já foi pago: a diferença vira acerto em Contas a pagar.';
+    if (conta.pagoEm) return acertoFerias(foto);
     const novo = valorFerias(f).liquido;
     if (REAL) {
       const { data, error } = await banco().from('contas_pagar').update({ valor: novo }).eq('id', conta.id).is('pago_em', null).eq('atualizado_em', conta.atualizado_em).select('id');
@@ -218,6 +218,40 @@ const PRAZOS = (() => {
       redesenhar(); return '';
     }
     CONTAS_PAGAR.find(x => x.id === conta.id).valor = novo; avisarMudanca('contas_pagar'); redesenhar(); return '';
+  }
+
+  /* Recibo de férias JÁ PAGO e o valor mudou (salário corrigido): a diferença vira acerto visível, nunca ajuste escondido.
+     A mais a pagar → conta a pagar separada (chave ferias-acerto:<id>:<n>, categoria de férias).
+     Pago a mais → desconto (evento 600 do contador) na folha do mês seguinte, ligado às férias por "ref". */
+  const refAcerto = f => 'ferias:' + f.id;
+  function acertosDe(f) {
+    const pre = `ferias-acerto:${f.id}:`;
+    const contas = REAL ? (cb()?.lista('contas_pagar') || []).filter(c => (c.chave_importacao || '').startsWith(pre)).map(c => Number(c.valor))
+      : CONTAS_PAGAR.filter(c => (c.chave || '').startsWith(pre)).map(c => c.valor);
+    const descontos = (typeof LANCAMENTOS !== 'undefined' ? LANCAMENTOS : []).filter(l => l.ref === refAcerto(f)).map(l => Number(l.valor) || 0);
+    return { n: contas.length, contas: contas.reduce((a, v) => a + v, 0), descontos: descontos.reduce((a, v) => a + v, 0) };
+  }
+  // Diferença ainda sem acerto (positivo = falta pagar; negativo = pago a mais). 0 se não pago.
+  function difPaga(f) {
+    const conta = contaDe(f); if (!conta || !pagoEm(f)) return 0;
+    const a = acertosDe(f); return FOLHA.r2(valorFerias(f).liquido - (conta.valor + a.contas - a.descontos));
+  }
+  async function acertoFerias(foto) {
+    const f = FERIAS.find(x => x.id === foto.id); if (!f) return 'Estas férias não existem mais.';
+    if (REAL) await cb().gravou('contas_pagar');
+    const dif = difPaga(f), c = colab(f.colab);
+    if (Math.abs(dif) < 0.01) { redesenhar(); return 'Não há diferença a acertar (alguém já lançou o acerto?).'; }
+    if (dif > 0) {
+      const r = await FOLHA.criarContas([{ chave: `ferias-acerto:${f.id}:${acertosDe(f).n + 1}`, tipo: 'ferias', favorecido: ('Férias · ' + c.nome + ' (acerto)').slice(0, 120),
+        documento: `Acerto férias ${br(f.inicio)}`, unidade: c.unidade, valor: dif, vencimento: hojeISO(), obs: `Diferença do recibo de férias de ${br(f.inicio)} já pago` }]);
+      if (r.erro) return r.erro;
+      avisarMudanca('contas_pagar'); redesenhar(); return '';
+    }
+    const d = new Date(hojeISO() + 'T12:00'); d.setMonth(d.getMonth() + 1, 1);
+    const prox = d.toISOString().slice(0, 7);
+    LANCAMENTOS.push({ id: `l-acerto-ferias-${f.id}-${Date.now().toString(36)}`, comp: prox, colab: c.id, evento: COD_FOLHA.adiantamento, qtd: 0, valor: -dif,
+      obs: `Férias de ${br(f.inicio)} pagas a mais (acerto)`, ref: refAcerto(f), criadoEm: hojeISO() });
+    avisarMudanca('lancamentos'); redesenhar(); return '';
   }
 
   // Contrato de experiência: inclui ou altera (conferindo se ninguém mudou antes)
@@ -233,6 +267,6 @@ const PRAZOS = (() => {
   }
 
   const api = { REAL, NO_BANCO, REGRAS, br, fimDe, voltaDe, prazoAviso, prazoPagar, contaDe, pagoEm, ferias, valorFerias,
-    contratos, contratoDe, experiencia, FASES, avisos, garantir, programarFerias, cancelarFerias, registrarAviso, atualizarValor, salvarContrato, aoGravar: null };
+    contratos, contratoDe, experiencia, FASES, avisos, garantir, programarFerias, cancelarFerias, registrarAviso, atualizarValor, difPaga, acertoFerias, salvarContrato, aoGravar: null };
   return api;
 })();

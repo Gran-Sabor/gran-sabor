@@ -197,7 +197,7 @@ const FIN = (() => {
   async function gravarEmLotes(tabela, linhas, progresso, rotulo) {
     const T = 500;
     for (let i = 0; i < linhas.length; i += T) {
-      const { error } = await db.from(tabela).upsert(linhas.slice(i, i + T), { onConflict: 'chave_importacao' });
+      const { error } = await db.from(tabela).upsert(linhas.slice(i, i + T), { onConflict: 'chave_importacao', ignoreDuplicates: true })   // o que já foi importado (e pode estar pago) não muda;
       if (error) throw new Error(`${rotulo}: ${error.message}`);
       progresso(`${rotulo}: ${numero(Math.min(i + T, linhas.length))} de ${numero(linhas.length)}…`);
     }
@@ -311,7 +311,22 @@ const FIN = (() => {
     return { conferido: true, erros, inicial: centavos(com[0].saldo - com[0].valor), final: com[com.length - 1].saldo };
   }
 
+  // Soma meses a uma data AAAA-MM-DD sem pular mês: 31/01 + 1 mês = 28/02 (ou 29), 31/01 + 2 = 31/03
+  function somaMeses(dataIso, n) {
+    const [a, m, d] = dataIso.split('-').map(Number), alvo = new Date(a, m - 1 + n, 1);
+    const ultimo = new Date(alvo.getFullYear(), alvo.getMonth() + 1, 0).getDate();
+    return iso(alvo.getFullYear(), alvo.getMonth() + 1, Math.min(d, ultimo));
+  }
+  // Saldo de uma conta bancária = saldo inicial + recebido − pago (desde a data do saldo inicial). Uma conta só para tudo.
+  function saldoConta(id, ate = '9999-12-31') {
+    const k = conta(id), desde = k.saldo_inicial_em || '0000-01-01';
+    const ent = L('contas_receber').filter(r => r.conta_bancaria_id === id && r.recebido_em && r.recebido_em >= desde && r.recebido_em <= ate).reduce((s, r) => s + Number(r.valor_recebido || 0), 0);
+    const sai = L('contas_pagar').filter(r => r.conta_bancaria_id === id && r.pago_em && r.pago_em >= desde && r.pago_em <= ate).reduce((s, r) => s + Number(r.valor_pago || 0), 0);
+    return { inicial: Number(k.saldo_inicial || 0), desde: k.saldo_inicial_em || '', entradas: centavos(ent), saidas: centavos(sai), saldo: centavos(Number(k.saldo_inicial || 0) + ent - sai) };
+  }
+
   return {
+    somaMeses, saldoConta,
     usar, garantir, gravou, L, unidades, unidade, unidadePorCodigo, codUnidade, empresaDaUnidade,
     categorias, categoria, nomeCategoria, carregarXlsx, contas, conta, nomeConta, empresaDaConta,
     num, centavos, dataBRIso, lerFluxo, montarFluxo, importarFluxo, lerExtrato, conferirSaldo

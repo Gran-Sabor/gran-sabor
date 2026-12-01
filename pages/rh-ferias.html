@@ -27,13 +27,13 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=20"></script>
+<script src="../assets/js/menu.js?v=21"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=18"></script>
-<script src="../assets/js/folha.js?v=5"></script>
+<script src="../assets/js/folha.js?v=6"></script>
 <script src="../assets/js/escala.js?v=3"></script>
-<script src="../assets/js/prazos-rh.js?v=3"></script>
+<script src="../assets/js/prazos-rh.js?v=4"></script>
 <script src="../assets/js/cadastro.js?v=8"></script>
 <script>
 /* Férias: a situação de cada pessoa, os prazos e os avisos saem de prazos-rh.js (a mesma conta do Início e do sino).
@@ -88,7 +88,7 @@ function desenhar() {
     const fs = FERIAS.filter(f => P.fimDe(f) >= h && naTela(colab(f.colab))).sort((a, b) => a.inicio.localeCompare(b.inicio));
     $('contagem').textContent = `${fs.length} férias`;
     $('tab').innerHTML = `<thead><tr><th>Colaborador</th><th>Início</th><th>Volta</th><th class="num">Dias</th><th>Aviso ao colaborador</th><th class="num">Recibo</th><th>Pagamento</th></tr></thead><tbody>
-      ${fs.map(f => { const c = colab(f.colab), conta = P.contaDe(f), calc = P.valorFerias(f).liquido, p = P.pagoEm(f), dif = conta && !p && Math.abs(conta.valor - calc) >= 0.01;
+      ${fs.map(f => { const c = colab(f.colab), conta = P.contaDe(f), calc = P.valorFerias(f).liquido, p = P.pagoEm(f), dif = conta && (p ? Math.abs(P.difPaga(f)) >= 0.01 : Math.abs(conta.valor - calc) >= 0.01);
         return `<tr data-ferias="${f.id}" tabindex="0"><td><b>${esc(c.nome)}</b> ${etqEmpresa(c.empresa)}</td><td>${br(f.inicio)}</td><td>${br(P.voltaDe(f))}</td>
           <td class="num">${f.dias}${f.abono ? ' + 10 abono' : ''}</td>
           <td>${f.avisoEm ? `<span class="etiqueta completa">entregue ${br(f.avisoEm)}</span>` : f.inicio <= h ? '<span class="sub">—</span>' : `<span class="etiqueta ${P.prazoAviso(f) < h ? 'perigo' : 'pendente'}">até ${br(P.prazoAviso(f))}</span>`}</td>
@@ -161,15 +161,16 @@ function validar(f) {
 function detalhe(fId) {
   const f = FERIAS.find(x => x.id === fId); if (!f) return;
   const foto = JSON.parse(JSON.stringify(f)), c = colab(f.colab), v = P.valorFerias(f), conta = P.contaDe(f), p = P.pagoEm(f), h = hoje();
-  const pode = f.inicio > h && !p, dif = conta && !p && Math.abs(conta.valor - v.liquido) >= 0.01;
+  const pode = f.inicio > h && !p, dif = conta && !p && Math.abs(conta.valor - v.liquido) >= 0.01, difP = P.difPaga(f);
   const w = janela(`Férias · ${c.nome}`, `<p>${br(f.inicio)} a ${br(P.fimDe(f))} (volta ${br(P.voltaDe(f))}) · ${f.dias} dias${f.abono ? ' + 10 de abono' : ''} · ${esc(nomeEmpresa(c.empresa))}</p>
     <table class="tabela"><tbody>
       <tr><td>Aviso ao colaborador</td><td>${f.avisoEm ? `entregue em ${br(f.avisoEm)}` : `entregar até <b>${br(P.prazoAviso(f))}</b>`}</td>
         <td class="num">${f.inicio > h ? `<input type="date" class="campo" id="dtAviso" value="${f.avisoEm || (h < f.inicio ? h : '')}" max="${h}" style="width:140px"> <button type="button" class="btn btn-mini" id="btAviso">${f.avisoEm ? 'Corrigir' : 'Registrar'}</button>${f.avisoEm ? ' <button type="button" class="btn btn-mini" id="btSemAviso">Tirar</button>' : ''}` : ''}</td></tr>
       <tr><td>Recibo (conta a pagar)</td><td>${conta ? reais(conta.valor) : reais(v.liquido)} · ${p ? `pago em ${br(p)}` : `pagar até <b>${br(P.prazoPagar(f))}</b>`}</td>
-        <td class="num">${dif ? `<button type="button" class="btn btn-mini" id="btValor">Passar para ${reais(v.liquido)}</button>` : ''}</td></tr></tbody></table>
+        <td class="num">${dif ? `<button type="button" class="btn btn-mini" id="btValor">Passar para ${reais(v.liquido)}</button>` : Math.abs(difP) >= 0.01 ? `<button type="button" class="btn btn-mini" id="btValor">Lançar acerto</button>` : ''}</td></tr></tbody></table>
     ${dif ? `<div class="aviso">O salário mudou depois de programar: recalculado dá ${reais(v.liquido)}. A conta só muda quando você clicar.</div>` : ''}
-    <div class="form-nota">${p ? 'Recibo pago: para mudar, faça o acerto em Contas a pagar.' : pode ? 'Cancelar tira a conta a pagar do recibo e libera a escala.' : 'Férias em andamento.'}</div>`,
+    ${Math.abs(difP) >= 0.01 ? `<div class="aviso">Recibo já pago, mas o valor recalculado dá ${reais(v.liquido)}. ${difP > 0 ? `Falta pagar ${reais(difP)}: "Lançar acerto" cria uma conta a pagar separada.` : `Foi pago ${reais(-difP)} a mais: "Lançar acerto" desconta na folha do mês que vem (evento 600).`}</div>` : ''}
+    <div class="form-nota">${p ? 'Recibo pago: diferença só entra como acerto visível (conta separada ou desconto na próxima folha).' : pode ? 'Cancelar tira a conta a pagar do recibo e libera a escala.' : 'Férias em andamento.'}</div>`,
     pode ? 'Cancelar férias' : 'Fechar', async () => pode ? P.cancelarFerias(foto) : '');
   const msg = t => { w.querySelector('#fMsg').textContent = t; };
   const acao = async fn => { const e = await fn(); if (e) msg(e); else w.remove(); };

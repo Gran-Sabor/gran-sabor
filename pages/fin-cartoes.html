@@ -10,10 +10,10 @@
 <body>
 <div class="tela">
   <div class="tela-cab"><h1>Conciliação de cartões</h1><span class="sub">Extrato da maquininha × vendas do PDV × taxa do contrato</span>
-    <div class="dir"><span class="etiqueta exemplo" title="Dados fictícios: nada é gravado">exemplo</span>
+    <div class="dir"><span class="etiqueta exemplo" id="etqExemplo" title="Dados fictícios: nada é gravado">exemplo</span>
       <button type="button" class="btn" id="btnExportar">Exportar</button>
       <button type="button" class="btn" id="btnExemplo" title="Gera um extrato de exemplo com algumas diferenças">Extrato de exemplo</button>
-      <label class="btn btn-pri" style="cursor:pointer">Importar extrato (CSV)<input type="file" id="arq" accept=".csv,.txt" class="oculto"></label></div></div>
+      <button type="button" class="btn btn-pri" id="btnImportar">Importar extrato (CSV)</button><input type="file" id="arq" accept=".csv,.txt" class="oculto"></div></div>
   <div id="filtros"></div>
   <div class="abas-tela" id="abas"><button type="button" data-aba="trans" class="ativa">Transações</button><button type="button" data-aba="bandeiras">Por bandeira</button><button type="button" data-aba="contrato">Taxas do contrato</button></div>
   <div id="aviso"></div>
@@ -28,7 +28,7 @@
     <div class="form-nota" style="padding:8px 12px">Exemplo: a Gran Sabor informa a maquininha e as taxas do contrato (débito, crédito à vista e vale-refeição por bandeira).</div></section>
 </div>
 
-<script src="../assets/js/menu.js?v=20"></script>
+<script src="../assets/js/menu.js?v=21"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=18"></script>
@@ -59,7 +59,7 @@ function desenhar() {
   ['trans', 'bandeiras', 'contrato'].forEach((a, i) => $(['painelTrans', 'painelBand', 'painelContrato'][i]).classList.toggle('oculto', aba !== a));
   const { vs, ex, ls } = linhas(), trans = VENDA.transacoesCartao(vs);
   const div = ls.filter(l => l.status !== 'ok'), aMais = ls.reduce((a, l) => a + Math.max(0, l.difTaxa || 0), 0);
-  $('aviso').innerHTML = !ex.length ? `<div class="aviso">Nenhum extrato importado para este período. Baixe o extrato de vendas no site da maquininha (CSV) e use <b>Importar extrato</b>, ou clique em <b>Extrato de exemplo</b> para ver como fica.</div>`
+  $('aviso').innerHTML = !ex.length ? `<div class="aviso">Nenhum extrato importado para este período. Baixe o extrato de vendas no site da maquininha (CSV) e use <b>Importar extrato</b>${TELAS_NO_BANCO ? '' : ', ou clique em <b>Extrato de exemplo</b> para ver como fica'}.</div>`
     : div.length ? `<div class="aviso perigo">${div.length} diferença(s) no período. Taxa cobrada a mais: <b>${reais(aMais)}</b>. ${ajustaveis().length ? `<button type="button" class="btn btn-mini" id="btnAjustar">Ajustar ${ajustaveis().length} título(s) do contas a receber pelo extrato</button>` : ''}</div>`
     : '<div class="aviso">Tudo confere com o contrato neste período.</div>';
   const taxaContrato = trans.reduce((a, t) => a + t.taxa, 0), taxaCobrada = ex.reduce((a, e) => a + e.taxa, 0);
@@ -121,7 +121,7 @@ function extratoExemplo() {
   if (n) EXTRATO_CARTOES.push({ id: 'ex' + Date.now().toString(36) + (++k), ref: '', data: d, unidade: u, empresa: UNIDADE_EMPRESA[u], forma: 'cre', bandeira: 'Visa', nsu: '999001', bruto: 58.4, taxa: VENDA.r2(58.4 * 0.0289), liquido: VENDA.r2(58.4 * 0.9711), previsao: d, situacao: '', obs: '' });
   return n;
 }
-function importarCSV(txt) {
+function importarCSV(txt, u) {
   const lin = txt.replace(/^﻿/, '').split(/\r?\n/).filter(l => l.trim()); if (lin.length < 2) return 'Arquivo vazio.';
   const sep = lin[0].includes(';') ? ';' : ',', cab = lin[0].split(sep).map(c => normalizar(c));
   const col = (...nomes) => cab.findIndex(c => nomes.some(n => c.includes(n)));
@@ -132,7 +132,6 @@ function importarCSV(txt) {
   let k = EXTRATO_CARTOES.length, n = 0;
   lin.slice(1).forEach(l => { const c = l.split(sep).map(x => x.replace(/^"|"$/g, '').trim()); const bruto = num(c[ci.bruto]); if (!(bruto > 0)) return;
     let taxa = num(c[ci.taxa]); if (taxa > 0 && taxa < 20 && String(c[ci.taxa]).includes('%')) taxa = VENDA.r2(bruto * taxa / 100);
-    const u = filtro.unidade || 'loja1';
     EXTRATO_CARTOES.push({ id: 'ex' + Date.now().toString(36) + (++k), ref: '', data: dt(c[ci.data]), unidade: u, empresa: UNIDADE_EMPRESA[u], forma: ci.mod >= 0 ? mod(c[ci.mod]) : 'cre', bandeira: ci.band >= 0 ? c[ci.band] : '—', nsu: ci.nsu >= 0 ? c[ci.nsu].replace(/\D/g, '') : '',
       bruto, taxa, liquido: VENDA.r2(bruto - taxa), previsao: ci.prev >= 0 && c[ci.prev] ? dt(c[ci.prev]) : dt(c[ci.data]), situacao: '', obs: '' }); n++; });
   return n ? '' : 'Nenhuma linha com valor no arquivo.';
@@ -160,9 +159,22 @@ function ajustar() {
 }
 
 /* ---------- Eventos ---------- */
+if (typeof TELAS_NO_BANCO !== 'undefined' && TELAS_NO_BANCO) { $('btnExemplo').classList.add('oculto'); $('etqExemplo').classList.add('oculto'); }   // 4.14: com o banco não há extrato de exemplo
 $('btnExemplo').onclick = () => { const n = extratoExemplo(); desenhar(); avisarMudanca('extrato_cartoes'); if (!n) janela('Extrato de exemplo', '<p>Não há vendas em cartão de caixas fechados neste período (ou o extrato já foi carregado).</p>', 'Entendi', () => {}); };
-$('arq').onchange = e => { const f = e.target.files[0]; if (!f) return; const rd = new FileReader();
-  rd.onload = () => { const erro = importarCSV(rd.result); e.target.value = ''; if (erro) return janela('Importar extrato', `<p>${esc(erro)}</p><p class="sub">Colunas esperadas: data; NSU; bandeira; modalidade; valor bruto; taxa; previsão de pagamento.</p>`, 'Entendi', () => {}); desenhar(); avisarMudanca('extrato_cartoes'); };
+// Revisão 4.14: o extrato é de UM estabelecimento (maquininha de uma loja): a pessoa escolhe a unidade antes do arquivo.
+// Hoje há um extrato só; quando abrir por loja, cada arquivo entra na sua unidade.
+let unImportar = '';
+$('btnImportar').onclick = () => {
+  const lojas = UNIDADES.filter(u => u.id !== 'todas' && (u.tipo ? u.tipo === 'loja' : true));
+  janela('Importar extrato da maquininha', `<label>De qual unidade é este extrato?<select name="un" class="campo" required>${lojas.length > 1 ? '<option value="">Escolha…</option>' : ''}
+    ${lojas.map(u => `<option value="${u.id}"${u.id === filtro.unidade ? ' selected' : ''}>${esc(u.nome)}</option>`).join('')}</select></label>
+    <div class="form-nota">Depois de escolher, selecione o arquivo CSV baixado no site da maquininha.</div>`, 'Escolher arquivo', f => {
+    if (!f.un.value) return 'Escolha a unidade do extrato.';
+    unImportar = f.un.value; setTimeout(() => $('arq').click());
+  });
+};
+$('arq').onchange = e => { const f = e.target.files[0]; if (!f || !unImportar) return; const rd = new FileReader();
+  rd.onload = () => { const erro = importarCSV(rd.result, unImportar); e.target.value = ''; if (erro) return janela('Importar extrato', `<p>${esc(erro)}</p><p class="sub">Colunas esperadas: data; NSU; bandeira; modalidade; valor bruto; taxa; previsão de pagamento.</p>`, 'Entendi', () => {}); desenhar(); avisarMudanca('extrato_cartoes'); };
   rd.readAsText(f, 'utf-8'); };
 $('abas').onclick = e => { const b = e.target.closest('[data-aba]'); if (!b) return; aba = b.dataset.aba; $('abas').querySelectorAll('button').forEach(x => x.classList.toggle('ativa', x === b)); desenhar(); };
 $('selSit').onchange = desenhar;

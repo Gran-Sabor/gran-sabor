@@ -9,7 +9,7 @@
 </head>
 <body>
 <div class="tela">
-  <div class="tela-cab"><h1>Adiantamento salarial</h1><span class="sub">Vale do dia 20 (ou dia útil anterior) · gera as contas a pagar por empresa e desconta sozinho no holerite</span>
+  <div class="tela-cab"><h1>Adiantamento salarial</h1><span class="sub">Vale do dia 20 (ou dia útil anterior) · gera as contas a pagar por unidade e desconta sozinho no holerite</span>
     <div class="dir"><span class="etiqueta exemplo oculto" id="etqExemplo" title="Dados fictícios: nada é gravado">exemplo</span>
       <span class="comp-nav"><button type="button" class="btn btn-ico" id="compAnt" aria-label="Mês anterior">‹</button><b id="compTxt"></b><button type="button" class="btn btn-ico" id="compProx" aria-label="Próximo mês">›</button></span>
       <button type="button" class="btn" id="btnExportar">Exportar</button>
@@ -24,11 +24,11 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=20"></script>
+<script src="../assets/js/menu.js?v=21"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=18"></script>
-<script src="../assets/js/folha.js?v=5"></script>
+<script src="../assets/js/folha.js?v=6"></script>
 <script src="../assets/js/escala.js?v=3"></script>
 <script src="../assets/js/cadastro.js?v=8"></script>
 <script>
@@ -36,7 +36,7 @@
    - 40% do salário, pago no dia 20; se cair em fim de semana ou feriado, no dia útil anterior.
      O líquido é arredondado para cima até o real inteiro (evento 299); no mês desconta só os 40% (evento 600).
    - Quem entrou depois do dia 15 do mês ou está afastado não recebe.
-   - Gerar cria um adiantamento por pessoa e UMA conta a pagar por empresa.
+   - Gerar cria um adiantamento por pessoa e UMA conta a pagar por unidade (categoria vale / adiantamento).
    - Pago = a conta foi paga no contas a pagar (uma fonte só). O holerite desconta o que foi pago. */
 let comp = COMPETENCIA_ATUAL;
 janela.nota = FOLHA_NO_BANCO ? 'Grava no banco e aparece na hora nas outras telas' : 'Exemplo: as alterações somem ao recarregar';
@@ -75,19 +75,20 @@ function desenhar() {
     || '<tr><td colspan="5" class="vazio">Ninguém com esses filtros.</td></tr>'}</tbody>`;
 }
 
+const porUnidade = lista => [...new Set(lista.map(x => x.c.unidade))].sort().map(un => ({ un, ls: lista.filter(x => x.c.unidade === un) }));
 const comDireito = () => COLABORADORES.filter(c => c.ativo).map(c => ({ c, d: FOLHA.adiantamentoDe(c, comp) })).filter(x => x.d.direito);
 function gerar() {
   const lista = comDireito(), foto = JSON.stringify(lista.map(x => [x.c.id, x.d.pagar]));
   janela(`Gerar adiantamentos de ${nomeComp(comp)}`, `
-    <table class="tabela"><thead><tr><th>Empresa</th><th class="num">Pessoas</th><th class="num">Valor</th></tr></thead><tbody>
-    ${EMPRESAS.map(e => { const ls = lista.filter(x => x.c.empresa === e.id); return `<tr><td>${etqEmpresa(e.id)}</td><td class="num">${ls.length}</td><td class="num">${reais(ls.reduce((a, x) => a + x.d.pagar, 0))}</td></tr>`; }).join('')}</tbody></table>
-    <div class="form-nota">Cria uma conta a pagar por empresa com vencimento em ${dataBR(dia() + 'T12:00')} (categoria de salários). Quando ela for paga no financeiro, o desconto entra sozinho no holerite.</div>`, 'Gerar', async () => {
+    <table class="tabela"><thead><tr><th>Unidade</th><th class="num">Pessoas</th><th class="num">Valor</th></tr></thead><tbody>
+    ${porUnidade(lista).map(({ un, ls }) => `<tr><td>${esc(nomeUnidade(un))}</td><td class="num">${ls.length}</td><td class="num">${reais(ls.reduce((a, x) => a + x.d.pagar, 0))}</td></tr>`).join('')}</tbody></table>
+    <div class="form-nota">Cria uma conta a pagar por unidade com vencimento em ${dataBR(dia() + 'T12:00')} (categoria de vale / adiantamento). Quando ela for paga no financeiro, o desconto entra sozinho no holerite.</div>`, 'Gerar', async () => {
     const agora = comDireito();
     if (JSON.stringify(agora.map(x => [x.c.id, x.d.pagar])) !== foto) { desenhar(); return 'O cadastro mudou enquanto a janela estava aberta (salário ou pessoas). Nada foi gerado: confira de novo.'; }
     if (doMes().length) { desenhar(); return 'Os adiantamentos deste mês acabaram de ser gerados em outra tela.'; }
-    const grupos = EMPRESAS.map(e => ({ e, ls: agora.filter(x => x.c.empresa === e.id) })).filter(g => g.ls.length);
-    const r = await FOLHA.criarContas(grupos.map(({ e, ls }) => ({ chave: `adiantamento:${comp}:${e.id}`, tipo: 'salario', favorecido: 'Adiantamento salarial (colaboradores)',
-      documento: `Vale ${nomeComp(comp)} · ${ls.length} pessoa(s)`, unidade: ls[0].c.unidade, valor: ls.reduce((a, x) => a + x.d.pagar, 0), vencimento: dia(),
+    const grupos = porUnidade(agora);
+    const r = await FOLHA.criarContas(grupos.map(({ un, ls }) => ({ chave: `adiantamento:${comp}:${un}`, tipo: 'adiantamento', favorecido: 'Adiantamento salarial (colaboradores)',
+      documento: `Vale ${nomeComp(comp)} · ${ls.length} pessoa(s)`, unidade: un, valor: ls.reduce((a, x) => a + x.d.pagar, 0), vencimento: dia(),
       obs: ls.map(x => `${x.c.nome} ${reais(x.d.pagar)}`).join('; ') })));
     if (r.erro) { desenhar(); return r.erro; }
     grupos.forEach(({ ls }, i) => ls.forEach(x => ADIANTAMENTOS.push({ id: `a${x.c.id}${comp}`, comp, colab: x.c.id, valor: x.d.valor, arred: x.d.arred, pagoEm: null, conta: r.ids[i] })));
@@ -102,7 +103,7 @@ function editar(c) {
   const foto = { ...a };
   janela(`Adiantamento · ${c.nome}`, `<div class="form-grade"><label class="c6">Valor (R$, antes do arredondamento)<input name="valor" class="campo" inputmode="decimal" value="${numero(a.valor, 2)}"></label>
     <label class="c6 marcar"><input type="checkbox" name="tirar"> Não vai receber neste mês</label></div>
-    <div class="form-nota">A conta a pagar da ${esc(nomeEmpresa(c.empresa))} é ajustada junto, para o financeiro pagar o valor certo.</div>`, 'Salvar', async f => {
+    <div class="form-nota">A conta a pagar da unidade ${esc(nomeUnidade(c.unidade))} é ajustada junto, para o financeiro pagar o valor certo.</div>`, 'Salvar', async f => {
     const m = mudouDesde(foto, ADIANTAMENTOS.find(x => x.id === a.id), ['valor', 'arred', 'pagoEm'], 'Este adiantamento'); if (m) return m;
     const conta = FOLHA.conta(a.conta);
     if (conta?.pagoEm) { desenhar(); return 'A conta deste adiantamento já foi paga no financeiro. Nada foi alterado.'; }

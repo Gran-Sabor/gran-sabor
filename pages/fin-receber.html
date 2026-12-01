@@ -42,14 +42,15 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=20"></script>
+<script src="../assets/js/menu.js?v=21"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=18"></script>
 <script src="../assets/js/cadastro.js?v=8"></script>
-<script src="../assets/js/financeiro.js?v=3"></script>
+<script src="../assets/js/financeiro.js?v=4"></script>
 <script>
 const hoje = hojeISO();
+let REAL = false, lendo = false;
 // Mesmos dados de todas as abas (o PDV lança consumo, o acerto entre empresas lança título): nada de cópia própria
 const consumos = CONSUMOS_PJ, fechamentos = FECHAMENTOS_PJ, outros = RECEBER_OUTROS;
 let aba = 'pj', proxNota = 2233;
@@ -63,8 +64,8 @@ const buscaCli = c => [c.nome, c.cnpj, fmtDoc(c.cnpj), nomeUnidade(c.unidade), n
 function titulos() {
   return [
     ...fechamentos.filter(f => f.etapa === 'boleto' || f.etapa === 'pago').map(f => ({ id: f.id, tipo: 'pj', origem: 'Boleto convênio', pagador: cli(f.cliente).nome, doc: cli(f.cliente).cnpj,
-      empresa: f.empresa, unidade: f.unidade, vencimento: f.vencimento, valor: f.valor, recebidoEm: f.pagoEm || null, ref: f.nota })),
-    ...outros.map(r => ({ ...r, tipo: 'outro', doc: '', ref: '' }))
+      empresa: f.empresa, unidade: f.unidade, vencimento: f.vencimento, valor: f.valor, recebidoEm: f.pagoEm || null, ref: f.nota, contaNome: REAL ? FIN.nomeConta(f.conta) : '' })),
+    ...outros.map(r => ({ ...r, tipo: 'outro', doc: '', ref: '', contaNome: REAL && r.recebidoEm ? FIN.nomeConta(r.conta) : '' }))
   ].filter(t => noFiltro(filtro, t) && casaBusca([t.pagador, t.doc, fmtDoc(t.doc), t.origem, t.ref, nomeEmpresa(t.empresa), nomeUnidade(t.unidade), numero(t.valor, 2)].join(' '), filtro.busca))
    .sort((a, b) => a.vencimento.localeCompare(b.vencimento));
 }
@@ -117,11 +118,25 @@ function desenhar() {
     tit.map(t => `<tr data-t="${t.id}"><td class="mono">${dataBR(t.vencimento + 'T12:00')}</td><td><b>${esc(t.pagador)}</b>${t.ref ? `<small class="sub"> ${esc(t.ref)}</small>` : ''}</td><td>${esc(t.origem)}</td>
       <td>${etqEmpresa(t.empresa)} <small class="sub">${esc(nomeUnidade(t.unidade))}</small></td><td class="num">${reais(t.valor)}${t.acerto ? `<br><small class="desce" title="${esc(t.acerto.motivo)}">acerto: era ${reais(t.acerto.de)}</small>` : ''}</td>
       <td>${t.recebidoEm ? '<span class="etiqueta completa">recebido</span>' : t.vencimento < hoje ? '<span class="etiqueta perigo">vencido</span>' : t.vencimento === hoje ? '<span class="etiqueta pendente">hoje</span>' : '<span class="etiqueta">a receber</span>'}</td>
-      <td>${t.recebidoEm ? `<small class="sub">${dataBR(t.recebidoEm + 'T12:00')}</small>` : '<button type="button" class="btn btn-mini" data-receber>Receber</button>'}</td></tr>`).join('')
+      <td>${t.recebidoEm ? `<small class="sub">${dataBR(t.recebidoEm + 'T12:00')}${t.contaNome ? ' · ' + esc(t.contaNome) : ''}</small> <button type="button" class="btn btn-mini" data-estornar title="Desfaz o recebimento (com motivo)">Estornar</button>` : '<button type="button" class="btn btn-mini" data-receber>Receber</button>'}</td></tr>`).join('')
     || '<tr><td colspan="7" class="vazio">Nenhum título com esses filtros.</td></tr>'}</tbody>`;
 }
 
 /* ---------- Ações ---------- */
+// Recebimento entra numa conta bancária (4.6/4.8): sem conta cadastrada não recebe. Sem banco (exemplo) não pede.
+const contasEntrada = () => REAL ? FIN.contas().filter(k => k.ativo) : [];
+const semConta = () => REAL && !contasEntrada().length ? janela('Cadastre a conta bancária', '<p>Para receber, cadastre antes a conta bancária em Cadastros › Contas bancárias: todo recebimento entra numa conta, para o saldo e a conciliação baterem.</p>', 'Entendi', () => {}) : null;
+const campoConta = (atual) => REAL ? `<label class="c4">Conta bancária<select name="conta" class="campo" required>${contasEntrada().length > 1 ? '<option value="">Escolha…</option>' : ''}${contasEntrada().map(k => `<option value="${k.id}"${k.id === atual ? ' selected' : ''}>${esc(k.apelido)}</option>`).join('')}</select></label>` : '';
+function lerRecebimento(fm, valorTitulo) {
+  const data = fm.data.value, valor = FIN.centavos(FIN.num(fm.valor.value)), conta = fm.conta ? fm.conta.value : null;
+  if (!data) return 'Informe a data do recebimento.';
+  if (data > hoje) return 'A data do recebimento não pode ser no futuro.';
+  if (!(valor > 0)) return 'Valor recebido inválido.';
+  if (valor > valorTitulo + 0.005) return `O valor recebido passa do título (${reais(valorTitulo)}). Valor a mais não é recebimento deste título.`;
+  if (REAL && !conta) return 'Escolha a conta bancária em que o dinheiro entrou.';
+  return { data, valor, conta };
+}
+
 function verConsumo(c) {
   const ks = consumos.filter(k => k.cliente === c.id).sort((a, b) => a.data.localeCompare(b.data));
   janela(`${c.nome} · consumo em aberto`, `<div class="rolagem"><table class="tabela"><thead><tr><th>Data</th><th>Comanda</th><th class="num">Refeições</th><th class="num">Valor</th></tr></thead><tbody>${
@@ -155,8 +170,12 @@ function avancar(f) {
       <label class="c4">Valor<input class="campo" value="${numero(f.valor, 2)}" readonly></label><label class="c4">Banco<input class="campo" value="Banco · ${esc(nomeEmpresa(f.empresa))}" readonly></label></div>
       <div class="form-nota">O boleto sai pela conta da mesma empresa que vendeu. Envio por e-mail ao convênio junto com a nota e o extrato do consumo.</div>`,
       'Gerar boleto (simulação)', conferir(fm => { f.etapa = 'boleto'; f.vencimento = fm.venc.value; }));
-  else if (f.etapa === 'boleto') janela('Registrar pagamento', `<div class="form-grade"><label class="c4">Recebido em<input name="data" type="date" class="campo" value="${hoje}"></label>
-      <label class="c4">Valor<input class="campo" value="${numero(f.valor, 2)}" readonly></label></div>`, 'Confirmar', conferir(fm => { f.etapa = 'pago'; f.pagoEm = fm.data.value; }));
+  else if (f.etapa === 'boleto') { const e = semConta(); if (e) return e;
+    janela('Registrar pagamento', `<div class="form-grade"><label class="c4">Recebido em<input name="data" type="date" class="campo" value="${hoje}" max="${hoje}" required></label>
+      <label class="c4">Valor recebido (R$)<input name="valor" class="campo" inputmode="decimal" value="${numero(f.valor, 2)}"></label>${campoConta()}</div>
+      <div class="form-nota">Recebeu menos que o boleto (tarifa do banco)? Informe o valor que entrou: a diferença vira despesa paga na categoria de tarifas, visível em Contas a pagar.</div>`,
+      'Confirmar', fm => { const e = lerRecebimento(fm, f.valor); if (typeof e === 'string') return e;
+        return conferir(() => Object.assign(f, { etapa: 'pago', pagoEm: e.data, valorRecebido: e.valor, conta: e.conta, motivoEstorno: null }))(fm); }); }
 }
 
 $('abas').onclick = e => { const b = e.target.closest('[data-aba]'); if (!b) return; aba = b.dataset.aba; $('abas').querySelectorAll('button').forEach(x => x.classList.toggle('ativa', x === b)); desenhar(); };
@@ -165,14 +184,31 @@ $('tabConsumo').addEventListener('click', e => { const tr = e.target.closest('tr
 $('fechamentos').addEventListener('click', e => { if (!e.target.closest('[data-avancar]')) return; avancar(fechamentos.find(f => f.id === e.target.closest('[data-f]').dataset.f)); });
 $('tabTit').addEventListener('click', e => { if (!e.target.closest('[data-receber]')) return; const id = e.target.closest('tr').dataset.t;
   const f = fechamentos.find(x => x.id === id); if (f) return avancar(f);
-  const r = outros.find(x => x.id === id), foto = { ...r }; janela(`Receber · ${r.pagador}`, `<div class="form-grade"><label class="c4">Recebido em<input name="data" type="date" class="campo" value="${hoje}"></label>
-    <label class="c4">Valor<input name="valor" class="campo" value="${numero(r.valor, 2)}"></label></div><div class="form-nota">Diferença de valor (taxa do cartão ou do app) vai para a categoria "Taxas de cartão e apps".</div>`,
-    'Confirmar', fm => { const m = mudouDesde(foto, outros.find(x => x.id === r.id), ['valor', 'recebidoEm'], 'Este título'); if (m) { desenhar(); return m; }
-      r.recebidoEm = fm.data.value; desenhar(); avisarMudanca('receber_outros'); }); });
+  const r = outros.find(x => x.id === id), foto = { ...r }, sc = semConta(); if (sc) return sc;
+  janela(`Receber · ${r.pagador}`, `<div class="form-grade"><label class="c4">Recebido em<input name="data" type="date" class="campo" value="${hoje}" max="${hoje}" required></label>
+    <label class="c4">Valor recebido (R$)<input name="valor" class="campo" inputmode="decimal" value="${numero(r.valor, 2)}"></label>${campoConta()}</div>
+    <div class="form-nota">Recebeu menos que o título (taxa do cartão ou do app)? Informe o valor que entrou: a diferença vira despesa paga na categoria de taxa (crédito, débito ou outras), visível em Contas a pagar.</div>`,
+    'Confirmar', fm => { const e = lerRecebimento(fm, r.valor); if (typeof e === 'string') return e;
+      const m = mudouDesde(foto, outros.find(x => x.id === r.id), ['valor', 'recebidoEm'], 'Este título'); if (m) { desenhar(); return m; }
+      Object.assign(r, { recebidoEm: e.data, valorRecebido: e.valor, conta: e.conta, motivoEstorno: null }); desenhar(); avisarMudanca('receber_outros'); }); });
+// Estornar o recebimento de um título (PJ ou outro): pede motivo; o banco guarda o histórico e tira a taxa junto
+$('tabTit').addEventListener('click', e => { if (!e.target.closest('[data-estornar]')) return; const id = e.target.closest('tr').dataset.t;
+  const f = fechamentos.find(x => x.id === id), r = f ? null : outros.find(x => x.id === id), t = f || r; if (!t) return;
+  const chave = (f ? 'pj|' : 'titulo|') + id, linha = REAL ? FIN.L('contas_receber').find(x => x.chave_importacao === chave) : null;
+  if (linha && conciliadosRec().has(linha.id)) return janela('Não dá para estornar', '<p>Este recebimento já está conciliado no extrato. Desfaça a conciliação (Financeiro › Conciliação) antes de estornar.</p>', 'Entendi', () => {});
+  const foto = { ...t };
+  janela(`Estornar recebimento · ${f ? cli(f.cliente).nome : r.pagador}`, `<p>Recebido em ${dataBR((f ? f.pagoEm : r.recebidoEm) + 'T12:00')} · ${reais(t.valorRecebido ?? t.valor)}</p>
+    <label>Motivo do estorno<input name="motivo" class="campo" maxlength="300" required placeholder="ex.: lançado na data errada"></label>
+    <div class="form-nota">O título volta para "a receber" e a taxa lançada junto é cancelada. Fica no histórico quem estornou e por quê.</div>`, 'Estornar', fm => {
+    const motivo = fm.motivo.value.trim(); if (motivo.length < 5) return 'Escreva o motivo (pelo menos 5 letras).';
+    const m = mudouDesde(foto, (f ? fechamentos : outros).find(x => x.id === id), f ? ['valor', 'etapa', 'pagoEm'] : ['valor', 'recebidoEm'], 'Este título'); if (m) { desenhar(); return m; }
+    if (f) Object.assign(f, { etapa: 'boleto', pagoEm: null, valorRecebido: null, conta: null, motivoEstorno: motivo });
+    else Object.assign(r, { recebidoEm: null, valorRecebido: null, conta: null, motivoEstorno: motivo });
+    desenhar(); avisarMudanca(f ? 'fechamentos_pj' : 'receber_outros'); }); });
 $('btnExportar').onclick = () => aba === 'rec' ? exportarRec() : aba === 'titulos'
   ? exportarCSV('titulos-a-receber', ['Vencimento', 'Pagador', 'Origem', 'Empresa', 'Unidade', 'Valor', 'Recebido em'], titulos().map(t => [dataBR(t.vencimento + 'T12:00'), t.pagador, t.origem, nomeEmpresa(t.empresa), nomeUnidade(t.unidade), numero(t.valor, 2), t.recebidoEm ? dataBR(t.recebidoEm + 'T12:00') : '']))
   : exportarCSV('fechamentos-pj', ['Cliente', 'CNPJ', 'Empresa', 'Período', 'Refeições', 'Valor', 'Etapa', 'Nota', 'Vencimento'], fechamentos.filter(f => noFiltro(filtro, f)).map(f => [cli(f.cliente).nome, fmtDoc(cli(f.cliente).cnpj), nomeEmpresa(f.empresa), f.periodo, f.refeicoes, numero(f.valor, 2), NOME_ETAPA[f.etapa], f.nota, f.vencimento ? dataBR(f.vencimento + 'T12:00') : '']));
-vigiarDados(['consumos_pj', 'fechamentos_pj', 'receber_outros', 'clientes_pj', 'vendas', 'contas_receber', 'categorias_financeiras', 'contas_bancarias', 'extrato_lancamentos', 'unidades'], desenhar);
+vigiarDados(['consumos_pj', 'fechamentos_pj', 'receber_outros', 'clientes_pj', 'vendas', 'contas_receber', 'categorias_financeiras', 'contas_bancarias', 'extrato_lancamentos', 'estornos_baixa', 'unidades'], desenhar);
 
 /* =====================================================================
    RECEBIMENTOS (banco · tabela contas_receber, ao vivo)
@@ -180,7 +216,6 @@ vigiarDados(['consumos_pj', 'fechamentos_pj', 'receber_outros', 'clientes_pj', '
    cartões, vales, fiado). O valor VENDIDO fica vazio até vir do PDV; dá para
    preencher à mão clicando na linha. A diferença vendido × recebido aparece quando os dois existem.
    ===================================================================== */
-let REAL = false, lendo = false;
 const LIMITE_REC = 400;
 const recDaLinha = r => ({ id: r.id, unidade: FIN.codUnidade(r.unidade_id), empresa: FIN.empresaDaUnidade(r.unidade_id), forma: r.forma, cliente: r.cliente, documento: r.documento,
   vendido: r.valor_vendido == null ? null : Number(r.valor_vendido), valor: Number(r.valor), vencimento: r.vencimento, recebidoEm: r.recebido_em,
@@ -230,25 +265,42 @@ function exportarRec() {
 }
 // Clicar na linha: informar o valor vendido (quando vier do PDV/relatório) ou receber o que está em aberto
 function editarRec(r) {
-  const foto = { ...r }, nota = janela.nota; janela.nota = 'Grava no banco';
+  const foto = { ...r }, nota = janela.nota, doTitulo = r.origem === 'pdv' || r.origem === 'pj'; janela.nota = 'Grava no banco';
+  if (!r.recebidoEm && !doTitulo && REAL && !contasEntrada().length) return semConta();
   setTimeout(() => { janela.nota = nota; });
-  janela(`${r.forma} · ${nomeUnidade(r.unidade)} · ${dataBR(dataRec(r) + 'T12:00')}`, `
+  const w = janela(`${r.forma} · ${nomeUnidade(r.unidade)} · ${dataBR(dataRec(r) + 'T12:00')}`, `
     <div class="form-grade">
       <label class="c4">Valor vendido (R$)<input name="vendido" class="campo" inputmode="decimal" value="${r.vendido == null ? '' : numero(r.vendido, 2)}" placeholder="não informado"></label>
-      <label class="c4">${r.recebidoEm ? 'Recebido (R$)' : 'A receber (R$)'}<input class="campo" value="${numero(r.recebidoEm ? r.recebido : r.valor, 2)}" readonly></label>
-      ${r.recebidoEm ? `<label class="c4">Recebido em<input class="campo" value="${dataBR(r.recebidoEm + 'T12:00')}" readonly></label>`
-        : `<label class="c4">Receber em<input name="data" type="date" class="campo" value="${hoje}"></label>`}
+      <label class="c4">${r.recebidoEm ? 'Recebido (R$)' : 'Valor recebido (R$)'}<input name="valor" class="campo" inputmode="decimal" value="${numero(r.recebidoEm ? r.recebido : r.valor, 2)}"${r.recebidoEm || doTitulo ? ' readonly' : ''}></label>
+      ${r.recebidoEm ? `<label class="c4">Recebido em<input class="campo" value="${dataBR(r.recebidoEm + 'T12:00')}${r.conta ? ' · ' + esc(FIN.nomeConta(r.conta)) : ''}" readonly></label>`
+        : doTitulo ? '' : `<label class="c4">Receber em<input name="data" type="date" class="campo" value="${hoje}" max="${hoje}"></label>${campoConta()}`}
       <label class="c12">Observação<input name="obs" class="campo" maxlength="200" value="${esc(r.obs)}"></label>
-    </div><div class="form-nota">${r.origem === 'fluxo' ? 'Veio do fluxo de caixa: o valor recebido é o da planilha. ' : ''}A diferença entre vendido e recebido (taxa de cartão, vale, fiado) aparece nos indicadores.</div>`,
+    </div><div class="form-nota">${doTitulo ? 'Este lançamento vem de um título (PDV ou convênio): receba ou estorne pela aba Títulos a receber / Faturamento PJ. ' : ''}${r.origem === 'fluxo' ? 'Veio do fluxo de caixa: o valor recebido é o da planilha. ' : ''}A diferença entre vendido e recebido (taxa de cartão, vale, fiado) aparece nos indicadores.</div>
+    ${r.recebidoEm && !doTitulo ? `<div class="form-nota">Recebido por engano? <button type="button" class="btn btn-mini" id="btEstornarRec">Estornar recebimento</button></div>` : ''}`,
   r.recebidoEm ? 'Salvar' : 'Receber', async f => {
     const t = f.vendido.value.trim(), vendido = t === '' ? null : FIN.centavos(FIN.num(t));
     if (t !== '' && !(vendido >= 0)) return 'Valor vendido inválido.';
     const upd = { valor_vendido: vendido, obs: f.obs.value.trim() };
-    if (!r.recebidoEm) Object.assign(upd, { recebido_em: f.data.value, valor_recebido: r.valor });
+    if (!r.recebidoEm && !doTitulo) { const e = lerRecebimento(f, r.valor); if (typeof e === 'string') return e;
+      Object.assign(upd, { recebido_em: e.data, valor_recebido: e.valor, conta_bancaria_id: e.conta }); }
     const { data, error } = await db.from('contas_receber').update(upd).eq('id', r.id).eq('atualizado_em', foto.atualizado_em).select('id');
     if (error) return 'Não foi possível gravar: ' + error.message;
     if (!data.length) { FIN.gravou('contas_receber').then(desenhar); return 'Este lançamento mudou em outra tela enquanto a janela estava aberta. Nada foi feito: feche e confira o valor novo.'; }
     await FIN.gravou('contas_receber'); desenhar();
+  });
+  w?.querySelector('#btEstornarRec')?.addEventListener('click', () => { w.remove(); estornarRec(r); });
+}
+function estornarRec(r) {
+  if (conciliadosRec().has(r.id)) return janela('Não dá para estornar', '<p>Este recebimento já está conciliado no extrato. Desfaça a conciliação antes de estornar.</p>', 'Entendi', () => {});
+  janela(`Estornar recebimento · ${r.forma}`, `<p>Recebido em ${dataBR(r.recebidoEm + 'T12:00')} · ${reais(r.recebido)}${r.conta ? ' · ' + esc(FIN.nomeConta(r.conta)) : ''}</p>
+    <label>Motivo do estorno<input name="motivo" class="campo" maxlength="300" required></label>
+    <div class="form-nota">Volta para "a receber". Fica no histórico quem estornou, o que estava gravado e por quê.</div>`, 'Estornar', async f => {
+    const motivo = f.motivo.value.trim(); if (motivo.length < 5) return 'Escreva o motivo (pelo menos 5 letras).';
+    const atual = FIN.L('contas_receber').find(x => x.id === r.id);
+    if (!atual || atual.atualizado_em !== r.atualizado_em) { desenhar(); return 'Este lançamento mudou em outra tela. Nada foi feito: confira.'; }
+    const { error } = await db.rpc('estornar_recebimento', { p_id: r.id, p_motivo: motivo });
+    await FIN.gravou('contas_receber', 'estornos_baixa'); desenhar();
+    if (error) return 'Não foi possível estornar: ' + error.message;
   });
 }
 $('tabRec').addEventListener('click', e => { const tr = e.target.closest('tr[data-r]'); if (!tr) return; const r = FIN.L('contas_receber').find(x => x.id === tr.dataset.r); if (r) editarRec(recDaLinha(r)); });
@@ -259,13 +311,18 @@ $('arqImportar').onchange = e => { const f = e.target.files[0]; e.target.value =
 (async () => {
   REAL = await FIN.usar();
   if (REAL) {
-    janela.nota = 'Exemplo: nada é gravado';   // convênio PJ ainda é exemplo; recebimentos gravam no banco
-    $('etqExemplo').title = 'Faturamento PJ e títulos ainda são exemplo; Recebimentos vêm do banco';
+    if (TELAS_NO_BANCO) {   // convênio PJ e títulos também estão no banco (espelho) e viram contas a receber pelo gatilho
+      janela.nota = 'Grava no banco'; $('etqExemplo').classList.add('oculto');
+      $('abas').querySelectorAll('small.sub').forEach(x => x.remove());
+    } else {
+      janela.nota = 'Exemplo: nada é gravado';
+      $('etqExemplo').title = 'Faturamento PJ e títulos ainda são exemplo; Recebimentos vêm do banco';
+    }
     $('btnImportar').classList.remove('oculto');
     const b = $('abas').querySelector('[data-aba="rec"]'); b.classList.remove('oculto'); b.click();
     $('kpis').innerHTML = '<div class="kpi"><div class="kpi-tit">Lendo o banco…</div></div>';
     lendo = true;
-    try { await FIN.garantir('contas_receber', 'extrato_lancamentos'); }
+    try { await FIN.garantir('contas_receber', 'extrato_lancamentos', 'estornos_baixa'); }
     catch (e) { $('avisoBanco').innerHTML = `<div class="aviso perigo">Não foi possível ler os recebimentos: ${esc(e.message)}. Atualize a página.</div>`; }
     lendo = false;
   }

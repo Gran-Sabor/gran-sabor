@@ -18,7 +18,8 @@ const TABELAS_BANCO = {
   insumo_codigos: { ordem: 'insumo_id' },
   contas_pagar: { ordem: 'vencimento', incremental: true },
   contas_receber: { ordem: 'vencimento', incremental: true },
-  extrato_lancamentos: { ordem: 'data' },  // dentro do dia, a tela ordena pela coluna ordem
+  extrato_lancamentos: { ordem: 'data' },
+  estornos_baixa: { ordem: 'criado_em' },   // histórico dos estornos de pagamento/recebimento  // dentro do dia, a tela ordena pela coluna ordem
   // RH e escala (pequenas: relê inteiras; nelas se apaga linha, ex.: voltar o dia ao padrão)
   colaboradores: { ordem: 'nome' },   // fonte = 'colaboradores_basico' para quem não tem tela de RH (sem salário, CPF, Pix)
   escala_turnos: { ordem: 'ordem' },

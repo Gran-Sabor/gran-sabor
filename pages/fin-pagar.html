@@ -16,6 +16,9 @@
       <button type="button" class="btn" id="btnExportar">Exportar</button>
       <button type="button" class="btn btn-pri" id="btnNovo">+ Nova conta</button></div></div>
   <div id="filtros"></div>
+  <div class="filtros" id="filtros2" style="margin-top:-4px"><select class="campo" id="fCat" aria-label="Categoria"><option value="">Todas as categorias</option></select>
+    <input class="campo" id="fFav" list="listaFav" placeholder="Favorecido…" aria-label="Favorecido" style="max-width:220px"><datalist id="listaFav"></datalist>
+    <select class="campo" id="fOrigem" aria-label="Origem"><option value="">Todas as origens</option><option value="tela">Lançadas à mão</option><option value="xml">Notas (XML)</option><option value="folha">Folha, férias, rescisão</option><option value="freela">Freelancers</option><option value="fluxo">Fluxo de caixa</option><option value="pdv">Taxas (PDV)</option></select></div>
   <div id="avisoBanco"></div>
   <div class="abas-tela" id="abas">
     <button type="button" data-aba="aberto" class="ativa">Em aberto</button><button type="button" data-aba="vencidas">Vencidas</button>
@@ -34,12 +37,12 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=20"></script>
+<script src="../assets/js/menu.js?v=21"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=18"></script>
 <script src="../assets/js/cadastro.js?v=8"></script>
-<script src="../assets/js/financeiro.js?v=3"></script>
+<script src="../assets/js/financeiro.js?v=4"></script>
 <script>
 /* Contas a pagar. Com o banco: lista da tabela contas_pagar (a mesma para todas as abas, ao vivo).
    Sem o banco: dados de exemplo. A tela nunca guarda cópia: a lista é refeita da origem a cada desenho. */
@@ -49,7 +52,7 @@ const LIMITE = 400;   // linhas desenhadas de uma vez (o resto aparece filtrando
 // Linha do banco → conta da tela (empresa vem da unidade)
 const daLinha = r => ({ id: r.id, favorecido: r.favorecido, documento: r.documento, categoria: r.categoria_id, unidade: FIN.codUnidade(r.unidade_id),
   unidadeId: r.unidade_id, empresa: FIN.empresaDaUnidade(r.unidade_id), valor: Number(r.valor), vencimento: r.vencimento, pagoEm: r.pago_em,
-  valorPago: r.valor_pago == null ? null : Number(r.valor_pago), forma: r.forma, conta: r.conta_bancaria_id, origem: r.origem, obs: r.obs, atualizado_em: r.atualizado_em });
+  valorPago: r.valor_pago == null ? null : Number(r.valor_pago), forma: r.forma, conta: r.conta_bancaria_id, origem: r.origem, obs: r.obs, juros: Number(r.juros || 0), desconto: Number(r.desconto || 0), chave: r.chave_importacao, atualizado_em: r.atualizado_em });
 const contas = () => REAL ? FIN.L('contas_pagar').map(daLinha) : CONTAS_PAGAR;
 const nomeCat = id => REAL ? FIN.nomeCategoria(id) : (CATEGORIAS.find(c => c.id === id) || {}).nome || id;
 const grupoCat = id => REAL ? (FIN.categoria(id).grupo || '') : '';
@@ -59,19 +62,32 @@ const ETQ = { paga: '<span class="etiqueta completa">paga</span>', vencida: '<sp
 const nomeFav = c => c.favorecido ? `<b>${esc(c.favorecido)}</b>` : `<span class="sub" title="O fluxo de caixa não traz o fornecedor">fornecedor não informado</span>`;
 
 const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, periodo: true, placeholder: 'Fornecedor, documento, categoria, valor… (atalho: /)' });
-// Período vale para o vencimento; vencidas aparecem mesmo antes do período
-const noPeriodo = c => (!filtro.de || c.vencimento >= filtro.de || (!c.pagoEm && c.vencimento < hoje)) && (!filtro.ate || c.vencimento <= filtro.ate);
+// Período: conta paga pela data do PAGAMENTO; em aberto pelo vencimento (vencidas aparecem mesmo antes do período)
+const dataRef = c => c.pagoEm || c.vencimento;
+const noPeriodo = c => (!filtro.de || dataRef(c) >= filtro.de || (!c.pagoEm && c.vencimento < hoje)) && (!filtro.ate || dataRef(c) <= filtro.ate);
+const ORIGEM = { tela: 'lançada à mão', xml: 'nota de entrada (XML)', folha: 'folha, férias ou rescisão', freela: 'freelancer', fluxo: 'fluxo de caixa importado', pdv: 'taxa do recebimento (PDV)', pj: 'taxa do convênio PJ' };
+const extra = c => (!$('fCat').value || c.categoria === $('fCat').value) && (!$('fOrigem').value || c.origem === $('fOrigem').value)
+  && (!$('fFav').value.trim() || casaBusca(c.favorecido || '', $('fFav').value));
+const conciliadas = () => REAL ? new Set(FIN.L('extrato_lancamentos').filter(x => x.conta_pagar_id).map(x => x.conta_pagar_id)) : new Set();
 const textoBusca = c => [c.favorecido, c.documento, nomeCat(c.categoria), grupoCat(c.categoria), REAL ? FIN.nomeConta(c.conta) : nomeCentro(c.centro), nomeUnidade(c.unidade), nomeEmpresa(c.empresa), numero(c.valor, 2), dataBR(c.vencimento + 'T12:00')].join(' ');
 
 function filtradas(todas = contas()) {
-  return todas.filter(c => noFiltro(filtro, c) && noPeriodo(c) && casaBusca(textoBusca(c), filtro.busca))
+  return todas.filter(c => noFiltro(filtro, c) && extra(c) && noPeriodo(c) && casaBusca(textoBusca(c), filtro.busca))
     .filter(c => aba === 'todas' || (aba === 'pagas' ? c.pagoEm : aba === 'vencidas' ? situacao(c) === 'vencida' : !c.pagoEm))
     .sort((a, b) => aba === 'pagas' ? (b.pagoEm || '').localeCompare(a.pagoEm || '') : a.vencimento.localeCompare(b.vencimento));
 }
 
+function opcoesFiltros(todas) {
+  const sel = $('fCat'), atual = sel.value, ids = [...new Set(todas.map(c => c.categoria).filter(Boolean))];
+  const lista = ids.map(id => [id, (REAL ? (FIN.categoria(id).codigo || '') + ' ' : '') + nomeCat(id)]).sort((a, b) => a[1].localeCompare(b[1], 'pt-BR', { numeric: true }));
+  const html = '<option value="">Todas as categorias</option>' + lista.map(([id, n]) => `<option value="${esc(id)}"${id === atual ? ' selected' : ''}>${esc(n)}</option>`).join('');
+  if (sel.dataset.h !== html) { sel.innerHTML = html; sel.dataset.h = html; }
+  const favs = [...new Set(todas.map(c => c.favorecido).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR')).slice(0, 500);
+  $('listaFav').innerHTML = favs.map(f => `<option value="${esc(f)}">`).join('');
+}
 function desenhar() {
-  const todas = contas();
-  const base = todas.filter(c => noFiltro(filtro, c) && casaBusca(textoBusca(c), filtro.busca));
+  const todas = contas(); opcoesFiltros(todas);
+  const base = todas.filter(c => noFiltro(filtro, c) && extra(c) && casaBusca(textoBusca(c), filtro.busca)), conc = conciliadas();
   const abertas = base.filter(c => !c.pagoEm);
   const soma = l => l.reduce((a, c) => a + (c.pagoEm ? c.valorPago : c.valor), 0);
   const ate7 = diasDaqui(7), pagasPer = base.filter(c => c.pagoEm && noPeriodo(c));
@@ -84,14 +100,15 @@ function desenhar() {
   ].map(([t, v, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${v}</div><div class="kpi-ctx">${c}</div></div>`).join('');
 
   const v = filtradas(todas), mostra = v.slice(0, LIMITE);
-  $('contagem').textContent = `${numero(v.length)} conta(s) · ${reais(v.reduce((a, c) => a + c.valor, 0))}`;
+  $('contagem').textContent = `${numero(v.length)} conta(s) · ${reais(v.reduce((a, c) => a + (c.pagoEm ? c.valorPago : c.valor), 0))}`;
   const vazio = lendo ? 'Lendo o banco…' : REAL && !todas.length ? 'Nenhuma conta no banco ainda. Clique em <b>Importar fluxo de caixa</b> ou em <b>+ Nova conta</b>.' : 'Nenhuma conta com esses filtros.';
   $('tab').innerHTML = `<thead><tr><th>Vencimento</th><th>Favorecido · documento</th><th>Categoria</th><th>Empresa · unidade</th><th class="num">Valor</th><th>Situação</th><th></th></tr></thead>
   <tbody>${mostra.map(c => `<tr data-id="${c.id}" tabindex="0">
     <td class="mono">${dataBR(c.vencimento + 'T12:00')}</td><td>${nomeFav(c)}<small class="sub"> ${esc(c.documento)}</small></td>
     <td title="${REAL ? 'Grupo: ' + esc(grupoCat(c.categoria)) : 'Centro de custo: ' + esc(nomeCentro(c.centro))}">${esc(nomeCat(c.categoria))}</td>
     <td>${etqEmpresa(c.empresa)} <small class="sub">${esc(nomeUnidade(c.unidade))}</small></td>
-    <td class="num">${reais(c.valor)}</td><td>${ETQ[situacao(c)]}</td>
+    <td class="num">${reais(c.pagoEm ? c.valorPago : c.valor)}${c.pagoEm && (c.juros || c.desconto) ? `<br><small class="sub">${c.juros ? '+ juros ' + reais(c.juros) : ''}${c.desconto ? ' − desc. ' + reais(c.desconto) : ''}</small>` : ''}</td>
+    <td>${ETQ[situacao(c)]}${conc.has(c.id) ? ' <span class="etiqueta completa" title="Ligada a uma linha do extrato">conciliada</span>' : ''}</td>
     <td>${c.pagoEm ? `<small class="sub">${dataBR(c.pagoEm + 'T12:00')}</small>` : '<button type="button" class="btn btn-mini" data-baixar>Pagar</button>'}</td></tr>`).join('')
     || `<tr><td colspan="7" class="vazio">${vazio}</td></tr>`}
     ${v.length > LIMITE ? `<tr><td colspan="7" class="vazio">Mostrando ${LIMITE} de ${numero(v.length)}. Use o período, a unidade ou a busca para ver o resto (o Exportar leva todas).</td></tr>` : ''}</tbody>`;
@@ -112,39 +129,79 @@ const n = x => FIN.num(x) || 0;
 // Contas de saída: as da mesma empresa da conta (ou do grupo, sem unidade)
 const contasSaida = c => FIN.contas().filter(k => k.ativo && (!k.unidade_id || FIN.empresaDaUnidade(k.unidade_id) === c.empresa));
 
-/* ---------- Pagar (baixa) ---------- */
+/* ---------- Pagar (baixa) ----------
+   Com o banco: função pagar_conta (tudo ou nada): conta bancária obrigatória, desconto separado, juros/multa numa conta
+   própria (categoria 9.05 Juros bancários) e baixa parcial (o que falta vira conta "saldo" com o mesmo vencimento). */
 function baixar(c) {
-  const foto = { ...c };
+  const foto = { ...c }, kSaida = REAL ? contasSaida(c) : [];
+  if (REAL && !kSaida.length) return janela('Cadastre a conta bancária', '<p>Para pagar, a conta precisa sair de uma conta bancária. Cadastre a conta em <b>Financeiro › Contas bancárias</b> (com o saldo inicial) e volte aqui.</p>', 'Entendi', () => {});
+  const parcialOk = !c.origem || ['tela', 'xml', 'fluxo'].includes(c.origem);
   const v = janela(`Pagar · ${c.favorecido || nomeCat(c.categoria)}`, `
     <div class="form-grade">
       <label class="c4">Data do pagamento<input name="data" type="date" class="campo" value="${hoje}"></label>
       <label class="c4">Valor da conta<input class="campo" value="${numero(c.valor, 2)}" readonly></label>
-      <label class="c4">Juros / multa (R$)<input name="juros" class="campo" inputmode="decimal" value="${c.vencimento < hoje ? numero(c.valor * 0.02, 2) : '0,00'}"></label>
-      <label class="c4">Desconto (R$)<input name="desc" class="campo" inputmode="decimal" value="0,00"></label>
-      <label class="c4">Forma<select name="forma" class="campo"><option>Pix</option><option>Boleto</option><option>Transferência</option><option>Dinheiro</option><option>Cartão</option></select></label>
-      <label class="c4">Conta de saída<select name="conta" class="campo">${REAL
-        ? (contasSaida(c).map(k => `<option value="${k.id}">${esc(k.apelido)}</option>`).join('') || '<option value="">(cadastre em Contas bancárias)</option>')
+      <label class="c4">Valor pago agora *<input name="valor" class="campo" inputmode="decimal" value="${numero(c.valor, 2)}"${parcialOk ? '' : ' readonly title="Conta gerada pela folha: paga-se o valor inteiro"'}></label>
+      <label class="c4">Desconto obtido (R$)<input name="desc" class="campo" inputmode="decimal" value="0,00"></label>
+      <label class="c4">Juros / multa (R$)<input name="juros" class="campo" inputmode="decimal" value="0,00" title="Entra numa conta separada, na categoria Juros bancários"></label>
+      <label class="c4">Forma<select name="forma" class="campo"><option>Pix</option><option>Boleto</option><option>Transferência</option><option>Dinheiro</option><option>Cartão</option><option>Débito automático</option></select></label>
+      <label class="c6">Conta de saída *<select name="conta" class="campo">${REAL
+        ? (kSaida.length > 1 ? '<option value="">Escolha a conta…</option>' : '') + kSaida.map(k => `<option value="${k.id}">${esc(k.apelido)}</option>`).join('')
         : EMPRESAS.map(e => `<option${e.id === c.empresa ? ' selected' : ''}>Banco · ${esc(e.nome)}</option>`).join('')}</select></label>
     </div><div class="form-nota" id="totalPago"></div>`, 'Confirmar pagamento', async f => {
-    const valorPago = FIN.centavos(c.valor + n(f.juros.value) - n(f.desc.value));
-    if (!(valorPago >= 0)) return 'Confira juros e desconto.';
+    const princ = FIN.centavos(n(f.valor.value)), desc = FIN.centavos(n(f.desc.value)), juros = FIN.centavos(n(f.juros.value));
+    if (!(princ > 0)) return 'Informe o valor pago agora.';
+    if (desc < 0 || juros < 0) return 'Confira juros e desconto.';
+    if (princ + desc > c.valor + 0.004) return 'Valor pago mais desconto passa do valor da conta. Juros e multa vão no campo próprio.';
+    if (!f.data.value) return 'Informe a data do pagamento.';
+    if (REAL && !f.conta.value) return 'Escolha a conta bancária de saída.';
     if (!REAL) {
       // Relê a conta na hora de pagar: se mudou (valor, vencimento, já paga) desde que a janela abriu, não paga
       const mudou = mudouDesde(foto, CONTAS_PAGAR.find(x => x.id === c.id), ['valor', 'vencimento', 'pagoEm', 'favorecido', 'empresa'], 'Esta conta');
       if (mudou) { desenhar(); return mudou; }
-      Object.assign(c, { pagoEm: f.data.value, valorPago, forma: f.forma.value });
+      const resto = FIN.centavos(c.valor - princ - desc);
+      if (resto > 0) CONTAS_PAGAR.push({ ...c, id: c.id + 's' + Date.now().toString(36), valor: resto, documento: (c.documento || '') + ' (saldo)', pagoEm: null, valorPago: null });
+      Object.assign(c, { valor: princ + desc, pagoEm: f.data.value, valorPago: princ, juros, desconto: desc, forma: f.forma.value });
       desenhar(); avisarMudanca('contas_pagar'); return;
     }
-    // Banco: só grava se a conta ainda for exatamente a que estava na tela (ninguém mexeu nela)
-    const { data, error } = await db.from('contas_pagar').update({ pago_em: f.data.value, valor_pago: valorPago, forma: f.forma.value, conta_bancaria_id: f.conta.value || null })
-      .eq('id', c.id).eq('atualizado_em', foto.atualizado_em).is('pago_em', null).select('id');
-    if (error) return 'Não foi possível gravar: ' + error.message;
-    if (!data.length) { FIN.gravou('contas_pagar').then(desenhar); return 'Esta conta mudou (ou já foi paga) enquanto a janela estava aberta. Nada foi feito: feche, confira o valor novo e confirme de novo.'; }
+    // Banco: a função confere que a conta é exatamente a da tela (ninguém mexeu nela) e faz tudo de uma vez
+    const { data, error } = await db.rpc('pagar_conta', { p: { id: c.id, atualizado_em: foto.atualizado_em, data: f.data.value, valor: princ, desconto: desc, juros, forma: f.forma.value, conta: f.conta.value } });
     await FIN.gravou('contas_pagar'); desenhar();
+    if (error) return error.message;
+    if (data && Number(data.saldo) > 0) aviso(`Pagamento parcial: ficou uma conta de ${reais(Number(data.saldo))} em aberto (mesmo vencimento).`);
   });
   const f = v.querySelector('form');
-  const tot = () => { v.querySelector('#totalPago').textContent = `Total pago: ${reais(c.valor + n(f.juros.value) - n(f.desc.value))}. A conta de saída é sempre da mesma empresa da conta.`; };
+  const tot = () => { const princ = n(f.valor.value), resto = FIN.centavos(c.valor - princ - n(f.desc.value)), juros = n(f.juros.value);
+    v.querySelector('#totalPago').innerHTML = `Sai do banco: <b>${reais(princ + juros)}</b>${juros ? ` (juros/multa ${reais(juros)} na categoria Juros bancários)` : ''}.`
+      + (resto > 0.004 ? ` <span class="desce">Pagamento parcial: ${reais(resto)} continuam em aberto numa conta nova.</span>` : '')
+      + (REAL ? ' A conta de saída é da mesma empresa (ou a conta única do grupo).' : ''); };
   f.addEventListener('input', tot); tot();
+}
+function aviso(txt) { $('avisoBanco').innerHTML = `<div class="aviso">${esc(txt)}</div>`; clearTimeout(aviso.t); aviso.t = setTimeout(() => { $('avisoBanco').innerHTML = ''; }, 15000); }
+
+/* ---------- Conta paga: ver e estornar ---------- */
+function verPaga(c) {
+  const conc = conciliadas().has(c.id), est = REAL ? FIN.L('estornos_baixa').filter(x => x.conta_id === c.id) : [];
+  janela(`Paga · ${c.favorecido || nomeCat(c.categoria)}`, `
+    <div class="form-grade">
+      <label class="c4">Pago em<span class="valor-fixo">${dataBR(c.pagoEm + 'T12:00')}</span></label>
+      <label class="c4">Valor pago<span class="valor-fixo">${reais(c.valorPago)}<small>${c.juros ? '+ juros ' + reais(c.juros) + ' ' : ''}${c.desconto ? '− desconto ' + reais(c.desconto) : ''}</small></span></label>
+      <label class="c4">Conta de saída<span class="valor-fixo">${esc(REAL ? FIN.nomeConta(c.conta) || '—' : c.forma || '—')}<small>${esc(c.forma || '')}</small></span></label>
+      <label class="c6">Categoria<span class="valor-fixo">${esc(nomeCat(c.categoria))}</span></label>
+      <label class="c6">Origem<span class="valor-fixo">${esc(ORIGEM[c.origem] || 'lançada à mão')}<small>${esc(c.documento || '')}</small></span></label>
+    </div>
+    ${est.length ? `<div class="form-nota">Já estornada ${est.length}×: ${est.map(x => `${dataBR(x.criado_em)} · ${esc(x.motivo)}`).join(' · ')}</div>` : ''}
+    ${conc ? '<div class="aviso">Este pagamento está conciliado com o extrato. Para estornar, desfaça antes a conciliação (Financeiro › Conciliação bancária).</div>'
+      : `<h3 class="sub-tit">Estornar o pagamento</h3><div class="form-nota">A conta volta para "em aberto" (juros lançados junto são cancelados). Fica no histórico com quem estornou e o motivo.</div>
+      <label>Motivo<input name="motivo" class="campo" maxlength="300" placeholder="Ex.: pago pela conta errada"></label>`}`,
+    conc ? 'Fechar' : 'Estornar pagamento', async f => {
+      if (conc) return;
+      const motivo = f.motivo.value.trim(); if (motivo.length < 5) return 'Escreva o motivo do estorno (pelo menos 5 letras). Para só fechar, use o X.';
+      if (!REAL) { Object.assign(c, { pagoEm: null, valorPago: null, juros: 0, desconto: 0 }); desenhar(); avisarMudanca('contas_pagar'); return; }
+      const { error } = await db.rpc('estornar_pagamento', { p_id: c.id, p_motivo: motivo });
+      await FIN.gravou('contas_pagar', 'estornos_baixa'); desenhar();
+      if (error) return error.message;
+      aviso('Pagamento estornado: a conta voltou para em aberto.');
+    });
 }
 
 /* ---------- Nova conta (com parcelas) e edição ---------- */
@@ -155,7 +212,10 @@ function nova(c) {
   const cats = REAL ? FIN.categorias().filter(k => k.tipo === 'despesa' && (k.ativo || k.id === c.categoria)).sort((a, b) => a.codigo.localeCompare(b.codigo, 'pt-BR', { numeric: true }))
     : CATEGORIAS.filter(k => k.tipo === 'despesa');
   const uns = REAL ? FIN.unidades().filter(u => u.ativo !== false).map(u => ({ id: u.codigo, nome: u.nome })) : UNIDADES.filter(u => u.id !== 'todas');
+  // Conta gerada por outra tela (folha, XML, freelancer…): valor, unidade e categoria só mudam na origem
+  const trava = ed && c.origem && c.origem !== 'tela' && c.origem !== 'fluxo';
   janela(ed ? 'Editar conta' : 'Nova conta a pagar', `
+    ${trava ? `<div class="aviso">Gerada por: <b>${esc(ORIGEM[c.origem] || c.origem)}</b>. Valor, unidade e categoria vêm de lá e só mudam na tela de origem; aqui dá para ajustar vencimento, documento e observação.</div>` : ''}
     <div class="form-grade">
       <label class="c6">Favorecido<input name="favorecido" class="campo" list="listaForn" value="${esc(c.favorecido)}"${REAL ? '' : ' required'}></label>
       <label class="c3">Documento<input name="documento" class="campo" value="${esc(c.documento)}" placeholder="NF, boleto…"></label>
@@ -172,6 +232,7 @@ function nova(c) {
     </div><datalist id="listaForn">${FORNECEDORES.map(f => `<option value="${esc(f.nome)}">`).join('')}</datalist>
     <div class="form-nota">A empresa vem da unidade. Parcelas dividem o valor; "repetir" copia o valor cheio por 12 meses (aluguel, internet…).</div>`,
     'Salvar', async f => {
+      if (trava) { f.valor.value = numero(c.valor, 2); f.unidade.value = c.unidade; f.categoria.value = c.categoria; }
       // Cancelar (nada se exclui): sai das contas e relatórios e fica na tela Cancelados, com quem, quando e o motivo
       if (ed && f.cancelar.checked) {
         const motivo = f.motivo.value.trim();
@@ -197,8 +258,7 @@ function nova(c) {
           Object.assign(c, dados, { valor, vencimento: f.vencimento.value }); desenhar(); return avisarMudanca('contas_pagar'); }
         const rec = f.recorrente.checked, q = rec ? 12 : Math.max(1, +f.parcelas.value || 1);
         for (let i = 0; i < q; i++) {
-          const d = new Date(f.vencimento.value + 'T12:00'); d.setMonth(d.getMonth() + i);
-          CONTAS_PAGAR.push({ ...dados, id: 'n' + Date.now() + i, valor: rec ? valor : +(valor / q).toFixed(2), vencimento: d.toISOString().slice(0, 10), documento: dados.documento + (q > 1 ? ` ${i + 1}/${q}` : '') });
+          CONTAS_PAGAR.push({ ...dados, id: 'n' + Date.now() + i, valor: rec ? valor : +(valor / q).toFixed(2), vencimento: FIN.somaMeses(f.vencimento.value, i), documento: dados.documento + (q > 1 ? ` ${i + 1}/${q}` : '') });
         }
         desenhar(); return avisarMudanca('contas_pagar');
       }
@@ -214,15 +274,15 @@ function nova(c) {
       const rec = f.recorrente.checked, q = rec ? 12 : Math.max(1, +f.parcelas.value || 1);
       const parc = FIN.centavos(valor / q), linhas = [];
       for (let i = 0; i < q; i++) {
-        const d = new Date(f.vencimento.value + 'T12:00'); d.setMonth(d.getMonth() + i);
-        // a última parcela leva a diferença dos centavos
-        linhas.push({ ...dados, valor: rec ? valor : (i === q - 1 ? FIN.centavos(valor - parc * (q - 1)) : parc), vencimento: d.toISOString().slice(0, 10), documento: dados.documento + (q > 1 ? ` ${i + 1}/${q}` : '') });
+        // a última parcela leva a diferença dos centavos; dia 31 vira o último dia do mês (fevereiro não é pulado)
+        linhas.push({ ...dados, valor: rec ? valor : (i === q - 1 ? FIN.centavos(valor - parc * (q - 1)) : parc), vencimento: FIN.somaMeses(f.vencimento.value, i), documento: dados.documento + (q > 1 ? ` ${i + 1}/${q}` : '') });
       }
       const { error } = await db.from('contas_pagar').insert(linhas);
       if (error) return 'Não foi possível gravar: ' + error.message;
       await FIN.gravou('contas_pagar'); desenhar();
     }, v => {
       const f = v.querySelector('form');
+      if (trava) ['valor', 'unidade', 'categoria'].forEach(k => { f[k].disabled = true; f[k].title = 'Muda só na tela de origem'; });
       if (!REAL) {
         const centros = () => { f.centro.innerHTML = CENTROS.filter(x => x.unidade === f.unidade.value).map(x => `<option value="${x.id}"${x.id === c.centro ? ' selected' : ''}>${esc(x.nome)}</option>`).join(''); };
         f.unidade.onchange = centros; centros();
@@ -236,14 +296,15 @@ const acharConta = id => contas().find(x => x.id === id);
 $('btnNovo').onclick = () => nova();
 $('abas').onclick = e => { const b = e.target.closest('[data-aba]'); if (!b) return; aba = b.dataset.aba; $('abas').querySelectorAll('button').forEach(x => x.classList.toggle('ativa', x === b)); desenhar(); };
 $('tab').addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; const c = acharConta(tr.dataset.id); if (!c) return;
-  if (e.target.closest('[data-baixar]')) baixar(c); else if (!c.pagoEm) nova(c); });
+  if (e.target.closest('[data-baixar]')) baixar(c); else if (c.pagoEm) verPaga(c); else nova(c); });
 $('tab').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.closest('tr[data-id]')?.click(); });
 $('btnExportar').onclick = () => exportarCSV('contas-a-pagar', ['Vencimento', 'Favorecido', 'Documento', 'Categoria', REAL ? 'Grupo' : 'Centro de custo', 'Empresa', 'Unidade', 'Valor', 'Situação', 'Pago em', 'Valor pago'],
   filtradas().map(c => [dataBR(c.vencimento + 'T12:00'), c.favorecido, c.documento, nomeCat(c.categoria), REAL ? grupoCat(c.categoria) : nomeCentro(c.centro), nomeEmpresa(c.empresa), nomeUnidade(c.unidade), numero(c.valor, 2), situacao(c), c.pagoEm ? dataBR(c.pagoEm + 'T12:00') : '', c.valorPago != null ? numero(c.valorPago, 2) : '']));
 $('btnImportar').onclick = () => $('arqImportar').click();
 $('arqImportar').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) FIN.importarFluxo(f, msg => { $('avisoBanco').innerHTML = `<div class="aviso">${msg} Veja a aba <b>Pagas</b> (o período começa no mês atual: mude as datas para ver o ano).</div>`; desenhar(); }); };
 // Conta nova vinda do XML, baixa feita em outra aba ou por outra pessoa (banco ao vivo): a lista se atualiza sozinha
-vigiarDados(['contas_pagar', 'categorias', 'categorias_financeiras', 'contas_bancarias', 'unidades', 'centros', 'fornecedores'], desenhar);
+vigiarDados(['contas_pagar', 'categorias', 'categorias_financeiras', 'contas_bancarias', 'unidades', 'centros', 'fornecedores', 'extrato_lancamentos', 'estornos_baixa'], desenhar);
+['fCat', 'fOrigem'].forEach(id => $(id).onchange = desenhar); $('fFav').oninput = desenhar;
 
 (async () => {
   REAL = await FIN.usar();
@@ -252,7 +313,7 @@ vigiarDados(['contas_pagar', 'categorias', 'categorias_financeiras', 'contas_ban
     $('etqExemplo').classList.add('oculto'); $('btnImportar').classList.remove('oculto');
     $('kpis').innerHTML = '<div class="kpi"><div class="kpi-tit">Lendo o banco…</div></div>';
     lendo = true;
-    try { await FIN.garantir('contas_pagar'); }
+    try { await FIN.garantir('contas_pagar', 'extrato_lancamentos', 'estornos_baixa'); }
     catch (e) { $('avisoBanco').innerHTML = `<div class="aviso perigo">Não foi possível ler as contas: ${esc(e.message)}. Atualize a página.</div>`; }
     lendo = false;
   } else if (db) {
