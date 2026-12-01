@@ -15,8 +15,8 @@
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=18"></script>
-<script src="../assets/js/folha.js?v=6"></script>
-<script src="../assets/js/escala.js?v=3"></script>
+<script src="../assets/js/folha.js?v=7"></script>
+<script src="../assets/js/escala.js?v=4"></script>
 <script src="../assets/js/cadastro.js?v=8"></script>
 <script>
 /* Colaboradores: a empresa (CNPJ) que registra vem da unidade. Salário, VT e dependentes alimentam direto a folha,
@@ -35,13 +35,19 @@ const linhaBanco = d => ({ nome: d.nome, matricula: d.matricula, cpf: d.cpf || n
   salario: d.salario, vt: d.vt || 0, optante_vt: !!d.optanteVT, dependentes: d.dependentes || 0, turno: d.turno, situacao: d.situacao, pix: d.pix || '',
   // matrícula no contador e CNPJ de quem registra: só depois que a migração dos holerites do contador chegou ao banco
   ...(COM_CONTADOR() ? { matricula_contador: d.matriculaContador || null, empresa_cnpj: String(d.empresaCnpj || '').replace(/\D/g, '') || null } : {}),
-  ...(COM_FOLHA() ? { filhos_salario_familia: d.filhosSF || 0, cargo_confianca: !!d.cargoConfianca, quebra_caixa: d.quebraCaixa || 0 } : {}) });
+  ...(COM_FOLHA() ? { filhos_salario_familia: d.filhosSF || 0, cargo_confianca: !!d.cargoConfianca, quebra_caixa: d.quebraCaixa || 0 } : {}),
+  ...(COM_CAMPOS_RH() ? { pis: String(d.pis || '').replace(/\D/g, '') || null, cbo: String(d.cbo || '').trim() || null, nascimento: d.nascimento || null, banco: (d.banco || '').trim() } : {}) });
+// PIS, CBO, nascimento e banco (5.12): só depois que a migração do grupo 5 chegou ao banco
+const COM_CAMPOS_RH = () => !REAL || COLABORADORES.some(c => c.temCamposRH);
+// O que falta no cadastro para a folha e o holerite (aviso, nunca bloqueio)
+const faltaFolha = c => [c.semAdmissao && 'admissão', !c.cpf && 'CPF', COM_CAMPOS_RH() && !c.pis && 'PIS', COM_CAMPOS_RH() && !c.cbo && 'CBO',
+  !c.pix && !c.banco && 'Pix ou banco', COM_CONTADOR() && !c.empresaCnpj && 'CNPJ de quem registra', c.vt > 0 && !c.optanteVT && 'VT sem a caixa "optante"'].filter(Boolean);
 const COM_CONTADOR = () => REAL && COLABORADORES.some(c => c.temContador);
 // Campos da folha do contador (salário-família, cargo de confiança, quebra de caixa): sem banco, o exemplo também mostra
 const COM_FOLHA = () => !REAL || COLABORADORES.some(c => c.temFolhaContador);
 
 montarCadastro({
-  titulo: 'Colaboradores', sub: 'Cadastro de funcionários · a empresa que registra vem da unidade',
+  titulo: 'Colaboradores', sub: 'Cadastro de funcionários · a empresa da folha é a do CNPJ que registra (ou a da unidade)',
   novoRotulo: 'Novo colaborador', tituloLista: 'Colaboradores por unidade',
   dados: COLABORADORES, tabela: 'colaboradores', depende: ['ferias', 'escala_turnos', 'unidades'],
   aviso: REAL ? '' : (db ? '<div class="aviso">A tabela de colaboradores ainda não está no banco: a lista abaixo é de exemplo.</div>' : ''),
@@ -58,7 +64,8 @@ montarCadastro({
       csv: l => l.semAdmissao ? '' : dataBR(l.admissao + 'T12:00') },
     { campo: 'salario', titulo: 'Salário', num: true, fmt: v => reais(v), csv: l => numero(l.salario, 2) },
     { campo: 'turno', titulo: 'Turno', fmt: v => esc(TURNOS[v]?.[0] || v) },
-    { campo: 'situacao', titulo: 'Situação', fmt: v => `<span class="etiqueta ${SIT[v]?.[1] || ''}">${SIT[v]?.[0] || v}</span>` }
+    { campo: 'situacao', titulo: 'Situação', fmt: (v, l) => `<span class="etiqueta ${SIT[v]?.[1] || ''}">${SIT[v]?.[0] || v}</span>${v !== 'desligado' && faltaFolha(l).length ? ` <span class="etiqueta pendente" title="Falta para a folha: ${esc(faltaFolha(l).join(', '))}">incompleto</span>` : ''}`,
+      busca: l => (SIT[l.situacao]?.[0] || l.situacao) + (faltaFolha(l).length ? ' incompleto' : '') }
   ],
   kpis: v => {
     const at = v.filter(c => c.situacao !== 'desligado');
@@ -66,27 +73,35 @@ montarCadastro({
       ['Colaboradores', at.length, EMPRESAS.map(e => `${e.nome.replace('Empresa ', 'E')}: ${at.filter(c => c.empresa === e.id).length}`).join(' · ')],
       ['Folha base (salários)', reais(at.reduce((a, c) => a + c.salario, 0)), EMPRESAS.map(e => `${e.nome.replace('Empresa ', 'E')}: ${numero(at.filter(c => c.empresa === e.id).reduce((a, c) => a + c.salario, 0), 0)}`).join(' · ')],
       ['Em férias / afastados', `${at.filter(c => c.situacao === 'ferias').length} / ${at.filter(c => c.situacao === 'afastado').length}`, 'não entram na escala'],
-      ['Sem data de admissão', `<span class="${at.some(c => c.semAdmissao) ? 'desce' : ''}">${at.filter(c => c.semAdmissao).length}</span>`, 'férias e 13º precisam dela']
+      ['Sem data de admissão', `<span class="${at.some(c => c.semAdmissao) ? 'desce' : ''}">${at.filter(c => c.semAdmissao).length}</span>`, 'férias e 13º precisam dela'],
+      ['Cadastro incompleto', `<span class="${at.some(c => faltaFolha(c).length) ? 'desce' : ''}">${at.filter(c => faltaFolha(c).length).length}</span>`, 'CPF, PIS, CBO, Pix, CNPJ, VT · busque "incompleto"']
     ];
   },
   campos: [
     { campo: 'nome', titulo: 'Nome completo', obrig: true, larg: 'c8', max: 80, secao: 'Pessoal' },
     { campo: 'matricula', titulo: 'Matrícula', obrig: true, larg: 'c4', max: 6, somenteLeitura: true, secao: 'Pessoal' },
     { campo: 'cpf', titulo: 'CPF', tipo: 'doc', larg: 'c4', max: 14, secao: 'Pessoal' },
+    ...(COM_CAMPOS_RH() ? [
+      { campo: 'pis', titulo: 'PIS/NIS', larg: 'c4', max: 14, dica: '11 números', secao: 'Pessoal' },
+      { campo: 'nascimento', titulo: 'Nascimento', tipo: 'data', larg: 'c4', secao: 'Pessoal' }] : []),
     { campo: 'dependentes', titulo: 'Dependentes (IR)', tipo: 'numero', larg: 'c4', secao: 'Pessoal' },
     { campo: 'pix', titulo: 'Chave Pix para pagamento', larg: 'c4', max: 80, dica: 'CPF, celular ou e-mail', secao: 'Pessoal' },
+    ...(COM_CAMPOS_RH() ? [{ campo: 'banco', titulo: 'Banco · agência · conta', larg: 'c8', max: 120, dica: 'quando não recebe por Pix', secao: 'Pessoal' }] : []),
     { campo: 'unidade', titulo: 'Unidade', tipo: 'select', opcoes: () => UNIDADES.filter(u => u.id !== 'todas').map(u => [u.id, `${u.nome} · ${nomeEmpresa(UNIDADE_EMPRESA[u.id])}`]), larg: 'c6', secao: 'Contrato' },
     { campo: 'cargo', titulo: 'Cargo', tipo: 'select', opcoes: item => [...Object.entries(CARGOS), ...(item.cargo && !CARGOS[item.cargo] ? [[item.cargo, item.cargo]] : [])], larg: 'c6', secao: 'Contrato' },
+    ...(COM_CAMPOS_RH() ? [{ campo: 'cbo', titulo: 'CBO da função', larg: 'c4', max: 7, dica: 'ex.: 5134-05', secao: 'Contrato' }] : []),
     { campo: campoAdm, titulo: 'Admissão', tipo: 'data', obrig: !REAL, larg: 'c4', secao: 'Contrato' },
     { campo: 'salario', titulo: 'Salário (R$)', tipo: 'dinheiro', obrig: true, larg: 'c4', secao: 'Contrato' },
     { campo: 'turno', titulo: 'Turno padrão', tipo: 'select', opcoes: () => Object.entries(TURNOS).filter(([k]) => k !== 'F').map(([k, [n, h]]) => [k, `${n} ${h}`]), larg: 'c4', secao: 'Contrato' },
     { campo: 'vt', titulo: 'Vale-transporte por dia (R$)', tipo: 'dinheiro', larg: 'c4', dica: '0 = não usa', secao: 'Benefícios' },
-    { campo: 'optanteVT', titulo: 'Optante do VT (desconta até 6%)', tipo: 'check', larg: 'c8', secao: 'Benefícios' },
+    { campo: 'optanteVT', titulo: 'Optante do VT (desconta até 6%) · liga sozinho ao informar o valor', tipo: 'check', larg: 'c8', secao: 'Benefícios' },
     ...(COM_FOLHA() ? [
       { campo: 'filhosSF', titulo: 'Filhos (salário-família)', tipo: 'numero', larg: 'c4', dica: 'até 14 anos', secao: 'Benefícios' },
       { campo: 'quebraCaixa', titulo: 'Quebra de caixa (R$/mês)', tipo: 'dinheiro', larg: 'c4', dica: 'evento 006 · 0 = não recebe', secao: 'Benefícios' },
       { campo: 'cargoConfianca', titulo: 'Cargo de confiança (+40%, evento 330)', tipo: 'check', larg: 'c4', secao: 'Benefícios' }] : []),
-    { campo: 'situacao', titulo: 'Situação', tipo: 'select', opcoes: Object.entries(SIT).map(([k, [n]]) => [k, n]), larg: 'c4', secao: 'Benefícios' },
+    // Desligar só pela Rescisão; férias só pela tela Férias (5.12). Aqui: ativo ou afastado.
+    { campo: 'situacao', titulo: 'Situação', tipo: 'select', opcoes: item => item.situacao === 'desligado' ? [['desligado', 'desligado (pela Rescisão)']]
+      : [['ativo', 'ativo'], ['afastado', 'afastado'], ...(item.situacao === 'ferias' ? [['ferias', 'em férias (antigo)']] : [])], larg: 'c4', secao: 'Benefícios' },
     ...(COM_CONTADOR() ? [
       { campo: 'empresaCnpj', titulo: 'CNPJ da empresa que registra', tipo: 'doc', larg: 'c6', max: 18, dica: 'vem do holerite do contador', secao: 'Contador' },
       { campo: 'matriculaContador', titulo: 'Matrícula no contador', larg: 'c4', max: 10, dica: 'ex.: 000092', secao: 'Contador' }] : [])
@@ -99,7 +114,13 @@ montarCadastro({
     if (d.matriculaContador && !/^\d{1,10}$/.test(d.matriculaContador)) return 'Matrícula no contador: só números.';
     if (!(d.filhosSF >= 0 && d.filhosSF <= 20)) return 'Filhos para o salário-família: de 0 a 20.';
     if (d.cpf && d.cpf.length !== 11) return 'CPF com 11 números (ou deixe em branco).';
-    d.empresa = UNIDADE_EMPRESA[d.unidade]; d.ativo = d.situacao !== 'desligado'; d.matricula = d.matricula || item.matricula; d.dependentes = d.dependentes || 0; d.vt = d.vt || 0; d.filhosSF = d.filhosSF || 0; d.quebraCaixa = d.quebraCaixa || 0;
+    if (d.cpf && typeof cpfValido === 'function' && !cpfValido(d.cpf)) return 'CPF inválido (confira os números).';
+    if (d.pis && String(d.pis).replace(/\D/g, '').length !== 11) return 'PIS com 11 números (ou deixe em branco).';
+    if (d.cbo && !/^\d{4}-?\d{2}$/.test(String(d.cbo).trim())) return 'CBO no formato 0000-00 (ou deixe em branco).';
+    if (item.situacao !== 'desligado' && d.situacao === 'desligado') return 'Para desligar, use a tela Rescisão.';
+    if (item.situacao === 'desligado' && d.situacao !== 'desligado') return 'Para religar, desfaça a rescisão na tela Rescisão.';
+    if (d.vt > 0) d.optanteVT = true;   // 5.6: informou o valor por dia = optante (era a causa do VT que não descontava)
+    d.empresa = (d.empresaCnpj && Object.values(UNIDADE_EMPRESA).includes(String(d.empresaCnpj).replace(/\D/g, '').slice(0, 8))) ? String(d.empresaCnpj).replace(/\D/g, '').slice(0, 8) : UNIDADE_EMPRESA[d.unidade]; d.ativo = d.situacao !== 'desligado'; d.matricula = d.matricula || item.matricula; d.dependentes = d.dependentes || 0; d.vt = d.vt || 0; d.filhosSF = d.filhosSF || 0; d.quebraCaixa = d.quebraCaixa || 0;
     return '';
   },
   gerarId: d => 'c' + d.matricula,
@@ -113,7 +134,7 @@ montarCadastro({
     }
     await casca().dadosBanco.gravou('colaboradores'); return '';
   } : null,
-  rodapeForm: () => 'A empresa que registra é a da unidade. Mudou o salário? Holerite, adiantamento, 13º e férias recalculam sozinhos. Folgas: Configuração da escala.'
+  rodapeForm: () => 'A empresa da folha é a do CNPJ que registra (sem ele, a da unidade). Desligar: tela Rescisão. Mudou o salário? Holerite, adiantamento, 13º e férias recalculam sozinhos. Folgas: Configuração da escala.'
 });
 if (REAL) vigiarDados(['colaboradores'], () => COLABORADORES.forEach(c => c.admissaoInformada = c.semAdmissao ? '' : c.admissao));
 if (REAL) janela.nota = 'Grava no banco';
@@ -147,7 +168,9 @@ function interpretar(regs) {
     const cpf = String(col(r, 'cpf')).replace(/\D/g, ''), turno = String(col(r, 'turno')).trim().toUpperCase(), vt = numBR(col(r, 'vt', 'vale transporte'));
     const erro = !un ? 'unidade não reconhecida' : !(salario > 0) ? 'salário inválido' : admissao === 'inválida' ? 'admissão inválida' : cpf && cpf.length !== 11 ? 'CPF inválido' : '';
     const atual = COLABORADORES.find(c => chave(c.nome) === chave(nome) && c.unidade === un);
-    const d = { nome, unidade: un, cargo, salario, situacao: sit, ...(admissao ? { [campoAdm]: admissao } : {}), ...(cpf ? { cpf } : {}), ...(TURNOS[turno] && turno !== 'F' ? { turno } : {}), ...(vt >= 0 ? { vt, optanteVT: vt > 0 } : {}) };
+    // "desligado" só pela Rescisão e "férias" só pela tela Férias (5.12): a planilha não muda essas situações
+    const sitOk = atual?.situacao === 'desligado' ? 'desligado' : ['desligado', 'ferias'].includes(sit) ? (atual ? atual.situacao : 'ativo') : sit;
+    const d = { nome, unidade: un, cargo, salario, situacao: sitOk, ...(admissao ? { [campoAdm]: admissao } : {}), ...(cpf ? { cpf } : {}), ...(TURNOS[turno] && turno !== 'F' ? { turno } : {}), ...(vt >= 0 ? { vt, optanteVT: vt > 0 } : {}) };
     const muda = atual ? Object.keys(d).filter(k => String(atual[k] ?? '') !== String(d[k] ?? '')) : [];
     return { d, atual, erro, muda, matricula: atual ? atual.matricula : String(++prox).padStart(4, '0') };
   }).filter(Boolean);

@@ -25,10 +25,12 @@
       <button type="button" class="btn btn-pri" id="btnImportar">Importar holerites (PDF)</button></div></div>
   <div id="filtros"></div>
   <div id="aviso"></div>
-  <div class="abas-tela" id="abas"><button type="button" data-aba="pessoas" class="ativa">Comparativo por pessoa</button><button type="button" data-aba="eventos">Por evento</button><button type="button" data-aba="importacoes">Importações</button></div>
+  <div class="abas-tela" id="abas"><button type="button" data-aba="pessoas" class="ativa">Comparativo por pessoa</button><button type="button" data-aba="eventos">Por evento</button><button type="button" data-aba="sistema">Sistema × contador</button><button type="button" data-aba="importacoes">Importações</button></div>
   <section class="kpis" id="kpis"></section>
   <section class="cartao"><div class="cartao-cab"><h2 id="titLista"></h2><span class="dir sub" id="contagem"></span></div>
     <div class="rolagem"><table class="tabela clicavel comp-tab" id="tab"></table></div></section>
+  <div class="form-nota oculto" id="notaSistema">Sistema × contador: a folha que o sistema calcula (cadastro, escala e lançamentos de hoje) ao lado do holerite mensal do contador, evento por evento.
+    Diferença aponta o que corrigir: cadastro (salário, VT, filhos), lançamento esquecido ou regra a ajustar. Meses antigos usam o cadastro de agora.</div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
@@ -38,6 +40,8 @@
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=18"></script>
+<script src="../assets/js/folha.js?v=7"></script>
+<script src="../assets/js/escala.js?v=4"></script>
 <script src="../assets/js/cadastro.js?v=8"></script>
 <script src="../assets/js/financeiro.js?v=4"></script>
 <script src="../assets/js/holerites-pdf.js?v=1"></script>
@@ -66,7 +70,9 @@ const cnpjFmt = s => String(s || '').replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2
 const empresaTxt = cnpj => { const u = L('unidades').find(x => x.cnpj === cnpj); return u ? `${u.nome} (${cnpjFmt(cnpj)})` : `CNPJ ${cnpjFmt(cnpj)}`; };
 const compMes = d => String(d).slice(0, 7);
 const r2 = v => Math.round(v * 100) / 100;
-const chaveNome = s => normalizar(s).replace(/[^a-z0-9]+/g, ' ').trim();
+const PARTICULAS = new Set(['de', 'da', 'do', 'das', 'dos', 'e']);
+// nome para comparar: sem acento, sem pontuação e sem "de/da/do/dos/e" (ex.: "Maria da Silva" = "MARIA SILVA")
+const chaveNome = s => normalizar(s).replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(t => t && !PARTICULAS.has(t)).join(' ');
 const nomeProprio = s => String(s).toLowerCase().replace(/(^|\s)\S/g, x => x.toUpperCase()).replace(/ (De|Da|Do|Das|Dos|E) /g, x => x.toLowerCase());
 const colabDe = id => COLABORADORES.find(c => c.id === id);
 const pessoaChave = h => h.colaborador_id || `${h.cnpj}:${h.matricula_contador}`;
@@ -79,8 +85,9 @@ function holeritesVisiveis(tipo = $('selTipo').value, comBusca = aba !== 'evento
   return L('holerites_contador').filter(h => {
     if (h.tipo !== tipo) return false;
     const c = colabDe(h.colaborador_id);
-    if ((filtro.empresa || filtro.unidade) && !c) return false;
-    if (c && !noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade })) return false;
+    // empresa pelo CNPJ do próprio holerite (raiz): vale também para quem está fora do cadastro (5.7)
+    if (filtro.empresa && filtro.empresa !== String(h.cnpj).slice(0, 8)) return false;
+    if (filtro.unidade && (!c || !noFiltro({ unidade: filtro.unidade }, { empresa: c.empresa, unidade: c.unidade }))) return false;
     return !comBusca || casaBusca([h.nome, c?.nome, h.cargo, h.matricula_contador, c?.matricula].join(' '), filtro.busca);
   });
 }
@@ -104,8 +111,10 @@ function desenhar() {
     ['Fora do cadastro', `<span class="${foraCadastro ? 'desce' : ''}">${foraCadastro}</span>`, 'só no histórico']
   ].map(([t, x, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${x}</div><div class="kpi-ctx">${c}</div></div>`).join('');
   document.querySelectorAll('#abas button').forEach(b => b.classList.toggle('ativa', b.dataset.aba === aba));
-  $('selMedida').classList.toggle('oculto', aba === 'importacoes');
-  ({ pessoas: tabPessoas, eventos: tabEventos, importacoes: tabImportacoes })[aba](hs, comps, med);
+  $('selMedida').classList.toggle('oculto', aba === 'importacoes' || aba === 'sistema');
+  $('selTipo').classList.toggle('oculto', aba === 'sistema');
+  $('notaSistema').classList.toggle('oculto', aba !== 'sistema');
+  ({ pessoas: tabPessoas, eventos: tabEventos, importacoes: tabImportacoes, sistema: tabSistema })[aba](hs, comps, med);
 }
 const strip = h => String(h).replace(/<[^>]*>/g, '');
 
@@ -165,6 +174,42 @@ function tabImportacoes() {
       || '<tr><td colspan="10" class="vazio">Nenhuma folha importada.</td></tr>'}</tbody>`;
 }
 
+/* ---------- Sistema × contador (5.14): a folha calculada ao lado do holerite mensal do contador ---------- */
+let compSis = '';
+function comparar(h) {
+  const c = colabDe(h.colaborador_id), comp = compMes(h.competencia), sis = FOLHA.holerite(c, comp);
+  const evs = {};
+  (h.itens || []).filter(i => i.codigo && i.tipo !== 'informativo').forEach(i => { const e = evs[i.codigo] ||= { codigo: i.codigo, nome: i.nome, tipo: i.tipo, sis: 0, cont: 0 }; e.cont = r2(e.cont + Number(i.valor)); });
+  sis.itens.forEach(i => { const e = evs[i.codigo] ||= { codigo: i.codigo, nome: i.nome, tipo: i.tipo, sis: 0, cont: 0 }; e.sis = r2(e.sis + Number(i.valor)); });
+  const lin = Object.values(evs).map(e => ({ ...e, dif: r2(e.sis - e.cont) })).sort((a, b) => (a.tipo === b.tipo ? 0 : a.tipo === 'provento' ? -1 : 1) || a.codigo.localeCompare(b.codigo));
+  return { c, comp, sis, h, lin, dif: r2(sis.liquido - Number(h.liquido)), difs: lin.filter(e => Math.abs(e.dif) >= 0.01) };
+}
+function tabSistema() {
+  const mensais = holeritesVisiveis('mensal').filter(h => colabDe(h.colaborador_id));
+  const comps = [...new Set(mensais.map(h => compMes(h.competencia)))].sort();
+  if (!comps.includes(compSis)) compSis = comps[comps.length - 1] || '';
+  const cs = mensais.filter(h => compMes(h.competencia) === compSis).map(comparar).sort((a, b) => Math.abs(b.dif) - Math.abs(a.dif) || a.c.nome.localeCompare(b.c.nome, 'pt-BR'));
+  const batem = cs.filter(x => !x.difs.length && Math.abs(x.dif) < 0.01).length;
+  $('titLista').innerHTML = `Sistema × contador · <select class="campo" id="selCompSis" style="height:26px;font-size:12px">${comps.map(c => `<option value="${c}"${c === compSis ? ' selected' : ''}>${nomeComp(c)}</option>`).join('')}</select>`;
+  $('contagem').textContent = cs.length ? `${batem} de ${cs.length} batem` : '';
+  $('selCompSis')?.addEventListener('change', e => { compSis = e.target.value; desenhar(); });
+  $('tab').innerHTML = `<thead><tr><th>Colaborador</th><th class="num">Líquido sistema</th><th class="num">Líquido contador</th><th class="num">Diferença</th><th>Eventos diferentes</th></tr></thead><tbody>
+    ${cs.map(x => `<tr data-cmp="${esc(x.h.id)}" tabindex="0"><td><b>${esc(x.c.nome)}</b> <small class="sub">${esc(nomeUnidade(x.c.unidade))}</small></td>
+      <td class="num">${reais(x.sis.liquido)}</td><td class="num">${reais(x.h.liquido)}</td>
+      <td class="num">${Math.abs(x.dif) >= 0.01 ? `<span class="etiqueta ${Math.abs(x.dif) >= 1 ? 'perigo' : 'pendente'}">${reais(x.dif)}</span>` : '<span class="etiqueta completa">bate</span>'}</td>
+      <td><small>${x.difs.slice(0, 4).map(e => `<span class="mono">${esc(e.codigo)}</span> ${esc(e.nome)} ${reais(e.dif)}`).join(' · ')}${x.difs.length > 4 ? ` · +${x.difs.length - 4}` : ''}</small></td></tr>`).join('')
+      || '<tr><td colspan="5" class="vazio">Nenhum holerite mensal do contador ligado ao cadastro com esses filtros. Importe o PDF do fechamento mensal.</td></tr>'}</tbody>`;
+}
+function detalheSistema(id) {
+  const h = L('holerites_contador').find(x => x.id === id); if (!h || !colabDe(h.colaborador_id)) return;
+  const x = comparar(h);
+  janela(`${x.c.nome} · ${nomeComp(x.comp)} · sistema × contador`, `<div class="rolagem" style="max-height:60vh"><table class="tabela holerite"><thead><tr><th>Evento</th><th class="num">Sistema</th><th class="num">Contador</th><th class="num">Diferença</th></tr></thead><tbody>
+    ${x.lin.map(e => `<tr><td><span class="mono cod">${esc(e.codigo)}</span> ${esc(e.nome)} <small class="sub">${TIPO_EVENTO[e.tipo].toLowerCase()}</small></td><td class="num">${reais(e.sis)}</td><td class="num">${reais(e.cont)}</td>
+      <td class="num">${Math.abs(e.dif) >= 0.01 ? `<span class="desce">${reais(e.dif)}</span>` : '<span class="sub">—</span>'}</td></tr>`).join('')}</tbody>
+    <tfoot><tr><td><b>Líquido</b></td><td class="num"><b>${reais(x.sis.liquido)}</b></td><td class="num"><b>${reais(h.liquido)}</b></td><td class="num"><b>${reais(x.dif)}</b></td></tr></tfoot></table></div>
+    <div class="form-nota">O sistema usa o cadastro, a escala e os lançamentos de agora. Diferença em evento do cadastro (salário, VT, salário-família, cargo de confiança, quebra de caixa): confira o cadastro. Em hora extra, falta ou consumo: confira os lançamentos e a escala do mês.</div>`, 'Fechar', () => '');
+}
+
 /* ---------- Detalhe da pessoa: todos os eventos mês a mês, e ligar ao cadastro ---------- */
 function detalhe(k) {
   const tipo = $('selTipo').value;
@@ -176,7 +221,7 @@ function detalhe(k) {
   const lin = Object.values(evs).sort((a, b) => ordem[a.tipo] - ordem[b.tipo] || a.codigo.localeCompare(b.codigo));
   const total = (rot, campo) => `<tr><td><b>${rot}</b></td>${hs.map(h => `<td class="num"><b>${reais(h[campo])}</b></td>`).join('')}</tr>`;
   let grupo = '';
-  const opcoes = COLABORADORES.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(x => `<option value="${x.id}"${x.id === h0.colaborador_id ? ' selected' : ''}>${esc(x.nome)} · ${esc(nomeUnidade(x.unidade))}</option>`).join('');
+  const opcoes = COLABORADORES.filter(x => x.situacao !== 'desligado' || x.id === h0.colaborador_id || (x.empresaCnpj === h0.cnpj && x.matriculaContador === h0.matricula_contador)).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(x => `<option value="${x.id}"${x.id === h0.colaborador_id ? ' selected' : ''}>${esc(x.nome)} · ${esc(nomeUnidade(x.unidade))}</option>`).join('');
   const corpo = `<div class="sub">${esc(empresaTxt(h0.cnpj))} · matrícula no contador ${esc(h0.matricula_contador)} · ${esc(nomeProprio(h0.cargo))} · admissão ${h0.admissao ? dataBR(h0.admissao + 'T12:00') : '—'} · salário ${reais(h0.salario)}</div>
     <div class="rolagem" style="max-height:52vh;margin-top:6px"><table class="tabela holerite comp-tab"><thead><tr><th>Evento</th>${cols.map(x => `<th class="num">${nomeComp(x)}</th>`).join('')}</tr></thead><tbody>
     ${lin.map(e => { const g = e.tipo !== grupo ? (grupo = e.tipo, `<tr class="grupo"><td colspan="${cols.length + 1}">${TIPO_EVENTO[e.tipo]}s</td></tr>`) : '';
@@ -191,8 +236,20 @@ function detalhe(k) {
     if (novo === (h0.colaborador_id || null)) return '';
     const agora = L('holerites_contador').filter(h => h.cnpj === h0.cnpj && h.matricula_contador === h0.matricula_contador).map(h => h.id + h.atualizado_em).sort().join();
     if (agora !== foto) { desenhar(); return 'Estes holerites mudaram em outra tela enquanto a janela estava aberta. Nada foi gravado: feche e confira.'; }
+    // a mesma pessoa do cadastro não pode ficar com duas matrículas no mesmo CNPJ (nem a matrícula com duas pessoas)
+    const c2 = novo && colabDe(novo);
+    if (c2 && L('holerites_contador').some(h => h.colaborador_id === novo && h.cnpj === h0.cnpj && h.matricula_contador !== h0.matricula_contador))
+      return `${c2.nome} já está ligado a outra matrícula do contador neste CNPJ. Desfaça aquela ligação antes.`;
+    const outro = c2 && COLABORADORES.find(x => x.id !== novo && x.empresaCnpj === h0.cnpj && x.matriculaContador === h0.matricula_contador);
+    if (outro) return `A matrícula ${h0.matricula_contador} já está no cadastro de ${outro.nome}. Corrija aquele cadastro antes.`;
     const { error } = await db.from('holerites_contador').update({ colaborador_id: novo }).eq('cnpj', h0.cnpj).eq('matricula_contador', h0.matricula_contador);
     if (error) return 'Não foi possível gravar: ' + error.message;
+    // ligação manual grava a matrícula do contador e o CNPJ no cadastro (a próxima importação já acha pela matrícula)
+    if (c2 && (c2.matriculaContador !== h0.matricula_contador || c2.empresaCnpj !== h0.cnpj) && c2.temContador) {
+      const { data, error: e2 } = await db.from('colaboradores').update({ matricula_contador: h0.matricula_contador, empresa_cnpj: h0.cnpj }).eq('id', c2.id).eq('atualizado_em', c2.atualizado_em).select('id');
+      await casca().dadosBanco.gravou('colaboradores');
+      if (e2 || !data.length) { await FIN.gravou('holerites_contador'); return `Ligação gravada, mas o cadastro de ${c2.nome} ${e2 ? 'deu erro: ' + e2.message : 'mudou em outra tela'}: a matrícula não foi gravada nele. Grave a ligação de novo.`; }
+    }
     await FIN.gravou('holerites_contador');
   });
 }
@@ -217,12 +274,18 @@ function apagar(k) {
 //    e o holerite mais recente. Toda ligação automática aparece na prévia para conferir e trocar.
 function casarPessoas(pessoas) {
   const usados = new Set(pessoas.filter(p => p.colab).map(p => p.colab)), recente = pessoas.reduce((m, x) => x.comp > m ? x.comp : m, '');
-  const porCodigo = p => COLABORADORES.find(c => c.empresaCnpj === p.cnpj && c.matriculaContador === p.matricula);
-  pessoas.filter(p => !p.colab).forEach(p => { const c = porCodigo(p) || COLABORADORES.find(c => chaveNome(c.nome) === chaveNome(p.nome) && !usados.has(c.id)); if (c) { p.colab = c.id; p.como = 'mesmo nome ou matrícula'; usados.add(c.id); } });
+  // 1) matrícula do contador no mesmo CNPJ (vale até para desligado: é o histórico dele); 2) CPF, quando o PDF traz
+  const soDig = x => String(x || '').replace(/\D/g, '');
+  const porCodigo = p => COLABORADORES.find(c => c.empresaCnpj === p.cnpj && c.matriculaContador === p.matricula && !usados.has(c.id))
+    || (soDig(p.cpf).length === 11 ? COLABORADORES.find(c => soDig(c.cpf) === soDig(p.cpf) && !usados.has(c.id)) : null);
+  pessoas.filter(p => !p.colab).forEach(p => { const c = porCodigo(p); if (c) { p.colab = c.id; p.como = 'pela matrícula do contador / CPF'; usados.add(c.id); } });
+  // 3) pelo nome: só SUGESTÃO (o "atualizar" fica desmarcado) e só entre os não desligados
+  const candidatos = () => COLABORADORES.filter(c => !usados.has(c.id) && c.situacao !== 'desligado');
+  pessoas.filter(p => !p.colab).forEach(p => { const c = candidatos().find(c => chaveNome(c.nome) === chaveNome(p.nome)); if (c) { p.colab = c.id; p.como = 'mesmo nome: confira'; p.porNome = true; usados.add(c.id); } });
   const cands = [];
   pessoas.filter(p => !p.colab).forEach(p => {
     const toks = chaveNome(p.nome).split(' ');
-    COLABORADORES.filter(c => !usados.has(c.id)).forEach(c => {
+    candidatos().forEach(c => {
       const ct = chaveNome(c.nome).split(' ');
       // o cadastro tem só o nome pelo qual a pessoa é chamada: vale o primeiro nome ou um nome do meio (nota menor)
       if (!ct.every(t => toks.includes(t))) return;
@@ -231,7 +294,7 @@ function casarPessoas(pessoas) {
       cands.push({ p, c, primeiro, nota: (primeiro ? 4 : 0) + (cargoDe(p.cargo, c.unidade) === c.cargo ? 2 : 0) + (p.comp === recente ? 1 : 0) + ct.length / 10 });
     });
   });
-  cands.sort((a, b) => b.nota - a.nota).forEach(({ p, c, primeiro }) => { if (p.colab || usados.has(c.id)) return; p.colab = c.id; p.como = primeiro ? 'pelo primeiro nome: confira' : 'por um nome do meio: confira'; usados.add(c.id); });
+  cands.sort((a, b) => b.nota - a.nota).forEach(({ p, c, primeiro }) => { if (p.colab || usados.has(c.id)) return; p.colab = c.id; p.porNome = true; p.como = primeiro ? 'pelo primeiro nome: confira' : 'por um nome do meio: confira'; usados.add(c.id); });
 }
 
 // O que muda no cadastro do colaborador com o holerite mais recente da pessoa
@@ -282,7 +345,7 @@ function previa(plano) {
   const linhaPessoa = (p, i) => { const m = mudancasCadastro(p);
     return `<tr><td><b>${esc(nomeProprio(p.nome))}</b><br><small class="sub">${esc(nomeProprio(p.cargo))} · mat. ${esc(p.matricula)} · ${nomeComp(p.comp)}</small></td>
       <td><select class="campo" data-pessoa="${i}">${opcoes(p.colab)}</select>${p.como ? `<br><small class="sub">${esc(p.como)}</small>` : ''}</td>
-      <td class="mudancas" data-mud="${i}">${p.colab ? (m.length ? `<label class="marcar"><input type="checkbox" data-atualiza="${i}" checked> atualizar</label> ${m.map(x => x.txt).join(' · ')}` : p.maisAntigo ? 'já existe holerite mais novo: o cadastro não muda' : 'cadastro já está igual') : '<span class="sub">entra só no histórico</span>'}</td></tr>`; };
+      <td class="mudancas" data-mud="${i}">${p.colab ? (m.length ? `<label class="marcar"><input type="checkbox" data-atualiza="${i}"${p.porNome ? '' : ' checked'}> atualizar</label> ${m.map(x => x.txt).join(' · ')}` : p.maisAntigo ? 'já existe holerite mais novo: o cadastro não muda' : 'cadastro já está igual') : '<span class="sub">entra só no histórico</span>'}</td></tr>`; };
   return `
     <div class="imp-sec"><h3>1. Arquivos</h3><table class="tabela"><thead><tr><th>Arquivo</th><th>Folha</th><th class="so-largo">Empresa</th><th class="num">Holerites</th><th>Conferência</th></tr></thead><tbody>
       ${docs.map(d => `<tr><td>${esc(d.arquivo)}</td><td>${d.erro ? `<span class="etiqueta perigo">${esc(d.erro)}</span>` : `${TIPOS[d.tipo]} ${nomeComp(d.comp)}`}</td><td class="so-largo">${d.cnpj ? esc(empresaTxt(d.cnpj)) : ''}</td>
@@ -292,7 +355,7 @@ function previa(plano) {
       <div class="form-nota">Entram como "a revisar": depois confira as incidências e a categoria financeira em RH › Eventos da folha.</div>` : '<div class="sub">Todos os códigos já estão no cadastro.</div>'}</div>
     <div class="imp-sec"><h3>3. Colaboradores (${pessoas.length})</h3><div class="rolagem" style="max-height:38vh"><table class="tabela imp-tab"><thead><tr><th>No PDF</th><th>No cadastro</th><th>O que muda no cadastro</th></tr></thead><tbody>
       ${pessoas.map(linhaPessoa).join('')}</tbody></table></div>
-      <div class="form-nota">O cadastro recebe o dado do holerite mais recente de cada pessoa. Ligações "pelo primeiro nome" precisam de conferência. Situação (ativo/desligado) não muda por aqui.</div></div>
+      <div class="form-nota">O cadastro recebe o dado do holerite mais recente de cada pessoa. Ligação pela matrícula do contador (ou CPF) já vem marcada; ligação pelo nome é só sugestão: confira e marque "atualizar" para gravar a matrícula e o CNPJ no cadastro. Desligados não entram nas sugestões. Situação (ativo/desligado) não muda por aqui.</div></div>
     <div class="imp-sec"><h3>4. Holerites</h3><div class="sub">${holerites.length} holerite(s): ${holerites.filter(x => !x.existe).length} novo(s), ${holerites.filter(x => x.existe).length} substituem o que já foi importado.</div></div>`;
 }
 
@@ -339,7 +402,7 @@ $('btnImportar').onclick = () => {
   });
   const fotoCadastro = () => COLABORADORES.map(c => c.id + c.atualizado_em).sort().join() + '|' + L('eventos_folha').map(e => e.codigo).sort().join();
   function ligarPrevia() {
-    v.querySelectorAll('[data-pessoa]').forEach(s => s.onchange = () => { const i = +s.dataset.pessoa, p = plano.pessoas[i]; p.colab = s.value || null; p.como = p.colab ? 'escolhido por você' : '';
+    v.querySelectorAll('[data-pessoa]').forEach(s => s.onchange = () => { const i = +s.dataset.pessoa, p = plano.pessoas[i]; p.colab = s.value || null; p.como = p.colab ? 'escolhido por você' : ''; p.porNome = false;
       const m = mudancasCadastro(p); v.querySelector(`[data-mud="${i}"]`).innerHTML = p.colab ? (m.length ? `<label class="marcar"><input type="checkbox" data-atualiza="${i}" checked> atualizar</label> ${m.map(x => x.txt).join(' · ')}` : 'cadastro já está igual') : '<span class="sub">entra só no histórico</span>'; });
   }
   v.querySelector('[name=arq]').onchange = async e => {
@@ -360,13 +423,14 @@ $('btnImportar').onclick = () => {
 /* ---------- Eventos da tela ---------- */
 $('abas').onclick = e => { const b = e.target.closest('[data-aba]'); if (b) { aba = b.dataset.aba; desenhar(); } };
 $('selTipo').onchange = desenhar; $('selMedida').onchange = desenhar;
-$('tab').onclick = e => { const a = e.target.closest('[data-apagar]'); if (a) return apagar(a.dataset.apagar); const tr = e.target.closest('tr[data-p]'); if (tr) detalhe(tr.dataset.p); };
-$('tab').onkeydown = e => { if (e.key === 'Enter') e.target.closest('tr[data-p]')?.click(); };
+$('tab').onclick = e => { const a = e.target.closest('[data-apagar]'); if (a) return apagar(a.dataset.apagar); const s = e.target.closest('tr[data-cmp]'); if (s) return detalheSistema(s.dataset.cmp);
+  const tr = e.target.closest('tr[data-p]'); if (tr) detalhe(tr.dataset.p); };
+$('tab').onkeydown = e => { if (e.key === 'Enter') e.target.closest('tr[data-p],tr[data-cmp]')?.click(); };
 $('btnExportar').onclick = () => exportarCSV(`holerites-contador-${$('selTipo').value}`, ['Competência', 'Tipo', 'CNPJ', 'Matrícula contador', 'Nome', 'Colaborador no cadastro', 'Cargo', 'Código', 'Evento', 'Tipo do evento', 'Referência', 'Valor'],
   holeritesVisiveis().sort((a, b) => a.competencia.localeCompare(b.competencia) || a.nome.localeCompare(b.nome)).flatMap(h => (h.itens || []).map(i => [nomeComp(compMes(h.competencia)), TIPOS[h.tipo], cnpjFmt(h.cnpj), h.matricula_contador, h.nome,
     colabDe(h.colaborador_id)?.nome || '', h.cargo, i.codigo || '', i.nome, TIPO_EVENTO[i.tipo], i.ref == null ? '' : numero(i.ref, 2), numero(i.valor, 2)])));
 // Importação, ligação ou cadastro mudado em outra aba (ou outro computador): redesenha sozinha
-vigiarDados(['holerites_contador', 'eventos_folha', 'colaboradores', 'unidades'], desenhar);
+vigiarDados(['holerites_contador', 'eventos_folha', 'colaboradores', 'unidades', 'lancamentos', 'escala_dias', 'escala_padrao', 'adiantamentos', 'ferias', 'feriados'], desenhar);
 
 (async () => {
   REAL = await FIN.usar() && await FIN.garantir('eventos_folha', 'holerites_contador').then(() => true).catch(() => false);

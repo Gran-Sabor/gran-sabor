@@ -26,7 +26,8 @@ const CUSTO = (() => {
   function diasEscala(c, comp) {
     const t = { trabalhados: 0, faltas: 0, atestados: 0, abonadas: 0, ferias: 0, folgas: 0 };
     if (typeof ESC === 'undefined') return t;
-    diasDoMes(comp).forEach(d => { const r = ESC.dia(c, d);
+    const p = FOLHA.periodoNoMes(c, comp); if (!p) return t;          // só os dias dentro do contrato (admissão até a saída) (5.9)
+    diasDoMes(comp).slice(p.ini - 1, p.ult).forEach(d => { const r = ESC.dia(c, d);
       if (r.tipo === 'turno') t.trabalhados++; else if (r.tipo === 'falta') t.faltas++;
       else if (r.tipo === 'atestado') t.atestados++; else if (r.tipo === 'abonada') t.abonadas++;
       else if (r.tipo === 'ferias') t.ferias++; else if (r.tipo === 'folga') t.folgas++; });
@@ -56,7 +57,7 @@ const CUSTO = (() => {
     const baseProv = h.afastado ? 0 : diaria * h.dias;           // 1/12 de 13º e 1/12 de férias + 1/3 por mês
     const prov13 = r2(baseProv / 12), provFerias = r2(baseProv / 12 * 4 / 3);
     const encProvisoes = r2((prov13 + provFerias) * (FGTS + aliq));
-    const vtEmpresa = c.optanteVT ? r2(Math.max(0, c.vt * trabalhados - soma([COD_FOLHA.vt]))) : 0;
+    const vtEmpresa = (c.optanteVT || c.vt > 0) ? r2(Math.max(0, c.vt * trabalhados - soma([COD_FOLHA.vt]))) : 0;
     const cobertura = typeof ESC === 'undefined' ? [] : ESC.diarias().filter(x => x.cobre_colaborador_id === c.id && x.data.slice(0, 7) === comp && ESC.valeDiaria(x));
     const freelancer = r2(cobertura.reduce((a, x) => a + Number(x.valor || 0), 0));
 
@@ -79,7 +80,8 @@ const CUSTO = (() => {
   }
 
   /* Todos os colaboradores de uma competência (filtro opcional) */
-  const competencia = (comp, filtro = () => true) => COLABORADORES.filter(c => filtro(c)).map(c => mes(c, comp)).filter(Boolean);
+  // Desligado conta até o mês da saída (mes() devolve null depois dela: o holerite fica sem dias)
+  const competencia = (comp, filtro = () => true) => COLABORADORES.filter(c => filtro(c) && !(c.demissao && c.demissao < comp + '-01')).map(c => mes(c, comp)).filter(Boolean);
 
   /* Soma de uma lista de custos (para totais por empresa, unidade ou período) */
   const CAMPOS = ['salario', 'inssPatronal', 'fgts', 'encargos', 'prov13', 'provFerias', 'encProvisoes', 'provisoes', 'vtEmpresa', 'freelancer', 'total',

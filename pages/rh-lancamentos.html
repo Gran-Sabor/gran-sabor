@@ -28,8 +28,8 @@
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=18"></script>
-<script src="../assets/js/folha.js?v=6"></script>
-<script src="../assets/js/escala.js?v=3"></script>
+<script src="../assets/js/folha.js?v=7"></script>
+<script src="../assets/js/escala.js?v=4"></script>
 <script src="../assets/js/cadastro.js?v=8"></script>
 <script>
 /* Regras (exemplo):
@@ -46,11 +46,12 @@ const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, placeholder: 'Col
 // Eventos com tela própria NÃO se lançam aqui (senão desconta ou paga duas vezes):
 const TELA_PROPRIA = { [C.consumo]: ['consumo_interno', 'RH › Consumo interno'], [C.faltas]: ['escala', 'Escala (marcar falta no dia)'],
   [C.quebraCaixa]: ['colaboradores', 'cadastro do colaborador (valor fixo do mês)'], [C.adiantamento]: ['adiantamento', 'Adiantamento salarial'] };
-const MANUAIS = () => EVENTOS.filter(e => !TELA_PROPRIA[e.codigo] && ['horas', 'dias', 'valor'].includes(e.forma)).map(e => FOLHA.evento(e.codigo)).filter(e => e.ativo);
+// inclui os eventos novos do contador (cadastro RH › Eventos, forma horas/dias/valor)
+const MANUAIS = () => FOLHA.codigosEventos().filter(cod => !TELA_PROPRIA[cod]).map(cod => FOLHA.evento(cod)).filter(e => e.ativo && ['horas', 'dias', 'valor'].includes(e.forma));
 const ev = cod => FOLHA.evento(cod);
 const fechada = () => FECHAMENTOS_FOLHA.find(f => f.comp === comp && !f.reabertaEm);
 const doFiltro = l => { const c = colab(l.colab); return noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) &&
-  casaBusca([c.nome, c.matricula, CARGOS[c.cargo], ev(l.evento).nome, l.evento, l.obs].join(' '), filtro.busca); };
+  casaBusca([c.nome, c.matricula, (CARGOS[c.cargo] || c.cargo || ""), ev(l.evento).nome, l.evento, l.obs].join(' '), filtro.busca); };
 const qtdTxt = l => { const f = ev(l.evento).forma; return f === 'horas' ? `${numero(l.qtd, 1)} h` : f === 'dias' ? `${numero(l.qtd)} d` : '—'; };
 
 function desenhar() {

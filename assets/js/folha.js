@@ -47,9 +47,15 @@ const FOLHA = (() => {
   /* ---------- Eventos: cadastro do banco (RH › Eventos) por cima do padrão ---------- */
   const cb = () => { try { return casca().dadosBanco || null; } catch { return null; } };
   const doBanco = cod => { try { return (RH_DO_BANCO && cb()?.lista('eventos_folha').find(r => r.codigo === cod)) || null; } catch { return null; } };
+  // Todos os códigos conhecidos: os do sistema + os novos do cadastro de eventos (banco)
+  const codigosEventos = () => [...new Set([...(typeof EVENTOS !== 'undefined' ? EVENTOS.map(e => e.codigo) : []),
+    ...(RH_DO_BANCO ? (cb()?.lista('eventos_folha') || []).map(e => e.codigo) : [])])].sort();
   function evento(cod) {
-    const p = (typeof EVENTOS !== 'undefined' && EVENTOS.find(e => e.codigo === cod)) || { codigo: cod, nome: cod, tipo: 'provento', forma: 'valor', inss: true, fgts: true, irrf: true, ativo: true };
-    const b = doBanco(cod); if (!b) return p;
+    const fixo = typeof EVENTOS !== 'undefined' && EVENTOS.find(e => e.codigo === cod);
+    const b = doBanco(cod);
+    // Evento novo do contador (só no cadastro RH › Eventos): tipo e forma vêm de lá (5.14)
+    const p = fixo || { codigo: cod, nome: cod, tipo: b?.tipo || 'provento', forma: b?.forma || 'valor', inss: true, fgts: true, irrf: true, ativo: true };
+    if (!b) return p;
     // Nome e situação vêm do cadastro; incidências só depois de "revisado" (o PDF não traz incidência)
     return { ...p, nome: b.nome || p.nome, ativo: b.ativo !== false, categoria: b.categoria_financeira_id || null,
       ...(b.revisado ? { tipo: b.tipo, inss: !!b.inss, fgts: !!b.fgts, irrf: !!b.irrf } : {}) };
@@ -85,24 +91,56 @@ const FOLHA = (() => {
       default: return r2(l.valor || 0);
     }
   }
-  // Dias trabalhados no mês (admissão no meio do mês = proporcional)
-  function diasNoMes(c, comp) {
-    const fim = diasDoMes(comp);
-    if (c.admissao > `${comp}-${fim}`) return 0;
-    return c.admissao.slice(0, 7) === comp ? Math.min(30, fim - Number(c.admissao.slice(8)) + 1) : 30;
+  // Período do contrato dentro do mês: admissão e demissão (ou a data de saída da rescisão, opção "ate")
+  const isoDia = (comp, d) => `${comp}-${String(d).padStart(2, '0')}`;
+  function periodoNoMes(c, comp, ate) {
+    const fim = diasDoMes(comp), saida = ate || c.demissao || '';
+    if (c.admissao > isoDia(comp, fim) || (saida && saida < isoDia(comp, 1))) return null;
+    const ini = c.admissao.slice(0, 7) === comp ? Number(c.admissao.slice(8)) : 1;
+    const ult = saida && saida.slice(0, 7) === comp ? Number(saida.slice(8)) : fim;
+    return ult < ini ? null : { ini, ult, fim };
+  }
+  // Dias do mês comercial (30) dentro do contrato: admissão no meio = fim − dia + 1; saída no meio = dias até a saída (5.9 e 5.10)
+  function diasNoMes(c, comp, ate) {
+    const p = periodoNoMes(c, comp, ate); if (!p) return 0;
+    if (p.ini === 1 && p.ult === p.fim) return 30;
+    return Math.min(30, p.ult - p.ini + 1);
+  }
+  // Dias de férias do mês (5.1): as férias vêm da contabilidade (recibo à parte); o holerite do mês paga só os outros dias
+  function diasFeriasNoMes(c, comp, ate) {
+    const p = periodoNoMes(c, comp, ate); if (!p || typeof FERIAS === 'undefined') return 0;
+    let n = 0;
+    for (let d = p.ini; d <= p.ult; d++) { if (d === 31) continue;   // mês comercial: o dia 31 não conta
+      const iso = isoDia(comp, d); if (FERIAS.some(f => f.colab === c.id && iso >= f.inicio && iso <= somaDias(f.inicio, f.dias - 1))) n++; }
+    return n;
+  }
+  // Dias trabalhados pela ESCALA (turno) no período: base do vale-transporte (5.6), aqui e no custo por colaborador
+  function diasTrabalhados(c, comp, ate) {
+    const p = periodoNoMes(c, comp, ate); if (!p) return 0;
+    if (typeof ESC === 'undefined' || !ESC.dia) return Math.round(calendario(comp).uteis * (diasNoMes(c, comp, ate) - diasFeriasNoMes(c, comp, ate)) / 30);
+    let n = 0; for (let d = p.ini; d <= p.ult; d++) if (ESC.dia(c, isoDia(comp, d)).tipo === 'turno') n++;
+    return n;
+  }
+  // Vale-transporte (510): 6% do salário dos dias pagos, limitado ao custo do vale nos dias trabalhados. Uma conta só (folha, rescisão, custos).
+  function descontoVT(c, comp, salDias, ate) {
+    if (!(c.optanteVT || c.vt > 0) || !(salDias > 0)) return 0;
+    const seis = c.salario / 30 * salDias * 0.06;
+    return r2(c.vt > 0 ? Math.min(seis, c.vt * diasTrabalhados(c, comp, ate)) : seis);
   }
   const HORAS = [C.he50, C.he100, C.noturno];
 
   /* Holerite de UM colaborador numa competência, no formato do holerite do contador. Lê tudo da origem (nada de cópia). */
-  function holerite(c, comp) {
+  function holerite(c, comp, opc = {}) {
     const itens = [], add = (cod, ref, valor) => { if (Math.abs(valor) >= 0.005) itens.push({ ...pick(evento(cod)), ref, valor: r2(valor) }); };
     const pick = e => ({ codigo: e.codigo, nome: e.nome, tipo: e.tipo, inss: e.inss, fgts: e.fgts, irrf: e.irrf });
-    const dias = diasNoMes(c, comp), cal = calendario(comp);
+    const dias = diasNoMes(c, comp, opc.ate), cal = calendario(comp);
     if (!dias || c.situacao === 'afastado') return { colab: c, comp, itens: [], dias, bruto: 0, descontos: 0, liquido: 0, fgts: 0, baseInss: 0, afastado: c.situacao === 'afastado' };
-    const salMes = r2(c.salario / 30 * dias);
-    add(C.salario, `${dias} d`, salMes);
-    if (c.cargoConfianca) add(C.cargoConfianca, `${PARAM.cargoConfiancaPct}%`, c.salario * PARAM.cargoConfiancaPct / 100 / 30 * dias);
-    if (c.quebraCaixa > 0) add(C.quebraCaixa, '', c.quebraCaixa);
+    // Férias do mês saem daqui (o recibo de férias é da contabilidade e é pago à parte): sem isso, os dias são pagos duas vezes
+    const diasFerias = diasFeriasNoMes(c, comp, opc.ate), salDias = Math.max(0, dias - diasFerias);
+    const salMes = r2(c.salario / 30 * salDias);
+    add(C.salario, `${salDias} d`, salMes);
+    if (c.cargoConfianca) add(C.cargoConfianca, `${PARAM.cargoConfiancaPct}%`, c.salario * PARAM.cargoConfiancaPct / 100 / 30 * salDias);
+    if (c.quebraCaixa > 0) add(C.quebraCaixa, salDias < 30 ? `${salDias} d` : '', c.quebraCaixa / 30 * salDias);
     const lancs = LANCAMENTOS.filter(l => l.comp === comp && l.colab === c.id);
     let he = 0, faltas = 0;
     // Consumo interno (559): uma linha só no holerite com a soma do mês; o detalhe fica em RH › Consumo interno
@@ -127,18 +165,19 @@ const FOLHA = (() => {
     if (c.filhosSF > 0 && baseInss <= PARAM.salarioFamilia.limite) add(C.salarioFamilia, `${c.filhosSF}`, PARAM.salarioFamilia.cota * c.filhosSF);
     const vInss = inss(baseInss); add(C.inss, '', vInss);
     const vIr = irrf(baseIr, vInss, c.dependentes); add(C.irrf, `${c.dependentes} dep.`, vIr);
-    // Vale-transporte: 6% do salário do mês (limitado ao custo do vale, se informado no cadastro)
-    if (c.optanteVT) add(C.vt, '6%', c.vt > 0 ? Math.min(salMes * 0.06, c.vt * cal.uteis * dias / 30) : salMes * 0.06);
+    // Vale-transporte: 6% do salário dos dias pagos, limitado ao custo do vale nos dias trabalhados da escala
+    add(C.vt, '6%', descontoVT(c, comp, salDias, opc.ate));
     const adi = ADIANTAMENTOS.filter(a => a.comp === comp && a.colab === c.id && adiantamentoPago(a)).reduce((s, a) => s + a.valor, 0);
     add(C.adiantamento, '', adi);
     // Arredondamento (299): o contador paga o líquido em reais inteiros, sempre para cima
     if (PARAM.arredondarLiquido) { const liq = r2(soma('provento') - soma('desconto')); const arr = r2(Math.ceil(liq - 1e-9) - liq); if (liq > 0 && arr > 0) add(C.arredondamento, '', arr); }
     const bruto = r2(soma('provento')), descontos = r2(soma('desconto'));
-    return { colab: c, comp, itens, dias, bruto, descontos, liquido: r2(bruto - descontos), fgts: r2(baseFgts * 0.08), baseInss, baseFgts, baseIr, inss: vInss, irrf: r2(vIr), adiantamento: r2(adi) };
+    return { colab: c, comp, itens, dias, diasFerias, salDias, bruto, descontos, liquido: r2(bruto - descontos), fgts: r2(baseFgts * 0.08), baseInss, baseFgts, baseIr, inss: vInss, irrf: r2(vIr), adiantamento: r2(adi) };
   }
   /* Folha inteira de uma competência, com totais por empresa (os 3 CNPJs sempre separados) */
   function folha(comp, filtro = () => true) {
-    const hs = COLABORADORES.filter(c => c.ativo && filtro(c)).map(c => holerite(c, comp)).filter(h => h.dias || h.afastado);
+    // Desligado entra só nos meses em que ainda tinha contrato (até a demissão); depois some (5.9)
+    const hs = COLABORADORES.filter(c => (c.ativo || (c.demissao && c.demissao >= comp + '-01')) && filtro(c)).map(c => holerite(c, comp)).filter(h => h.dias || h.afastado);
     const porEmpresa = {}, porUnidade = {};
     const zero = () => ({ bruto: 0, descontos: 0, liquido: 0, inss: 0, fgts: 0, irrf: 0, pessoas: 0 });
     const somar = (t, h) => { t.bruto += h.bruto; t.descontos += h.descontos; t.liquido += h.liquido; t.inss += h.inss || 0; t.fgts += h.fgts; t.irrf += h.irrf || 0; t.pessoas++; };
@@ -168,8 +207,11 @@ const FOLHA = (() => {
     const dia = Number(c.admissao.slice(8)), mesAdm = c.admissao.slice(0, 7);
     if (mesAdm > comp) return { direito: false, motivo: 'admitido depois' };
     if (mesAdm === comp && dia > REGRA_ADIANTAMENTO.minimoDiasCasa) return { direito: false, motivo: `admitido depois do dia ${REGRA_ADIANTAMENTO.minimoDiasCasa}` };
-    const valor = r2(c.salario * REGRA_ADIANTAMENTO.pct / 100), arred = REGRA_ADIANTAMENTO.arredondar ? r2(Math.ceil(valor - 1e-9) - valor) : 0;
-    return { direito: true, valor, arred, pagar: r2(valor + arred) };
+    // Férias no mês: o adiantamento é proporcional aos dias que o holerite do mês paga (5.1)
+    const dias = diasNoMes(c, comp), salDias = Math.max(0, dias - diasFeriasNoMes(c, comp));
+    if (!salDias) return { direito: false, motivo: 'de férias o mês todo' };
+    const valor = r2(c.salario * REGRA_ADIANTAMENTO.pct / 100 * (dias === 30 && salDias === 30 ? 1 : salDias / 30)), arred = REGRA_ADIANTAMENTO.arredondar ? r2(Math.ceil(valor - 1e-9) - valor) : 0;
+    return { direito: true, valor, arred, pagar: r2(valor + arred), proporcional: salDias < 30 ? salDias : 0 };
   }
   const valorPago = a => r2(a.valor + (a.arred || 0));
 
@@ -187,7 +229,11 @@ const FOLHA = (() => {
     decimo:       [/13|d[eé]cimo/i, '4.08', '13º salário', '4.04'],
     irrf:         [/darf|federa|irrf|imposto de renda/i, '2.04', 'Tributos federais (DARF)', '2.01']
   };
-  function categoriaFolha(tipo, cats) {
+  // Evento do contador de cada tipo de conta (5.8): evento REVISADO com categoria manda; sem isso, a regra acima.
+  const EVENTO_DA_CONTA = { salario: '001', adiantamento: '600', inss: '770', irrf: '780', ferias: '120', decimo: '111' };
+  function categoriaFolha(tipo, cats, codEvento) {
+    const ev = doBanco(codEvento || EVENTO_DA_CONTA[tipo]);
+    if (ev && ev.revisado && ev.categoria_financeira_id) { const k = cats.find(x => x.id === ev.categoria_financeira_id); if (k) return k; }
     const [re, cod] = CAT[tipo];
     return cats.find(k => k.codigo === cod && re.test(k.nome)) || cats.find(k => re.test(k.nome)) || null;
   }
@@ -207,7 +253,7 @@ const FOLHA = (() => {
     const cats = cb().lista('categorias_financeiras').filter(x => x.tipo === 'despesa' && x.ativo !== false);
     const linhas = [];
     for (const x of itens) {
-      const cat = categoriaFolha(x.tipo, cats);
+      const cat = categoriaFolha(x.tipo, cats, x.evento);
       if (!cat) return { erro: `Cadastre antes a categoria financeira "${CAT[x.tipo][1]} ${CAT[x.tipo][2]}" em Cadastros › Categoria financeira: todo pagamento precisa de categoria.` };
       const un = cb().lista('unidades').find(u => u.codigo === x.unidade);
       if (!un) return { erro: `Unidade ${x.unidade} não encontrada no banco.` };
@@ -242,19 +288,19 @@ const FOLHA = (() => {
   }
 
   /* 13º: avos = meses do ano com 15 dias ou mais de trabalho */
-  function avos13(c, ano) {
-    const adm = new Date(c.admissao + 'T12:00'); let n = 0;
-    for (let m = 0; m < 12; m++) { const fim = new Date(ano, m + 1, 0);
-      if (adm > fim) continue;
-      const ini = adm.getFullYear() === ano && adm.getMonth() === m ? adm.getDate() : 1;
-      if (fim.getDate() - ini + 1 >= 15) n++; }
+  function avos13(c, ano, ate) {
+    let n = 0;
+    for (let m = 1; m <= 12; m++) { const p = periodoNoMes(c, `${ano}-${String(m).padStart(2, '0')}`, ate);
+      if (p && p.ult - p.ini + 1 >= 15) n++; }
     return n;
   }
   function decimo(c, ano) {
     const avos = avos13(c, ano), total = r2(c.salario / 12 * avos);
-    const primeira = r2(total / 2);
+    // 1ª parcela já gerada vale pelo VALOR GRAVADO (5.2): aumento depois não muda o que foi pago
+    const p1 = typeof PAGAMENTOS_13 !== 'undefined' ? PAGAMENTOS_13.find(x => x.colab === c.id && x.ano === ano && x.parcela === 1) : null;
+    const primeira = p1 ? r2(p1.valor) : r2(total / 2);
     const vInss = inss(total), vIr = irrf(total, vInss, c.dependentes, false);   // 13º: tributação exclusiva, sem a redução mensal
-    return { avos, total, primeira, inss: vInss, irrf: vIr, segunda: r2(total - primeira - vInss - vIr) };
+    return { avos, total, primeira, primeiraGravada: !!p1, inss: vInss, irrf: vIr, segunda: r2(total - primeira - vInss - vIr) };
   }
 
   /* Férias */
@@ -283,11 +329,65 @@ const FOLHA = (() => {
     const base = r2(c.salario / 30 * dias), terco = r2(base / 3);
     const vAbono = abono ? r2(c.salario / 30 * 10 * 4 / 3) : 0;                 // abono pecuniário + 1/3 (sem INSS/IRRF)
     const vInss = inss(base + terco), vIr = irrf(base + terco, vInss, c.dependentes);
-    return { base, terco, abono: vAbono, inss: vInss, irrf: vIr, liquido: r2(base + terco + vAbono - vInss - vIr) };
+    return { base, terco, abono: vAbono, inss: vInss, irrf: vIr, fgts: r2((base + terco) * 0.08), liquido: r2(base + terco + vAbono - vInss - vIr) };   // FGTS não incide no abono
+  }
+
+  /* ---------- Holerite em recibo (5.5, formato Drogarema): um por página, impressão em lote ----------
+     fotoHolerite(h) = o que o fechamento guarda de cada pessoa (mês fechado imprime a foto, não a conta de agora). */
+  const soDig = x => String(x || '').replace(/\D/g, '');
+  const fmtDoc = (d, n) => (d = soDig(d)).length !== n ? (d || '—') : n === 14 ? `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}`
+    : n === 11 ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}` : d;
+  const fmtPis = d => (d = soDig(d)).length === 11 ? `${d.slice(0, 3)}.${d.slice(3, 8)}.${d.slice(8, 10)}-${d.slice(10)}` : (d || '—');
+  function fotoHolerite(h) {
+    const c = h.colab, e = (typeof EMPRESAS !== 'undefined' ? EMPRESAS : []).find(x => x.id === c.empresa) || {};
+    return { colab: c.id, nome: c.nome, matricula: c.matriculaContador || c.matricula, cargo: (typeof CARGOS !== 'undefined' && CARGOS[c.cargo]) || c.cargo || '',
+      cbo: c.cbo || '', cpf: c.cpf || '', pis: c.pis || '', admissao: c.admissao || '', unidade: c.unidade, salario: c.salario,
+      empresa: c.empresa, razao: e.razao || e.nome || '', cnpj: soDig(c.empresaCnpj) || e.cnpj || '',
+      itens: h.itens.map(i => ({ codigo: i.codigo, nome: i.nome, ref: i.ref, tipo: i.tipo, valor: i.valor })),
+      bruto: h.bruto, descontos: h.descontos, liquido: h.liquido, baseInss: h.baseInss || 0, baseFgts: h.baseFgts || 0, baseIr: h.baseIr || 0, fgts: h.fgts || 0,
+      diasFerias: h.diasFerias || 0 };
+  }
+  const CSS_RECIBO = `.recibo{font:11px/1.35 Inter,Arial,sans-serif;color:#111;border:1px solid #333;padding:0;margin:0 0 14px;page-break-after:always;break-after:page}
+    .recibo:last-child{page-break-after:auto;break-after:auto}.recibo table{width:100%;border-collapse:collapse}.recibo td,.recibo th{border:1px solid #333;padding:3px 5px;vertical-align:top}
+    .recibo th{background:#eee;font-weight:600;text-align:left}.recibo .n{text-align:right;white-space:nowrap}.recibo .r{font-size:9px;color:#444;display:block}
+    .recibo .cab td{border:0;border-bottom:1px solid #333}.recibo .itens td{border-top:0;border-bottom:0}.recibo .itens tr:last-child td{border-bottom:1px solid #333}
+    .recibo .itens{min-height:200px}.recibo .assina{padding:10px 6px 6px}.recibo .linha{border-top:1px solid #333;display:inline-block;min-width:240px;margin-top:22px;text-align:center}
+    @media print{body{margin:0;padding:8mm!important}.recibo{margin:0}}`;
+  function recibo(r, comp) {
+    const e = x => String(x ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+    const v = x => x ? Number(x).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
+    const [a, m] = comp.split('-'), dt = iso => iso ? iso.slice(0, 10).split('-').reverse().join('/') : '—';
+    const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+    const pro = r.itens.filter(i => i.tipo === 'provento'), des = r.itens.filter(i => i.tipo === 'desconto'), linhas = [...pro, ...des];
+    const vazias = Math.max(0, 12 - linhas.length);
+    return `<div class="recibo"><table class="cab"><tr><td><b>${e(r.razao || 'Empresa sem razão social cadastrada')}</b><span class="r">CNPJ ${e(fmtDoc(r.cnpj, 14))}</span></td>
+        <td class="n"><b>Recibo de pagamento de salário</b><span class="r">Referente ao mês: ${MESES[+m - 1]}/${a}</span></td></tr></table>
+      <table><tr><th>Código</th><th>Nome do funcionário</th><th>CBO</th><th>Função</th></tr>
+        <tr><td>${e(r.matricula)}</td><td><b>${e(r.nome)}</b></td><td>${e(r.cbo || '—')}</td><td>${e(r.cargo)}</td></tr>
+        <tr><th>Admissão</th><th>CPF</th><th>PIS</th><th>Unidade</th></tr>
+        <tr><td>${dt(r.admissao)}</td><td>${e(fmtDoc(r.cpf, 11))}</td><td>${e(fmtPis(r.pis))}</td><td>${e(typeof nomeUnidade === 'function' ? nomeUnidade(r.unidade) : r.unidade)}</td></tr></table>
+      <table class="itens"><tr><th style="width:52px">Código</th><th>Descrição</th><th class="n" style="width:70px">Referência</th><th class="n" style="width:90px">Vencimentos</th><th class="n" style="width:90px">Descontos</th></tr>
+        ${linhas.map(i => `<tr><td>${e(i.codigo)}</td><td>${e(i.nome)}</td><td class="n">${e(i.ref)}</td><td class="n">${i.tipo === 'provento' ? v(i.valor) : ''}</td><td class="n">${i.tipo === 'desconto' ? v(i.valor) : ''}</td></tr>`).join('')}
+        ${'<tr><td>&nbsp;</td><td></td><td></td><td></td><td></td></tr>'.repeat(vazias)}</table>
+      <table><tr><td rowspan="2" style="width:50%">${r.diasFerias ? `<span class="r">${r.diasFerias} dia(s) de férias no mês: pagos no recibo de férias.</span>` : ''}</td>
+          <th class="n">Total de vencimentos</th><th class="n">Total de descontos</th></tr>
+        <tr><td class="n">${v(r.bruto)}</td><td class="n">${v(r.descontos)}</td></tr>
+        <tr><td></td><th class="n">Valor líquido</th><td class="n"><b>${v(r.liquido) || '0,00'}</b></td></tr></table>
+      <table><tr><th>Salário base</th><th>Sal. contr. INSS</th><th>Base cálc. FGTS</th><th>FGTS do mês</th><th>Base cálc. IRRF</th></tr>
+        <tr><td class="n">${v(r.salario)}</td><td class="n">${v(r.baseInss)}</td><td class="n">${v(r.baseFgts)}</td><td class="n">${v(r.fgts)}</td><td class="n">${v(r.baseIr)}</td></tr></table>
+      <div class="assina">Declaro ter recebido a importância líquida discriminada neste recibo.<br>
+        <span class="linha">____/____/________<br><small>Data</small></span> &nbsp; &nbsp; <span class="linha">&nbsp;<br><small>Assinatura do funcionário</small></span></div></div>`;
+  }
+  // Abre a janela de impressão com um ou vários recibos (um por página)
+  function imprimirRecibos(fotos, comp, titulo) {
+    const w = window.open('', '_blank'); if (!w) return 'O navegador bloqueou a janela de impressão: permita pop-ups para este site.';
+    w.document.write(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>${titulo}</title><style>${CSS_RECIBO}</style><body style="padding:16px;background:#fff">
+      ${fotos.map(r => recibo(r, comp)).join('')}<script>setTimeout(()=>print(),300)<\/script></body></html>`);
+    w.document.close(); return '';
   }
 
   /* A escala (turno do dia, folgas, faltas) fica em escala.js */
   const somaDias = (iso, n) => { const d = new Date(iso + 'T12:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 
-  return { CAT, categoriaFolha, r2, PARAM, evento, calendario, diaUtilAte, diaAdiantamento, conta, real, criarContas, apagarContas, ajustarConta, adiantamentoPago, valorPago, inss, irrf, valorHora, valorLancamento, holerite, folha, adiantamentoDe, avos13, decimo, periodosFerias, calculoFerias, somaDias, diasNoMes };
+  return { codigosEventos, fotoHolerite, recibo, imprimirRecibos, periodoNoMes, diasFeriasNoMes, diasTrabalhados, descontoVT, CAT, categoriaFolha, r2, PARAM, evento, calendario, diaUtilAte, diaAdiantamento, conta, real, criarContas, apagarContas, ajustarConta, adiantamentoPago, valorPago, inss, irrf, valorHora, valorLancamento, holerite, folha, adiantamentoDe, avos13, decimo, periodosFerias, calculoFerias, somaDias, diasNoMes };
 })();

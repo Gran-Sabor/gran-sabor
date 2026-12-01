@@ -85,6 +85,17 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   conta separada (a mais a pagar) ou evento 600 na folha do mês seguinte (pago a mais) — folha em rh-holerite, férias em
   `PRAZOS.acertoFerias` (chave `ferias-acerto:id:n`). Eventos do contador: botão "Sugerir categorias" em RH › Eventos (regra pelo nome;
   não marca revisado).
+- Pessoas e RH (revisão grupo 5): mês do holerite paga só os dias fora das férias (`salDias`; 001, 330 e 006 proporcionais) e o
+  adiantamento é proporcional; o recibo de férias de verdade vem do CONTADOR: rh-ferias confronta com `holerites_contador` tipo `ferias`
+  (`PRAZOS.confronto`/`usarContador`; pago vira acerto). Férias geram recibo + guias INSS (771), IRRF e FGTS (chave `ferias-<tipo>:id`,
+  dia 20 do mês seguinte); rescisão gera TRCT + FGTS + INSS + IRRF (`rescisao-inss:`/`rescisao-irrf:`). Categoria das contas da folha:
+  evento revisado em `eventos_folha` manda (`FOLHA.categoriaFolha(tipo, cats, codEvento)`), senão `FOLHA.CAT`. Holerite = recibo
+  (`FOLHA.recibo`/`imprimirRecibos`, um por página); fechar a folha grava `recibos` (foto de cada pessoa) e mês fechado imprime a foto.
+  VT: valor > 0 já é optante; desconto = mín(6% do salário dos dias, VT × dias trabalhados na escala). Falta: regra única `ESC.valeAusencia`.
+  "Desligado" e demissão só pela rescisão (gatilho `colaborador_desligar_so_rescisao`, liberado por `gs.rescisao`). Banco barra lançamento
+  em competência fechada (`lancamento_mes_aberto`). Cargo livre: sempre `CARGOS[c.cargo] || c.cargo`. Eventos novos do contador
+  (forma horas/dias/valor) entram em Lançamentos (`FOLHA.codigosEventos`). Holerites do contador: liga por matrícula+CNPJ (ou CPF);
+  nome é só sugestão (sem "atualizar"), desligado fora; ligação manual grava matrícula e CNPJ no cadastro; aba "Sistema × contador".
 - Composição do produto (ficha técnica › produto): `produto_composicao` (mapa espelhado `PRODUTO_COMPOSICAO`, id = produto, `{ perda, comp }`).
   `produtoDoBanco` lê `comp`/`perda` por getter (mudou em outra tela, custo/CMV acompanham); edita-se no "Editar" do produto real.
 - PDV no banco: `caixas` e `vendas` (registro inteiro em `dados` jsonb, colunas de busca calculadas). `assets/js/caixas-banco.js`

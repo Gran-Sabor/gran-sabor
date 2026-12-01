@@ -13,6 +13,7 @@
     <div class="dir"><span class="etiqueta exemplo oculto" id="etqExemplo" title="Dados fictícios: nada é gravado">exemplo</span>
       <span class="comp-nav"><button type="button" class="btn btn-ico" id="compAnt" aria-label="Mês anterior">‹</button><b id="compTxt"></b><button type="button" class="btn btn-ico" id="compProx" aria-label="Próximo mês">›</button></span>
       <button type="button" class="btn" id="btnExportar">Exportar</button>
+      <button type="button" class="btn" id="btnImprimir" title="Um recibo por página, de todos os holerites filtrados">Imprimir holerites</button>
       <button type="button" class="btn btn-pri" id="btnFechar">Fechar folha</button></div></div>
   <div id="filtros"></div>
   <div id="aviso"></div>
@@ -31,8 +32,8 @@
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=18"></script>
-<script src="../assets/js/folha.js?v=6"></script>
-<script src="../assets/js/escala.js?v=3"></script>
+<script src="../assets/js/folha.js?v=7"></script>
+<script src="../assets/js/escala.js?v=4"></script>
 <script src="../assets/js/cadastro.js?v=8"></script>
 <script>
 /* Regras (exemplo, o contador confirma):
@@ -46,7 +47,8 @@ janela.nota = FOLHA_NO_BANCO ? 'Grava no banco e aparece na hora nas outras tela
 $('etqExemplo').classList.toggle('oculto', FOLHA_NO_BANCO);
 const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, placeholder: 'Colaborador, matrícula, cargo… (atalho: /)' });
 const fechamento = () => FECHAMENTOS_FOLHA.find(f => f.comp === comp && !f.reabertaEm);
-const naTela = c => noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) && casaBusca([c.nome, c.matricula, CARGOS[c.cargo]].join(' '), filtro.busca);
+const nomeCargo = c => CARGOS[c.cargo] || c.cargo || '';   // cargo livre (vindo do contador) aparece como está
+const naTela = c => noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) && casaBusca([c.nome, c.matricula, nomeCargo(c)].join(' '), filtro.busca);
 const contasDo = fe => (fe?.contas || []).map(id => FOLHA.conta(id)).filter(Boolean);
 function quintoDiaUtil(comp) {
   const [a, m] = comp.split('-').map(Number); const d = new Date(a, m, 1, 12); let n = 0;   // mês seguinte
@@ -82,7 +84,7 @@ function desenhar() {
   const grupos = {}; hs.forEach(h => (grupos[h.colab.empresa] ||= []).push(h));
   $('tab').innerHTML = `<thead><tr><th>Colaborador</th><th class="so-largo">Unidade</th><th class="num">Bruto</th><th class="num">Descontos</th><th class="num">Líquido</th><th class="num so-largo">FGTS</th></tr></thead><tbody>
     ${EMPRESAS.filter(e => grupos[e.id]).map(e => `<tr class="grupo"><td colspan="6">${esc(e.nome)} <span class="sub">${grupos[e.id].length}</span></td></tr>` + grupos[e.id].map(h =>
-      `<tr data-id="${h.colab.id}" tabindex="0"><td><b>${esc(h.colab.nome)}</b> <small class="sub">${esc(CARGOS[h.colab.cargo])}</small>${h.afastado ? ' <span class="etiqueta pendente">afastado (INSS)</span>' : ''}</td>
+      `<tr data-id="${h.colab.id}" tabindex="0"><td><b>${esc(h.colab.nome)}</b> <small class="sub">${esc(nomeCargo(h.colab))}</small>${h.afastado ? ' <span class="etiqueta pendente">afastado (INSS)</span>' : ''}${h.diasFerias ? ` <span class="etiqueta" title="Os dias de férias saem no recibo de férias">${h.diasFerias} d férias</span>` : ''}${h.colab.demissao && h.colab.demissao.slice(0, 7) === comp ? ' <span class="etiqueta pendente">saída no mês</span>' : ''}</td>
         <td class="so-largo">${esc(nomeUnidade(h.colab.unidade))}</td><td class="num">${reais(h.bruto)}</td><td class="num">${reais(h.descontos)}</td><td class="num"><b>${reais(h.liquido)}</b></td><td class="num so-largo">${reais(h.fgts)}</td></tr>`).join('')).join('')
     || '<tr><td colspan="6" class="vazio">Ninguém com esses filtros.</td></tr>'}</tbody>`;
   $('porEmpresa').innerHTML = EMPRESAS.map(e => { const t = f.porEmpresa[e.id];
@@ -97,22 +99,27 @@ function consumosTxt(c) {
   if (!ls.length) return '';
   return `<div class="form-nota"><b>Consumo interno descontado (${ls.length}):</b> ${ls.map(l => `${esc(l.obs || 'Consumo')} ${reais(l.valor)}`).join(' · ')}. Detalhe em <a href="#" data-abrir="consumo_interno">RH › Consumo interno</a>.</div>`;
 }
-function holerite(c) {
-  const h = FOLHA.holerite(c, comp), pro = h.itens.filter(i => i.tipo === 'provento'), des = h.itens.filter(i => i.tipo === 'desconto');
-  const corpo = `<div class="sub">${esc(nomeEmpresa(c.empresa))} · ${esc(nomeUnidade(c.unidade))} · matrícula ${c.matricula} · ${esc(CARGOS[c.cargo])} · admissão ${dataBR(c.admissao + 'T12:00')}</div>
-    <table class="tabela holerite"><thead><tr><th>Descrição</th><th class="num">Ref.</th><th class="num">Proventos</th><th class="num">Descontos</th></tr></thead><tbody>
-    ${[...pro, ...des].map(i => `<tr><td><span class="mono cod">${i.codigo}</span> ${esc(i.nome)}</td><td class="num">${esc(i.ref)}</td><td class="num">${i.tipo === 'provento' ? reais(i.valor) : ''}</td><td class="num">${i.tipo === 'desconto' ? reais(i.valor) : ''}</td></tr>`).join('')
-    || '<tr><td colspan="4" class="vazio">Sem holerite neste mês (afastado ou ainda não admitido).</td></tr>'}</tbody>
-    <tfoot><tr><td colspan="2">Totais</td><td class="num">${reais(h.bruto)}</td><td class="num">${reais(h.descontos)}</td></tr>
-    <tr><td colspan="2"><b>Líquido a receber</b></td><td colspan="2" class="num"><b>${reais(h.liquido)}</b></td></tr></tfoot></table>
-    ${consumosTxt(c)}
-    <div class="form-nota">Base INSS ${reais(h.baseInss)} · FGTS do mês ${reais(h.fgts)} · INSS 2026 e regras conferidas com os holerites do contador. Férias saem em recibo à parte.</div>`;
-  janela(`Holerite ${nomeComp(comp)} · ${c.nome}`, corpo, 'Imprimir', () => {
-    const w = window.open('', '_blank'); if (!w) return 'O navegador bloqueou a janela de impressão.';
-    w.document.write(`<!doctype html><meta charset="utf-8"><title>Holerite ${nomeComp(comp)} · ${esc(c.nome)}</title><link rel="stylesheet" href="../assets/css/estilo.css?v=12"><body style="padding:20px;background:#fff"><h2>Holerite ${nomeComp(comp)} · ${esc(c.nome)}</h2>${corpo}<script>setTimeout(()=>print(),300)<\/script>`);
-    w.document.close();
-  });
+// Recibo da pessoa: mês fechado = foto do fechamento; aberto = conta de agora
+const fotoDe = c => { const fe = fechamento(); return fe?.recibos?.find(r => r.colab === c.id) || null; };
+function recibosDoMes(hs) {
+  const fe = fechamento();
+  if (fe?.recibos) return fe.recibos.filter(r => { const c = colab(r.colab); return c ? naTela(c) : true; });
+  return hs.filter(h => !h.afastado && h.itens.length).map(FOLHA.fotoHolerite);
 }
+function holerite(c) {
+  const foto = fotoDe(c), h = FOLHA.holerite(c, comp), r = foto || FOLHA.fotoHolerite(h), fe = fechamento();
+  const mudou = foto && Math.abs(foto.liquido - h.liquido) >= 0.01;
+  const corpo = `${fe && !foto ? '<div class="aviso">Folha fechada antes da foto dos recibos: mostrando a conta de agora.</div>' : ''}
+    ${mudou ? `<div class="aviso perigo">O recibo é a foto do fechamento (líquido ${reais(foto.liquido)}). A conta de agora dá ${reais(h.liquido)}: ajuste a folha fechada para acertar.</div>` : ''}
+    <div class="rolagem">${r.itens.length ? FOLHA.recibo(r, comp) : '<div class="vazio">Sem holerite neste mês (afastado ou ainda não admitido).</div>'}</div>
+    ${consumosTxt(c)}
+    <div class="form-nota">${fe ? 'Mês fechado: imprime a foto gravada no fechamento.' : 'Mês aberto: muda sozinho a cada lançamento.'} INSS 2026 e regras conferidas com os holerites do contador.${h.diasFerias ? ` ${h.diasFerias} dia(s) de férias no mês: pagos no recibo de férias (vem do contador).` : ''}</div>`;
+  janela(`Holerite ${nomeComp(comp)} · ${c.nome}`, `<style>${FOLHA_CSS()}</style>${corpo}`, 'Imprimir', () => FOLHA.imprimirRecibos([r], comp, `Holerite ${nomeComp(comp)} · ${esc(c.nome)}`) || undefined);
+}
+const FOLHA_CSS = () => `.recibo{font:11px/1.35 Inter,Arial,sans-serif;border:1px solid var(--borda,#333)}.recibo table{width:100%;border-collapse:collapse}
+  .recibo td,.recibo th{border:1px solid var(--borda,#999);padding:3px 5px}.recibo th{text-align:left;font-weight:600}.recibo .n{text-align:right;white-space:nowrap}
+  .recibo .r{font-size:9px;opacity:.75;display:block}.recibo .cab td{border:0}.recibo .itens td{border-top:0;border-bottom:0}.recibo .assina{padding:8px 6px}
+  .recibo .linha{border-top:1px solid currentColor;display:inline-block;min-width:200px;margin-top:18px;text-align:center}`;
 
 /* ---------- Fechar / reabrir ---------- */
 function fechar() {
@@ -139,7 +146,8 @@ function fechar() {
     const r = await gerarContas(agora.porUnidade, `:${n}`);
     if (r.erro) { desenhar(); return r.erro; }
     FECHAMENTOS_FOLHA.push({ id: `fe${comp}-${n}`, comp, fechadaEm: hojeISO(), totais: JSON.parse(foto), totaisUn: agora.porUnidade,
-      liquidos: Object.fromEntries(agora.holerites.map(h => [h.colab.id, h.liquido])), contas: r.ids });
+      liquidos: Object.fromEntries(agora.holerites.map(h => [h.colab.id, h.liquido])), contas: r.ids,
+      recibos: agora.holerites.filter(h => !h.afastado && h.itens.length).map(FOLHA.fotoHolerite) });   // mês fechado imprime esta foto (5.5)
     desenhar(); avisarMudanca('fechamentos_folha', 'contas_pagar');
   });
 }
@@ -183,6 +191,7 @@ function ajustar(fe, f, difs) {
       avisarMudanca('lancamentos');
     }
     fe.totais = agora.porEmpresa; fe.totaisUn = agora.porUnidade; fe.liquidos = Object.fromEntries(agora.holerites.map(h => [h.colab.id, h.liquido]));
+    fe.recibos = agora.holerites.filter(h => !h.afastado && h.itens.length).map(FOLHA.fotoHolerite);
     desenhar(); avisarMudanca('fechamentos_folha', 'contas_pagar');
   });
 }
@@ -190,13 +199,16 @@ function ajustar(fe, f, difs) {
 const mudaComp = d => { const [a, m] = comp.split('-').map(Number), x = new Date(a, m - 1 + d, 1); comp = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`; desenhar(); };
 $('compAnt').onclick = () => mudaComp(-1); $('compProx').onclick = () => mudaComp(1);
 $('btnFechar').onclick = fechar;
+$('btnImprimir').onclick = () => { const rs = recibosDoMes(FOLHA.folha(comp).holerites.filter(h => naTela(h.colab)));
+  if (!rs.length) return janela('Nada para imprimir', '<p>Nenhum holerite com esses filtros.</p>', 'Entendi', () => {});
+  const e = FOLHA.imprimirRecibos(rs, comp, `Holerites ${nomeComp(comp)}`); if (e) janela('Impressão', `<p>${esc(e)}</p>`, 'Entendi', () => {}); };
 $('tab').onclick = e => { const tr = e.target.closest('tr[data-id]'); if (tr) holerite(colab(tr.dataset.id)); };
 $('tab').onkeydown = e => { if (e.key === 'Enter') e.target.closest('tr[data-id]')?.click(); };
 $('btnExportar').onclick = () => exportarCSV(`folha-${comp}`, ['Competência', 'Empresa', 'Unidade', 'Matrícula', 'Colaborador', 'Código', 'Evento', 'Referência', 'Provento', 'Desconto'],
   FOLHA.folha(comp).holerites.filter(h => naTela(h.colab)).flatMap(h => h.itens.map(i => [nomeComp(comp), nomeEmpresa(h.colab.empresa), nomeUnidade(h.colab.unidade), h.colab.matricula, h.colab.nome,
     i.codigo, i.nome, i.ref, i.tipo === 'provento' ? numero(i.valor, 2) : '', i.tipo === 'desconto' ? numero(i.valor, 2) : ''])));
 // Lançamento, cadastro, adiantamento ou pagamento em outra aba: a folha se recalcula sozinha
-vigiarDados(['escala_dias', 'escala_padrao', 'lancamentos', 'colaboradores', 'eventos', 'eventos_folha', 'adiantamentos', 'fechamentos_folha', 'contas_pagar', 'feriados', 'ferias'], desenhar);
+vigiarDados(['escala_dias', 'escala_padrao', 'lancamentos', 'colaboradores', 'eventos_folha', 'adiantamentos', 'fechamentos_folha', 'contas_pagar', 'feriados', 'ferias', 'unidades'], desenhar);
 desenhar();
 </script>
 </body>
