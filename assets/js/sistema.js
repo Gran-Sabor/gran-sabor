@@ -39,7 +39,8 @@ async function iniciar() {
   if (!MODO_DEMO) { $('avatar').onclick = $('usuarioNome').onclick = trocarSenha; $('usuarioNome').title = 'Trocar minha senha'; }
 
   aplicarAcessos();
-  if (!MODO_DEMO) await Promise.all([atualizarUnidades(), carregarProdutos(), carregarRH().then(() => FOLHA_BANCO.carregar()), TELAS_BANCO.carregar(), carregarInsumos(), PDV_BANCO.carregar()]);
+  if (!MODO_DEMO) await Promise.all([atualizarUnidades(), carregarProdutos(), carregarRH().then(() => FOLHA_BANCO.carregar()), TELAS_BANCO.carregar(), carregarInsumos(), PDV_BANCO.carregar(),
+    dadosBanco.garantir('parametros').catch(e => console.warn('Parâmetros ainda não estão no banco:', e.message))]);
   montarUnidades();
   montarMenu();
   abas = lembrar('abas', [{ id: 'inicio' }]).filter(a => acharTela(a.id));
@@ -49,8 +50,8 @@ async function iniciar() {
   avisoSemPerfil();
   carregarAlertas();
   if (!MODO_DEMO) dadosBanco.aoVivoExtra(['usuarios', 'perfis'], conferirAcessos);
-  // Auditoria e pendências (grupos 8 e 9): a versão sobe a cada gravação; a casca só avisa as abas (cada tela relê o que precisa)
-  if (!MODO_DEMO) dadosBanco.aoVivoExtra(['auditoria', 'parametros'], async () => {});
+  // Auditoria (grupo 8): a versão sobe a cada gravação; a casca só avisa as abas (a tela relê o que precisa)
+  if (!MODO_DEMO) dadosBanco.aoVivoExtra(['auditoria'], async () => {});
 }
 
 /* ---------- Perfil de acesso ----------

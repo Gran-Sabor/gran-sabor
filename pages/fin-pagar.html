@@ -40,7 +40,7 @@
 <script src="../assets/js/menu.js?v=23"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
-<script src="../assets/js/exemplo.js?v=18"></script>
+<script src="../assets/js/exemplo.js?v=19"></script>
 <script src="../assets/js/cadastro.js?v=9"></script>
 <script src="../assets/js/financeiro.js?v=4"></script>
 <script>
@@ -52,7 +52,7 @@ const LIMITE = 400;   // linhas desenhadas de uma vez (o resto aparece filtrando
 // Linha do banco → conta da tela (empresa vem da unidade)
 const daLinha = r => ({ id: r.id, favorecido: r.favorecido, documento: r.documento, categoria: r.categoria_id, unidade: FIN.codUnidade(r.unidade_id),
   unidadeId: r.unidade_id, empresa: FIN.empresaDaUnidade(r.unidade_id), valor: Number(r.valor), vencimento: r.vencimento, pagoEm: r.pago_em,
-  valorPago: r.valor_pago == null ? null : Number(r.valor_pago), forma: r.forma, conta: r.conta_bancaria_id, origem: r.origem, obs: r.obs, juros: Number(r.juros || 0), desconto: Number(r.desconto || 0), chave: r.chave_importacao, atualizado_em: r.atualizado_em });
+  valorPago: r.valor_pago == null ? null : Number(r.valor_pago), forma: r.forma, conta: r.conta_bancaria_id, origem: r.origem, obs: r.obs, juros: Number(r.juros || 0), desconto: Number(r.desconto || 0), chave: r.chave_importacao, competencia: r.competencia, atualizado_em: r.atualizado_em });
 const contas = () => REAL ? FIN.L('contas_pagar').map(daLinha) : CONTAS_PAGAR;
 const nomeCat = id => REAL ? FIN.nomeCategoria(id) : (CATEGORIAS.find(c => c.id === id) || {}).nome || id;
 const grupoCat = id => REAL ? (FIN.categoria(id).grupo || '') : '';
@@ -229,6 +229,7 @@ function nova(c) {
       ${REAL ? '' : '<label class="c4">Centro de custo<select name="centro" class="campo"></select></label>'}
       <label class="${REAL ? 'c8' : 'c4'}">Categoria *<select name="categoria" class="campo">${REAL ? '<option value="">Escolha a categoria…</option>' : ''}${cats.map(k => `<option value="${k.id}"${k.id === c.categoria ? ' selected' : ''}>${k.codigo} ${esc(REAL ? k.grupo + ' › ' + k.nome : k.nome)}</option>`).join('')}</select></label>
       <label class="c4">${ed ? 'Vencimento' : '1º vencimento'}<input name="vencimento" type="date" class="campo" value="${c.vencimento}"></label>
+      ${REAL ? `<label class="c4" title="Mês a que a despesa pertence na DRE. Vazio: o mês do vencimento (folha, férias e nota XML: o mês delas)">Competência<input name="competencia" type="month" class="campo" value="${(c.competencia || '').slice(0, 7)}"></label>` : ''}
       ${ed ? '' : `<label class="c4">Parcelas<input name="parcelas" type="number" min="1" max="24" class="campo" value="1"></label>
       <label class="c4 marcar"><input name="recorrente" type="checkbox"> Repetir todo mês (12×)</label>`}
       ${REAL ? `<label class="c12">Observação<input name="obs" class="campo" maxlength="200" value="${esc(c.obs)}"></label>` : ''}
@@ -269,6 +270,9 @@ function nova(c) {
       }
       const dados = { favorecido: f.favorecido.value.trim(), documento: f.documento.value.trim(), unidade_id: FIN.unidadePorCodigo(f.unidade.value).id,
         categoria_id: f.categoria.value, obs: f.obs.value.trim() };
+      // Competência (6.7): vazia = o banco usa o mês do vencimento (ou o da folha, férias, nota)
+      const comp = f.competencia.value ? f.competencia.value + '-01' : null;
+      if (ed) dados.competencia = comp;
       if (ed) {
         const { data, error } = await db.from('contas_pagar').update({ ...dados, valor, vencimento: f.vencimento.value })
           .eq('id', c.id).eq('atualizado_em', foto.atualizado_em).is('pago_em', null).select('id');
@@ -280,7 +284,9 @@ function nova(c) {
       const parc = FIN.centavos(valor / q), linhas = [];
       for (let i = 0; i < q; i++) {
         // a última parcela leva a diferença dos centavos; dia 31 vira o último dia do mês (fevereiro não é pulado)
-        linhas.push({ ...dados, valor: rec ? valor : (i === q - 1 ? FIN.centavos(valor - parc * (q - 1)) : parc), vencimento: FIN.somaMeses(f.vencimento.value, i), documento: dados.documento + (q > 1 ? ` ${i + 1}/${q}` : '') });
+        // parcelas de uma compra: todas na competência da compra; "repetir todo mês": um mês cada
+        const competencia = rec ? (comp ? FIN.somaMeses(comp, i) : null) : (comp || (q > 1 ? f.vencimento.value.slice(0, 7) + '-01' : null));
+        linhas.push({ ...dados, competencia, valor: rec ? valor : (i === q - 1 ? FIN.centavos(valor - parc * (q - 1)) : parc), vencimento: FIN.somaMeses(f.vencimento.value, i), documento: dados.documento + (q > 1 ? ` ${i + 1}/${q}` : '') });
       }
       const { error } = await db.from('contas_pagar').insert(linhas);
       if (error) return 'Não foi possível gravar: ' + error.message;

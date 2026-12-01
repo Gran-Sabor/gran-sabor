@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resultado gerencial</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/estilo.css?v=12">
+<style>
+  .periodo { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+  .periodo .campo { width: auto; }
+  .periodo label.marcar { font-size: 12.5px; }
+  #dre td:first-child { white-space: normal; min-width: 200px; }
+  #dre tr.linha td { font-weight: 600; cursor: pointer; }
+  #dre tr.linha td:first-child::before { content: '▸ '; color: var(--texto-2); }
+  #dre tr.linha.aberta td:first-child::before { content: '▾ '; }
+  #dre tr.subtotal td { font-weight: 700; background: var(--superficie-2); }
+  #dre tr.cat td { color: var(--texto-2); font-size: 12px; }
+  #dre tr.cat td:first-child { padding-left: 30px; }
+  #dre .neg { color: var(--perigo); }
+  #dre .pct { color: var(--texto-2); font-size: 11px; display: block; }
+  @media (max-width: 860px) { .periodo .campo { flex: 1; } }
+</style>
+</head>
+<body>
+<div class="tela">
+  <div class="tela-cab">
+    <h1>Resultado (DRE gerencial)</h1>
+    <span class="sub">Linha da DRE › grupo › categoria, por unidade · pela competência</span>
+    <div class="dir">
+      <span class="etiqueta exemplo oculto" id="etqExemplo" title="Banco não ligado: dados de exemplo">exemplo</span>
+      <button type="button" class="btn" id="btnCsv">Exportar</button>
+    </div>
+  </div>
+  <div id="aviso"></div>
+  <section class="kpis" id="kpis" aria-label="Resumo"></section>
+  <div id="filtros"></div>
+  <div class="periodo">
+    <input class="campo" type="month" id="fDe" aria-label="De (mês)">
+    <input class="campo" type="month" id="fAte" aria-label="Até (mês)">
+    <label class="marcar"><input type="checkbox" id="fSemRateio"> Escritório sem ratear</label>
+  </div>
+  <section class="cartao">
+    <div class="cartao-cab"><h2>Resultado</h2><span class="dir sub" id="conta"></span></div>
+    <div class="rolagem"><table class="tabela" id="dre"></table></div>
+  </section>
+  <div class="form-nota" id="nota"></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="../assets/js/config.js?v=2"></script>
+<script src="../assets/js/banco.js?v=1"></script>
+<script src="../assets/js/menu.js?v=23"></script>
+<script src="../assets/js/icones.js?v=1"></script>
+<script src="../assets/js/tela.js?v=7"></script>
+<script src="../assets/js/exemplo.js?v=19"></script>
+<script src="../assets/js/vendas.js?v=7"></script>
+<script src="../assets/js/plano-dre.js?v=2"></script>
+<script>
+/* DRE gerencial (grupo 6.1). Nada guardado: tudo somado da origem a cada desenho.
+   · Vendas brutas: as vendas do PDV (no banco, somadas por mês em vendas_resumo, com a categoria gravada em cada item);
+     contas a receber de outras receitas pela competência. Recebíveis das próprias vendas (cartão, convênio) não somam de novo.
+   · Custos e despesas: contas a pagar pela COMPETÊNCIA (não cancelada), na linha da DRE da categoria.
+   · Escritório (unidade escritório ou categoria "do escritório"): rateado entre as lojas pelo parâmetro (decisão
+     01/12/2026: proporcional ao faturamento de cada loja no mês; Configurações › Parâmetros).
+   Ao vivo: qualquer conta, venda, categoria, unidade ou parâmetro alterado em outra tela refaz a DRE. */
+const cb = () => { try { return casca().dadosBanco || null; } catch { return null; } };
+const REAL = !MODO_DEMO && !!cb() && typeof db !== 'undefined' && !!db;
+if (!REAL) $('etqExemplo').classList.remove('oculto');
+const mesAtual = hojeISO().slice(0, 7);
+$('fDe').value = mesAtual; $('fAte').value = mesAtual;
+const filtro = barraFiltros($('filtros'), { aoMudar: () => desenhar(), placeholder: 'Buscar categoria… (atalho: /)' });
+const abertas = new Set();
+let vendasRes = [], vendasChave = '', erro = '';
+
+const fimMes = m => { const [a, b] = m.split('-').map(Number); return `${m}-${String(new Date(a, b, 0).getDate()).padStart(2, '0')}`; };
+const periodo = () => { let de = $('fDe').value || mesAtual, ate = $('fAte').value || de; if (ate < de) [de, ate] = [ate, de]; return { de, ate }; };
+const L = t => REAL ? cb().lista(t) : [];
+
+// Categorias e unidades no mesmo formato nas duas fontes
+function categorias() {
+  const cs = REAL ? L('categorias_financeiras') : CATEGORIAS;
+  return new Map(cs.map(c => { const g = PLANO_DRE.GRUPOS[String(c.codigo).split('.')[0]] || {};
+    return [c.id, { codigo: c.codigo, nome: c.nome, tipo: c.tipo, grupo: c.grupo || g.grupo || 'Outros', dre: PLANO_DRE.LINHA_ANTIGA[c.dre] || c.dre || g.dre || 'Despesas', alocacao: c.alocacao || 'unidade' }]; }));
+}
+function unidades() {
+  if (REAL) return L('unidades').map(u => ({ id: u.id, cod: u.codigo, nome: u.nome, tipo: u.tipo, ordem: u.ordem ?? 0 }));
+  return UNIDADES.filter(u => u.id !== 'todas').map((u, i) => ({ id: u.id, cod: u.id, nome: u.nome, tipo: /^loja/.test(u.id) ? 'loja' : u.id, ordem: i }));
+}
+
+// Lançamentos (contas a pagar e outras receitas) → { mes, un, cat, valor com sinal }
+function lancamentos(cats, uns) {
+  const porId = new Map(uns.map(u => [u.id, u])), { de, ate } = periodo(), r = [];
+  const dentro = m => m >= de && m <= ate;
+  if (REAL) {
+    L('contas_pagar').forEach(c => { const mes = (c.competencia || c.vencimento || '').slice(0, 7); if (!dentro(mes)) return;
+      const cat = cats.get(c.categoria_id); if (!cat) return;
+      const v = c.pago_em ? Number(c.valor) - Number(c.desconto || 0) : Number(c.valor);
+      r.push({ mes, un: porId.get(c.unidade_id)?.cod || '', cat, valor: cat.tipo === 'receita' ? v : -v }); });
+    L('contas_receber').forEach(c => { const mes = (c.competencia || c.vencimento || '').slice(0, 7); if (!dentro(mes)) return;
+      if (/^(titulo|pj)\|/.test(c.chave_importacao || '') || c.origem === 'pdv' || c.origem === 'pj') return;   // recebível da própria venda
+      const cat = cats.get(c.categoria_id); if (!cat) return;
+      const v = c.recebido_em && c.valor_recebido != null ? Number(c.valor_recebido) : Number(c.valor);
+      r.push({ mes, un: porId.get(c.unidade_id)?.cod || '', cat, valor: cat.tipo === 'despesa' ? -v : v, receber: true }); });
+  } else {
+    CONTAS_PAGAR.forEach(c => { const mes = (c.competencia || c.vencimento).slice(0, 7); if (!dentro(mes)) return;
+      const cat = cats.get(c.categoria); if (!cat) return; r.push({ mes, un: c.unidade, cat, valor: cat.tipo === 'receita' ? c.valor : -c.valor }); });
+  }
+  return r;
+}
+// Vendas → { mes, un, cat, valor } (cortesia não é faturamento)
+function lancVendas(cats) {
+  const porCod = new Map([...cats.values()].map(c => [c.codigo, c])), { de, ate } = periodo();
+  const lista = REAL ? vendasRes : VENDA.resumo(VENDAS);
+  const catPadrao = (cod, prod) => porCod.get(cod) || (() => { const p = PRODUTOS_VENDA.find(x => x.id === prod) || {}; const c = categoriaDaVenda(p, [...cats.values()]);
+    return porCod.get(c.codigo) || { codigo: c.codigo, nome: c.nome, tipo: 'receita', grupo: 'Receitas', dre: 'Vendas brutas', alocacao: 'unidade' }; })();
+  return lista.filter(x => x.tipo !== 'cortesia' && x.mes.slice(0, 7) >= de && x.mes.slice(0, 7) <= ate)
+    .map(x => ({ mes: x.mes.slice(0, 7), un: x.unidade, cat: catPadrao(x.categoria, x.produto), valor: Number(x.valor), venda: true }));
+}
+async function lerVendas() {
+  if (!REAL) return;
+  const { de, ate } = periodo(), k = de + ate;
+  const { data, error } = await db.rpc('vendas_resumo', { de: de + '-01', ate: fimMes(ate) });
+  erro = error ? error.message : ''; vendasRes = data || []; vendasChave = k;
+}
+
+function montar() {
+  const cats = categorias(), uns = unidades();
+  const tipoUn = new Map(uns.map(u => [u.cod, u.tipo])), lojas = uns.filter(u => u.tipo === 'loja').map(u => u.cod);
+  const vend = lancVendas(cats), outros = lancamentos(cats, uns);
+  // Receita de venda lançada em contas a receber só conta se o PDV não tem vendas daquela unidade no mês
+  const comVenda = new Set(vend.map(x => x.mes + '|' + x.un));
+  let ls = [...vend, ...outros.filter(x => !(x.receber && x.cat.dre === 'Vendas brutas' && comVenda.has(x.mes + '|' + x.un)))];
+  // Rateio do escritório entre as lojas, mês a mês
+  const ratear = !$('fSemRateio').checked && lojas.length, metodo = rateioEscritorio(), rateado = [];
+  if (ratear) {
+    const fatMes = {}; vend.filter(x => lojas.includes(x.un)).forEach(x => { (fatMes[x.mes] ||= {})[x.un] = ((fatMes[x.mes] || {})[x.un] || 0) + x.valor; });
+    ls = ls.flatMap(x => {
+      const doEsc = tipoUn.get(x.un) === 'escritorio' || (x.cat.alocacao === 'escritorio' && !x.venda);
+      if (!doEsc) return [x];
+      const f = fatMes[x.mes] || {}, tot = lojas.reduce((a, l) => a + (f[l] || 0), 0);
+      const peso = l => metodo === 'faturamento' && tot > 0 ? (f[l] || 0) / tot : 1 / lojas.length;
+      rateado.push(x);
+      return lojas.map(l => ({ ...x, un: l, valor: x.valor * peso(l), rateio: true }));
+    });
+  }
+  return { ls, uns, lojas, rateado, metodo };
+}
+
+const LINHAS = PLANO_DRE.LINHAS;
+const SUBTOTAIS = { 'Impostos': 'Receita líquida', 'Custos · Pessoal': 'Lucro bruto', 'Despesas': 'Resultado operacional', 'Resultado financeiro': 'Lucro líquido', 'Investimentos': 'Geração de caixa' };
+const fmtV = v => Math.abs(v) < 0.005 ? '<span class="sub">—</span>' : `<span class="${v < 0 ? 'neg' : ''}">${reais(v)}</span>`;
+let ultimo = null;
+
+function desenhar() {
+  const { ls: todos, uns, rateado, metodo } = montar(), { de, ate } = periodo();
+  // Colunas: unidades do filtro com algum valor (lojas sempre)
+  const noFil = u => noFiltro(filtro, { empresa: UNIDADE_EMPRESA[u.cod], unidade: u.cod });
+  const cols = uns.filter(u => noFil(u) && (u.tipo === 'loja' || todos.some(x => x.un === u.cod))).sort((a, b) => ({ loja: 0, central: 1, escritorio: 2 }[a.tipo] ?? 3) - ({ loja: 0, central: 1, escritorio: 2 }[b.tipo] ?? 3) || a.ordem - b.ordem || a.nome.localeCompare(b.nome, 'pt-BR'));
+  const codCols = new Set(cols.map(u => u.cod));
+  const ls = todos.filter(x => codCols.has(x.un) || (!x.un && !filtro.unidade && !filtro.empresa));
+  const semUn = ls.some(x => !codCols.has(x.un));
+  const colunas = [...cols.map(u => ({ cod: u.cod, nome: u.nome })), ...(semUn ? [{ cod: '', nome: 'Sem unidade' }] : [])];
+  const soma = (f, cod) => ls.filter(x => f(x) && (cod === undefined || x.un === cod)).reduce((a, x) => a + x.valor, 0);
+  const vendasBrutas = cod => soma(x => x.cat.dre === 'Vendas brutas', cod);
+  const linhaHTML = (cls, rotulo, f, extra = '') => {
+    const tot = soma(f), vb = vendasBrutas();
+    return `<tr class="${cls}"${extra}><td>${rotulo}</td>${colunas.map(c => `<td class="num">${fmtV(soma(f, c.cod))}</td>`).join('')}
+      <td class="num"><b>${fmtV(tot)}</b>${vb > 0.005 && cls !== 'cat' ? `<span class="pct">${pct(tot / vb * 100)}</span>` : ''}</td></tr>`;
+  };
+  let html = '', acum = [];
+  LINHAS.forEach(l => {
+    const naLinha = x => x.cat.dre === l;
+    acum.push(l);
+    const cats = [...new Map(ls.filter(naLinha).map(x => [x.cat.codigo, x.cat])).values()]
+      .filter(c => !filtro.busca || casaBusca([c.codigo, c.nome, c.grupo, l].join(' '), filtro.busca))
+      .sort((a, b) => a.codigo.localeCompare(b.codigo, 'pt-BR', { numeric: true }));
+    html += linhaHTML('linha' + (abertas.has(l) || filtro.busca ? ' aberta' : ''), (l === 'Vendas brutas' ? '' : l === 'Resultado financeiro' ? '(±) ' : '(−) ') + esc(l), naLinha, ` data-l="${esc(l)}"`);
+    if (abertas.has(l) || filtro.busca) {
+      cats.forEach(c => {
+        html += linhaHTML('cat', `${esc(c.codigo)} ${esc(c.nome)} <span class="sub">· ${esc(c.grupo)}</span>`, x => naLinha(x) && x.cat.codigo === c.codigo); });
+      if (!cats.length) html += `<tr class="cat"><td colspan="${colunas.length + 2}" class="sub">Nada lançado nesta linha no período.</td></tr>`;
+    }
+    if (SUBTOTAIS[l]) { const ateAqui = [...acum]; html += linhaHTML('subtotal', '= ' + SUBTOTAIS[l], x => ateAqui.includes(x.cat.dre)); }
+  });
+  $('dre').innerHTML = `<thead><tr><th>Linha da DRE</th>${colunas.map(c => `<th class="num">${esc(c.nome)}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>${html}</tbody>`;
+
+  const vb = vendasBrutas(), liq = soma(x => ['Vendas brutas', 'Impostos', 'Custos · Mercadoria', 'Custos · Pessoal', 'Despesas', 'Resultado financeiro'].includes(x.cat.dre));
+  const merc = -soma(x => x.cat.dre === 'Custos · Mercadoria'), pess = -soma(x => x.cat.dre === 'Custos · Pessoal');
+  const nomeMes = m => nomeComp(m);
+  $('kpis').innerHTML = [
+    ['Vendas brutas', reais(vb), de === ate ? nomeMes(de) : `${nomeMes(de)} a ${nomeMes(ate)}`],
+    ['Lucro líquido', `<span class="${liq < 0 ? 'desce' : ''}">${reais(liq)}</span>`, vb > 0.005 ? pct(liq / vb * 100) + ' das vendas' : 'sem vendas no período'],
+    ['Mercadoria (compras)', reais(merc), vb > 0.005 ? pct(merc / vb * 100) + ' das vendas · meta CMV ' + pct(metaCMVPadrao()) : '—'],
+    ['Pessoal', reais(pess), vb > 0.005 ? pct(pess / vb * 100) + ' das vendas' : '—']
+  ].map(([t, v, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${v}</div><div class="kpi-ctx">${c}</div></div>`).join('');
+  const totRat = rateado.reduce((a, x) => a + x.valor, 0);
+  $('conta').textContent = `${ls.length} lançamento(s) somados`;
+  $('aviso').innerHTML = erro ? `<div class="aviso perigo">Não foi possível somar as vendas no banco: ${esc(erro)}. ${/vendas_resumo/.test(erro) ? 'O pacote do grupo 6 ainda não entrou no banco.' : ''}</div>` : '';
+  $('nota').innerHTML = `Despesas pela competência (o mês a que pertencem, não o do pagamento). Vendas: PDV, com a categoria gravada em cada item no momento da venda; recebíveis de cartão e convênio não somam de novo.
+    ${$('fSemRateio').checked ? 'Escritório aparece na própria coluna, sem ratear.' : `Escritório ${reais(-totRat)} rateado entre as lojas ${metodo === 'igual' ? 'em partes iguais' : 'na proporção do faturamento de cada loja no mês'} (Configurações › Parâmetros).`}
+    Central de carnes fica na própria coluna. Clique numa linha para ver as categorias.`;
+  ultimo = { colunas, ls, soma };
+}
+
+$('dre').onclick = e => { const tr = e.target.closest('tr[data-l]'); if (!tr) return; const l = tr.dataset.l; abertas.has(l) ? abertas.delete(l) : abertas.add(l); desenhar(); };
+['fDe', 'fAte'].forEach(id => $(id).addEventListener('change', async () => { await lerVendas(); desenhar(); }));
+$('fSemRateio').addEventListener('change', desenhar);
+$('btnCsv').onclick = () => {
+  if (!ultimo) return; const { colunas, ls, soma } = ultimo, linhas = [];
+  LINHAS.forEach(l => { linhas.push([l, ...colunas.map(c => numero(soma(x => x.cat.dre === l, c.cod), 2)), numero(soma(x => x.cat.dre === l), 2)]);
+    [...new Map(ls.filter(x => x.cat.dre === l).map(x => [x.cat.codigo, x.cat])).values()].forEach(c =>
+      linhas.push(['   ' + c.codigo + ' ' + c.nome, ...colunas.map(k => numero(soma(x => x.cat.dre === l && x.cat.codigo === c.codigo, k.cod), 2)), numero(soma(x => x.cat.dre === l && x.cat.codigo === c.codigo), 2)])); });
+  exportarCSV('dre-gerencial-' + periodo().de, ['Linha', ...colunas.map(c => c.nome), 'Total'], linhas);
+};
+(async () => {
+  if (REAL) await cb().garantir('categorias_financeiras', 'unidades', 'contas_pagar', 'contas_receber', 'parametros').catch(e => { erro = e.message; });
+  await lerVendas(); desenhar();
+})();
+// Ao vivo: conta, venda, categoria, unidade ou parâmetro alterado em qualquer tela ou computador
+vigiarDados(['contas_pagar', 'contas_receber', 'categorias_financeiras', 'vendas', 'produtos', 'parametros'], async () => { await lerVendas(); desenhar(); });
+</script>
+</body>
+</html>

@@ -36,7 +36,7 @@
 <script src="../assets/js/menu.js?v=23"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
-<script src="../assets/js/exemplo.js?v=18"></script>
+<script src="../assets/js/exemplo.js?v=19"></script>
 <script src="../assets/js/cadastro.js?v=9"></script>
 <script>
 /* Regras (números de imposto e cartão ainda de exemplo, a confirmar com a Gran Sabor e o contador):
@@ -138,7 +138,7 @@ function desenhar() {
   let cab, linha, cols;
   if (uma) {
     const e = es[0]; cols = 9;
-    cab = `<tr><th>Produto</th><th class="so-largo">Grupo</th><th class="num">Preço</th><th class="num">Custo</th><th class="num so-largo" title="Imposto da ${esc(nomeEmpresa(e))} (${numero(IMPOSTO_EMPRESA[e], 1)}%) + cartão (${numero(TAXA_CARTAO, 1)}%)">Imposto + cartão</th>
+    cab = `<tr><th>Produto</th><th class="so-largo">Grupo</th><th class="num">Preço</th><th class="num">Custo</th><th class="num so-largo" title="Imposto da ${esc(nomeEmpresa(e))} (${numero(IMPOSTO_EMPRESA[e], 1)}%) + cartão (${numero(taxaCartao(), 1)}%)">Imposto + cartão</th>
       <th class="num">Margem</th><th class="num">CMV</th><th class="num so-largo">Meta</th><th class="num so-largo" title="Preço para chegar exatamente na meta de CMV">Preço p/ meta</th></tr>`;
     linha = p => { const m = margemProduto(p, e), s = semCusto(p);
       return `<tr data-id="${p.id}" tabindex="0"${p.ativo ? '' : ' class="inativa"'}><td><b>${esc(p.nome)}</b> <small class="sub mono">${esc(p.codigo)}</small>${etqs(p)}</td><td class="so-largo">${esc(p.grupo)}${REAL ? catFinTxt(p) : ''}</td>
@@ -157,13 +157,13 @@ function desenhar() {
   // Na aba de repetidos, cada grupo é um par (ou trio) parecido, lado a lado para comparar
   const grupos = {}, rotulo = p => aba === 'repetidos' ? chaveRepetido(p.nome) : p.grupo; v.forEach(p => (grupos[rotulo(p)] ||= []).push(p));
   const cabGrupo = (g, ps) => aba === 'repetidos' ? `${ps.map(p => esc(p.nome)).join(' · ')} <span class="sub">${ps.length} parecidos: desative o que não se usa</span>`
-    : `${esc(nomeGrupo(g))} <span class="sub">${ps.length} · meta de CMV até ${pct(META_CMV[g] ?? 35)}</span>`;
+    : `${esc(nomeGrupo(g))} <span class="sub">${ps.length} · meta de CMV até ${pct(META_CMV[g])}</span>`;
   const vazio = REAL && !produtos.length ? 'Nenhum produto no banco ainda. Clique em <b>Importar planilha</b> e escolha o arquivo exportado da Saipos.'
     : aba === 'fora' ? 'Todos os produtos estão dentro da meta. 👍' : aba === 'repetidos' ? 'Nenhum repetido à vista. 👍' : 'Nada encontrado com esses filtros.';
   $('tab').innerHTML = `<thead>${cab}</thead><tbody>${Object.entries(grupos).sort(([a], [b]) => aba === 'repetidos' ? 0 : nomeGrupo(a).localeCompare(nomeGrupo(b), 'pt-BR')).map(([g, ps]) =>
     `<tr class="grupo"><td colspan="${cols}">${cabGrupo(g, ps)}</td></tr>${ps.map(linha).join('')}`).join('')
     || `<tr><td colspan="${cols}" class="vazio">${vazio}</td></tr>`}</tbody>`;
-  $('nota').textContent = `Imposto sobre a venda (exemplo): ${EMPRESAS.map(e => `${e.nome} ${numero(IMPOSTO_EMPRESA[e.id], 1)}%`).join(' · ')} · cartão ${numero(TAXA_CARTAO, 1)}%. `
+  $('nota').textContent = `Imposto sobre a venda (Configurações › Parâmetros): ${EMPRESAS.map(e => `${e.nome} ${numero(IMPOSTO_EMPRESA[e.id], 1)}%`).join(' · ')} · cartão ${numero(taxaCartao(), 1)}%. `
     + (REAL ? 'Preço gravado por loja (cada coluna de empresa mostra a loja dela). ' : 'Produtos por kg já incluem a perda/sobra do buffet no custo. ')
     + 'Toda venda ao consumidor sai com NFC-e; convênio PJ sai com NF-e + boleto no fechamento.';
 }
@@ -500,7 +500,7 @@ $('btnExportar').onclick = () => exportarCSV('cardapio-margens', ['Código', 'Pr
     return [p.codigo, p.nome, p.grupo, p.un, p.convenio ? 'sim' : 'não', p.ativo ? 'sim' : 'não', s ? '' : numero(m.custo, 2), nomeEmpresa(e), m.preco ? numero(m.preco, 2) : '', numero(m.desp, 2),
       s ? '' : numero(m.margem, 2), s ? '' : numero(m.pct, 1), s ? '' : numero(m.cmv, 1), numero(metaCMV(p), 0)]; })));
 // Ficha técnica, custo de insumo ou produto mudou em outra aba: custo, margem e CMV se recalculam sozinhos
-vigiarDados(['produtos', 'fichas', 'insumos', 'categorias_financeiras', 'categorias_produto', 'produto_composicao'], desenhar);
+vigiarDados(['produtos', 'fichas', 'insumos', 'categorias_financeiras', 'categorias_produto', 'produto_composicao', 'parametros'], desenhar);
 
 (async () => {
   if (REAL) {

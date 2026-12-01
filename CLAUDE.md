@@ -119,6 +119,14 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   e só os campos que mudaram (`mudancas` {campo: [de, para]}, espelho compara dentro de `dados`). Imutável (gatilho). Ver só com `pode_rescisao()`.
   Tela Configurações › Auditoria (`pages/auditoria.html`) e botão "Histórico" (`verHistorico` em cadastro.js; montarCadastro já mostra).
   TABELA NOVA: criar também o gatilho `<tabela>_auditoria`.
+- Indicadores (grupo 6): `parametros` (id = assunto, `valor` jsonb: meta_cmv {padrao, grupos}, imposto {padrao, empresas[raiz]}, taxa_cartao,
+  rateio_escritorio {metodo 'faturamento'|'igual'}; tela Configurações › Parâmetros) lidos a cada uso por `param()` em exemplo.js
+  (`IMPOSTO_EMPRESA`, `META_CMV`, `taxaCartao()`, `metaCMVPadrao()`, `rateioEscritorio()`). Item da venda grava `cat` e `custo` na hora
+  (`VENDA.novoItem`/`carimbarItens`); CMV só sobre o que tem custo, sem ficha = null ("sem ficha", nunca 0%). `vendas_resumo(de, ate)` soma
+  as vendas por mês no banco (mesmo formato de `VENDA.resumo`). `competencia` (dia 1) em contas a pagar/receber: quem grava manda,
+  senão o gatilho `competencia_padrao` (folha/adiantamento pelo mês, 13º dezembro, férias, rescisão, XML pela emissão, resto vencimento).
+  Telas `pages/resultado.html` (DRE gerencial por competência; escritório rateado entre as lojas pelo parâmetro, decisão 01/12/2026:
+  proporcional ao faturamento) e `pages/cmv.html`.
 - Pendências (grupo 9): `assets/js/pendencias.js` (PEND) é a lista única do que conferir (financeiro, caixa, RH, cadastros e os prazos
   do RH), calculada do dado de agora (corrigiu, some). Usam a mesma lista: tela Pendências (`pages/pendencias.html`, topo do menu, todos
   abrem), Início e o sino (contador vermelho; amarelo se não há vermelha; popup só com vermelha NOVA, `perigosVistos`). Cada um só vê a

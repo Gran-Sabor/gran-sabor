@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parâmetros dos indicadores</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/estilo.css?v=12">
+<style>
+  .grade-par { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .grade-par .cartao { margin: 0; }
+  .par-corpo { padding: 10px 12px; }
+  .par-corpo .valor { font-size: 22px; font-weight: 600; }
+  .par-corpo table { width: 100%; }
+  .par-corpo td { padding: 4px 0; border-top: 1px solid var(--borda); }
+  .par-corpo td.num { text-align: right; }
+  .par-corpo .sub { display: block; margin-top: 4px; }
+  .form-par td { padding: 3px 0; }
+  .form-par input.campo { width: 90px; text-align: right; }
+  @media (max-width: 860px) { .grade-par { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="tela">
+  <div class="tela-cab">
+    <h1>Parâmetros dos indicadores</h1>
+    <span class="sub">Meta de CMV, imposto, cartão e rateio do escritório · valem na hora em todas as telas</span>
+    <div class="dir"><span class="etiqueta exemplo oculto" id="etqExemplo" title="Banco não ligado: dados de exemplo">exemplo</span></div>
+  </div>
+  <div id="aviso"></div>
+  <div class="grade-par" id="grade"></div>
+  <div class="form-nota">Quem muda e quando fica na Auditoria. A margem dos produtos, o CMV, a DRE e o Início usam estes números.
+    Os valores iniciais são de exemplo: confirme imposto e taxa do cartão com o contador.</div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="../assets/js/config.js?v=2"></script>
+<script src="../assets/js/banco.js?v=1"></script>
+<script src="../assets/js/menu.js?v=23"></script>
+<script src="../assets/js/icones.js?v=1"></script>
+<script src="../assets/js/tela.js?v=7"></script>
+<script src="../assets/js/exemplo.js?v=19"></script>
+<script src="../assets/js/cadastro.js?v=9"></script>
+<script>
+/* Parâmetros (grupo 6.4): tabela parametros (uma linha por assunto, valor em jsonb). Gravação com conferência
+   (atualizado_em): se outra pessoa mudou enquanto a janela estava aberta, nada é gravado. Ao vivo para todas as telas. */
+const cb = () => { try { return casca().dadosBanco || null; } catch { return null; } };
+const REAL = !MODO_DEMO && !!cb() && typeof db !== 'undefined' && !!db;
+if (!REAL) $('etqExemplo').classList.remove('oculto');
+janela.nota = REAL ? 'Grava no banco' : 'Exemplo: nada é gravado';
+const linha = id => REAL ? cb().lista('parametros').find(x => x.id === id) : null;
+const fmt = v => numero(v, 2).replace(/,00$/, '') + '%';
+const lerPct = s => { const t = String(s || '').trim().replace('%', '').replace(/\./g, '').replace(',', '.'); return t === '' ? null : Number(t); };
+const grupos = () => [...new Set(PRODUTOS_VENDA.filter(p => p.ativo !== false).map(p => p.grupo).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+const quem = r => r?.atualizado_em ? `alterado em ${new Date(r.atualizado_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : '';
+
+function desenhar() {
+  const meta = param('meta_cmv'), imp = param('imposto'), cart = param('taxa_cartao'), rat = rateioEscritorio();
+  $('aviso').innerHTML = REAL && !cb().lista('parametros').length ? '<div class="aviso">Os parâmetros ainda não estão no banco (o pacote do grupo 6 entra no merge). Até lá valem os números de exemplo.</div>' : '';
+  const card = (id, titulo, corpo) => `<section class="cartao"><div class="cartao-cab"><h2>${titulo}</h2><span class="dir"><button type="button" class="btn btn-mini" data-editar="${id}">Editar</button></span></div><div class="par-corpo">${corpo}</div></section>`;
+  $('grade').innerHTML = [
+    card('meta_cmv', 'Meta de CMV', `<div class="valor">${fmt(numParam(meta.padrao, 35))}</div><span class="sub">padrão: CMV máximo desejado, em % do preço de venda</span>
+      ${grupos().length ? `<table>${grupos().map(g => `<tr><td>${esc(g)}</td><td class="num">${meta.grupos?.[g] != null && meta.grupos[g] !== '' ? fmt(meta.grupos[g]) : '<span class="sub">padrão</span>'}</td></tr>`).join('')}</table>` : ''}
+      <span class="sub">${quem(linha('meta_cmv'))}</span>`),
+    card('imposto', 'Imposto sobre a venda', `<div class="valor">${fmt(numParam(imp.padrao, 6))}</div><span class="sub">padrão para empresa sem valor próprio (Simples Nacional, a confirmar com o contador)</span>
+      <table>${EMPRESAS.map(e => `<tr><td>${esc(e.nome)}</td><td class="num">${imp.empresas?.[e.id] != null && imp.empresas[e.id] !== '' ? fmt(imp.empresas[e.id]) : '<span class="sub">padrão</span>'}</td></tr>`).join('')}</table>
+      <span class="sub">${quem(linha('imposto'))}</span>`),
+    card('taxa_cartao', 'Taxa média do cartão', `<div class="valor">${fmt(taxaCartao())}</div><span class="sub">média das maquininhas, usada na margem dos produtos</span><span class="sub">${quem(linha('taxa_cartao'))}</span>`),
+    card('rateio_escritorio', 'Rateio do escritório', `<div class="valor">${rat === 'igual' ? 'Partes iguais' : 'Proporcional ao faturamento'}</div>
+      <span class="sub">${rat === 'igual' ? 'cada loja recebe a mesma parte das despesas do escritório' : 'cada loja recebe a parte do escritório na proporção do que faturou no mês'} (Resultado › DRE gerencial)</span><span class="sub">${quem(linha('rateio_escritorio'))}</span>`)
+  ].join('');
+}
+
+async function gravar(id, nome, valor) {
+  if (!REAL) { PARAMETROS_EXEMPLO[id] = valor; avisarMudanca('parametros'); desenhar(); return; }
+  const atual = linha(id);
+  const q = atual ? db.from('parametros').update({ valor }).eq('id', id).eq('atualizado_em', atual.atualizado_em).select('id')
+                  : db.from('parametros').insert({ id, nome, valor }).select('id');
+  const { data, error } = await q;
+  if (error) return 'Não foi possível gravar: ' + error.message;
+  if (!data?.length) { cb().gravou('parametros').then(desenhar); return 'Outra pessoa mudou este parâmetro enquanto a janela estava aberta (ou seu perfil não pode mudar). Nada foi gravado: feche e confira.'; }
+  await cb().gravou('parametros'); desenhar();
+}
+
+const campo = (nome, v, ph = 'padrão') => `<input class="campo" name="${esc(nome)}" inputmode="decimal" value="${v == null || v === '' ? '' : numero(v, 2)}" placeholder="${ph}">`;
+const valido = (v, max) => v == null || (v >= 0 && v <= max);
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-editar]'); if (!b) return;
+  const id = b.dataset.editar;
+  if (id === 'meta_cmv') {
+    const m = param('meta_cmv'), gs = grupos();
+    janela('Meta de CMV', `<table class="form-par"><tr><td>Padrão (todos os grupos)</td><td>${campo('padrao', numParam(m.padrao, 35), '35')}</td></tr>
+      ${gs.map((g, i) => `<tr><td>${esc(g)}</td><td>${campo('g' + i, m.grupos?.[g])}</td></tr>`).join('')}</table>
+      <div class="form-nota">% do preço de venda. Vazio = usa o padrão. Acima da meta, o produto fica em vermelho no cadastro, no CMV e no Início.</div>`, 'Salvar', f => {
+      const padrao = lerPct(f.padrao.value); if (padrao == null || !valido(padrao, 100)) return 'Informe a meta padrão (0 a 100%).';
+      const gm = {}; for (let i = 0; i < gs.length; i++) { const v = lerPct(f['g' + i].value); if (!valido(v, 100)) return `Meta de ${gs[i]} inválida.`; if (v != null) gm[gs[i]] = v; }
+      // grupos que não estão mais no cardápio continuam guardados (voltam se o grupo voltar)
+      Object.entries(m.grupos || {}).forEach(([g, v]) => { if (!gs.includes(g)) gm[g] = v; });
+      return gravar('meta_cmv', 'Meta de CMV (% do preço)', { padrao, grupos: gm });
+    });
+  }
+  if (id === 'imposto') {
+    const m = param('imposto');
+    janela('Imposto sobre a venda', `<table class="form-par"><tr><td>Padrão</td><td>${campo('padrao', numParam(m.padrao, 6), '6')}</td></tr>
+      ${EMPRESAS.map((x, i) => `<tr><td>${esc(x.nome)}</td><td>${campo('e' + i, m.empresas?.[x.id])}</td></tr>`).join('')}</table>
+      <div class="form-nota">% sobre o faturamento (alíquota efetiva do Simples de cada empresa). Vazio = padrão.</div>`, 'Salvar', f => {
+      const padrao = lerPct(f.padrao.value); if (padrao == null || !valido(padrao, 50)) return 'Informe o imposto padrão (0 a 50%).';
+      const em = { ...(m.empresas || {}) };
+      for (let i = 0; i < EMPRESAS.length; i++) { const v = lerPct(f['e' + i].value); if (!valido(v, 50)) return `Imposto de ${EMPRESAS[i].nome} inválido.`; if (v == null) delete em[EMPRESAS[i].id]; else em[EMPRESAS[i].id] = v; }
+      return gravar('imposto', 'Imposto sobre a venda (% por empresa)', { padrao, empresas: em });
+    });
+  }
+  if (id === 'taxa_cartao') {
+    janela('Taxa média do cartão', `<label>Taxa média (%)${campo('valor', taxaCartao(), '2,4')}</label>
+      <div class="form-nota">Média ponderada de débito, crédito e vale das maquininhas. As taxas por bandeira ficam em Financeiro › Cartões.</div>`, 'Salvar', f => {
+      const v = lerPct(f.valor.value); if (v == null || !valido(v, 20)) return 'Informe a taxa (0 a 20%).';
+      return gravar('taxa_cartao', 'Taxa média do cartão (%)', { valor: v });
+    });
+  }
+  if (id === 'rateio_escritorio') {
+    const r = rateioEscritorio();
+    janela('Rateio do escritório', `<label class="marcar"><input type="radio" name="metodo" value="faturamento"${r === 'faturamento' ? ' checked' : ''}> Proporcional ao faturamento de cada loja no mês</label>
+      <label class="marcar"><input type="radio" name="metodo" value="igual"${r === 'igual' ? ' checked' : ''}> Partes iguais entre as lojas</label>
+      <div class="form-nota">Vale para as despesas da unidade Escritório e as categorias marcadas como "do escritório". Decisão de 01/12/2026: proporcional ao faturamento.</div>`, 'Salvar', f => {
+      const metodo = f.querySelector('[name=metodo]:checked')?.value; if (!metodo) return 'Escolha uma forma.';
+      return gravar('rateio_escritorio', 'Rateio do escritório entre as lojas', { metodo });
+    });
+  }
+});
+desenhar();
+vigiarDados(['parametros', 'produtos'], desenhar);
+</script>
+</body>
+</html>

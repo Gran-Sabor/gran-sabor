@@ -45,7 +45,7 @@
 <script src="../assets/js/menu.js?v=23"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
-<script src="../assets/js/exemplo.js?v=18"></script>
+<script src="../assets/js/exemplo.js?v=19"></script>
 <script src="../assets/js/cadastro.js?v=9"></script>
 <script src="../assets/js/financeiro.js?v=4"></script>
 <script>
@@ -219,7 +219,7 @@ vigiarDados(['consumos_pj', 'fechamentos_pj', 'receber_outros', 'clientes_pj', '
 const LIMITE_REC = 400;
 const recDaLinha = r => ({ id: r.id, unidade: FIN.codUnidade(r.unidade_id), empresa: FIN.empresaDaUnidade(r.unidade_id), forma: r.forma, cliente: r.cliente, documento: r.documento,
   vendido: r.valor_vendido == null ? null : Number(r.valor_vendido), valor: Number(r.valor), vencimento: r.vencimento, recebidoEm: r.recebido_em,
-  recebido: r.valor_recebido == null ? null : Number(r.valor_recebido), conta: r.conta_bancaria_id, origem: r.origem, obs: r.obs, atualizado_em: r.atualizado_em });
+  recebido: r.valor_recebido == null ? null : Number(r.valor_recebido), conta: r.conta_bancaria_id, origem: r.origem, obs: r.obs, competencia: r.competencia, atualizado_em: r.atualizado_em });
 const conciliadosRec = () => new Set(FIN.L('extrato_lancamentos').filter(x => x.conta_receber_id).map(x => x.conta_receber_id));
 const dataRec = r => r.recebidoEm || r.vencimento;
 const noPeriodoRec = r => (!filtro.de || dataRec(r) >= filtro.de || (!r.recebidoEm && r.vencimento < hoje)) && (!filtro.ate || dataRec(r) <= filtro.ate);
@@ -274,13 +274,15 @@ function editarRec(r) {
       <label class="c4">${r.recebidoEm ? 'Recebido (R$)' : 'Valor recebido (R$)'}<input name="valor" class="campo" inputmode="decimal" value="${numero(r.recebidoEm ? r.recebido : r.valor, 2)}"${r.recebidoEm || doTitulo ? ' readonly' : ''}></label>
       ${r.recebidoEm ? `<label class="c4">Recebido em<input class="campo" value="${dataBR(r.recebidoEm + 'T12:00')}${r.conta ? ' · ' + esc(FIN.nomeConta(r.conta)) : ''}" readonly></label>`
         : doTitulo ? '' : `<label class="c4">Receber em<input name="data" type="date" class="campo" value="${hoje}" max="${hoje}"></label>${campoConta()}`}
-      <label class="c12">Observação<input name="obs" class="campo" maxlength="200" value="${esc(r.obs)}"></label>
+      ${REAL && !r.recebidoEm ? `<label class="c4" title="Mês a que a receita pertence na DRE. Vazio: o mês do vencimento">Competência<input name="competencia" type="month" class="campo" value="${(r.competencia || '').slice(0, 7)}"></label>` : ''}
+      <label class="${REAL && !r.recebidoEm ? 'c8' : 'c12'}">Observação<input name="obs" class="campo" maxlength="200" value="${esc(r.obs)}"></label>
     </div><div class="form-nota">${doTitulo ? 'Este lançamento vem de um título (PDV ou convênio): receba ou estorne pela aba Títulos a receber / Faturamento PJ. ' : ''}${r.origem === 'fluxo' ? 'Veio do fluxo de caixa: o valor recebido é o da planilha. ' : ''}A diferença entre vendido e recebido (taxa de cartão, vale, fiado) aparece nos indicadores.</div>
     ${r.recebidoEm && !doTitulo ? `<div class="form-nota">Recebido por engano? <button type="button" class="btn btn-mini" id="btEstornarRec">Estornar recebimento</button></div>` : ''}`,
   r.recebidoEm ? 'Salvar' : 'Receber', async f => {
     const t = f.vendido.value.trim(), vendido = t === '' ? null : FIN.centavos(FIN.num(t));
     if (t !== '' && !(vendido >= 0)) return 'Valor vendido inválido.';
     const upd = { valor_vendido: vendido, obs: f.obs.value.trim() };
+    if (f.competencia) upd.competencia = f.competencia.value ? f.competencia.value + '-01' : null;   // 6.7: vazio = mês do vencimento
     if (!r.recebidoEm && !doTitulo) { const e = lerRecebimento(f, r.valor); if (typeof e === 'string') return e;
       Object.assign(upd, { recebido_em: e.data, valor_recebido: e.valor, conta_bancaria_id: e.conta }); }
     const { data, error } = await db.from('contas_receber').update(upd).eq('id', r.id).eq('atualizado_em', foto.atualizado_em).select('id');
