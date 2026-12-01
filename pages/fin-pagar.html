@@ -37,11 +37,11 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=21"></script>
+<script src="../assets/js/menu.js?v=23"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
-<script src="../assets/js/exemplo.js?v=18"></script>
-<script src="../assets/js/cadastro.js?v=8"></script>
+<script src="../assets/js/exemplo.js?v=19"></script>
+<script src="../assets/js/cadastro.js?v=9"></script>
 <script src="../assets/js/financeiro.js?v=4"></script>
 <script>
 /* Contas a pagar. Com o banco: lista da tabela contas_pagar (a mesma para todas as abas, ao vivo).
@@ -52,7 +52,7 @@ const LIMITE = 400;   // linhas desenhadas de uma vez (o resto aparece filtrando
 // Linha do banco → conta da tela (empresa vem da unidade)
 const daLinha = r => ({ id: r.id, favorecido: r.favorecido, documento: r.documento, categoria: r.categoria_id, unidade: FIN.codUnidade(r.unidade_id),
   unidadeId: r.unidade_id, empresa: FIN.empresaDaUnidade(r.unidade_id), valor: Number(r.valor), vencimento: r.vencimento, pagoEm: r.pago_em,
-  valorPago: r.valor_pago == null ? null : Number(r.valor_pago), forma: r.forma, conta: r.conta_bancaria_id, origem: r.origem, obs: r.obs, juros: Number(r.juros || 0), desconto: Number(r.desconto || 0), chave: r.chave_importacao, atualizado_em: r.atualizado_em });
+  valorPago: r.valor_pago == null ? null : Number(r.valor_pago), forma: r.forma, conta: r.conta_bancaria_id, origem: r.origem, obs: r.obs, juros: Number(r.juros || 0), desconto: Number(r.desconto || 0), chave: r.chave_importacao, competencia: r.competencia, atualizado_em: r.atualizado_em });
 const contas = () => REAL ? FIN.L('contas_pagar').map(daLinha) : CONTAS_PAGAR;
 const nomeCat = id => REAL ? FIN.nomeCategoria(id) : (CATEGORIAS.find(c => c.id === id) || {}).nome || id;
 const grupoCat = id => REAL ? (FIN.categoria(id).grupo || '') : '';
@@ -69,7 +69,9 @@ const ORIGEM = { tela: 'lançada à mão', xml: 'nota de entrada (XML)', folha: 
 const extra = c => (!$('fCat').value || c.categoria === $('fCat').value) && (!$('fOrigem').value || c.origem === $('fOrigem').value)
   && (!$('fFav').value.trim() || casaBusca(c.favorecido || '', $('fFav').value));
 const conciliadas = () => REAL ? new Set(FIN.L('extrato_lancamentos').filter(x => x.conta_pagar_id).map(x => x.conta_pagar_id)) : new Set();
-const textoBusca = c => [c.favorecido, c.documento, nomeCat(c.categoria), grupoCat(c.categoria), REAL ? FIN.nomeConta(c.conta) : nomeCentro(c.centro), nomeUnidade(c.unidade), nomeEmpresa(c.empresa), numero(c.valor, 2), dataBR(c.vencimento + 'T12:00')].join(' ');
+// CNPJ do fornecedor (cadastro pelo nome do favorecido): achar a conta digitando o CNPJ (7.10)
+const cnpjFav = c => { const n = normalizar(c.favorecido || ''); const f = n && FORNECEDORES.find(x => normalizar(x.nome || '') === n || normalizar(x.razao || '') === n); return f ? f.cnpj : ''; };
+const textoBusca = c => [c.favorecido, cnpjFav(c), c.documento, nomeCat(c.categoria), grupoCat(c.categoria), REAL ? FIN.nomeConta(c.conta) : nomeCentro(c.centro), nomeUnidade(c.unidade), nomeEmpresa(c.empresa), numero(c.valor, 2), dataBR(c.vencimento + 'T12:00')].join(' ');
 
 function filtradas(todas = contas()) {
   return todas.filter(c => noFiltro(filtro, c) && extra(c) && noPeriodo(c) && casaBusca(textoBusca(c), filtro.busca))
@@ -179,9 +181,12 @@ function baixar(c) {
 function aviso(txt) { $('avisoBanco').innerHTML = `<div class="aviso">${esc(txt)}</div>`; clearTimeout(aviso.t); aviso.t = setTimeout(() => { $('avisoBanco').innerHTML = ''; }, 15000); }
 
 /* ---------- Conta paga: ver e estornar ---------- */
+// Histórico da conta (auditoria, grupo 8): só para quem tem acesso
+const botaoHist = c => REAL && c.id && podeVerAuditoria() ? `<div style="text-align:right"><button type="button" class="btn btn-mini" data-hist="${esc(c.id)}">Histórico desta conta</button></div>` : '';
+document.addEventListener('click', e => { const b = e.target.closest('[data-hist]'); if (b) verHistorico('contas_pagar', b.dataset.hist, 'Conta a pagar'); });
 function verPaga(c) {
   const conc = conciliadas().has(c.id), est = REAL ? FIN.L('estornos_baixa').filter(x => x.conta_id === c.id) : [];
-  janela(`Paga · ${c.favorecido || nomeCat(c.categoria)}`, `
+  janela(`Paga · ${c.favorecido || nomeCat(c.categoria)}`, `${botaoHist(c)}
     <div class="form-grade">
       <label class="c4">Pago em<span class="valor-fixo">${dataBR(c.pagoEm + 'T12:00')}</span></label>
       <label class="c4">Valor pago<span class="valor-fixo">${reais(c.valorPago)}<small>${c.juros ? '+ juros ' + reais(c.juros) + ' ' : ''}${c.desconto ? '− desconto ' + reais(c.desconto) : ''}</small></span></label>
@@ -214,7 +219,7 @@ function nova(c) {
   const uns = REAL ? FIN.unidades().filter(u => u.ativo !== false).map(u => ({ id: u.codigo, nome: u.nome })) : UNIDADES.filter(u => u.id !== 'todas');
   // Conta gerada por outra tela (folha, XML, freelancer…): valor, unidade e categoria só mudam na origem
   const trava = ed && c.origem && c.origem !== 'tela' && c.origem !== 'fluxo';
-  janela(ed ? 'Editar conta' : 'Nova conta a pagar', `
+  janela(ed ? 'Editar conta' : 'Nova conta a pagar', `${ed ? botaoHist(c) : ''}
     ${trava ? `<div class="aviso">Gerada por: <b>${esc(ORIGEM[c.origem] || c.origem)}</b>. Valor, unidade e categoria vêm de lá e só mudam na tela de origem; aqui dá para ajustar vencimento, documento e observação.</div>` : ''}
     <div class="form-grade">
       <label class="c6">Favorecido<input name="favorecido" class="campo" list="listaForn" value="${esc(c.favorecido)}"${REAL ? '' : ' required'}></label>
@@ -224,6 +229,7 @@ function nova(c) {
       ${REAL ? '' : '<label class="c4">Centro de custo<select name="centro" class="campo"></select></label>'}
       <label class="${REAL ? 'c8' : 'c4'}">Categoria *<select name="categoria" class="campo">${REAL ? '<option value="">Escolha a categoria…</option>' : ''}${cats.map(k => `<option value="${k.id}"${k.id === c.categoria ? ' selected' : ''}>${k.codigo} ${esc(REAL ? k.grupo + ' › ' + k.nome : k.nome)}</option>`).join('')}</select></label>
       <label class="c4">${ed ? 'Vencimento' : '1º vencimento'}<input name="vencimento" type="date" class="campo" value="${c.vencimento}"></label>
+      ${REAL ? `<label class="c4" title="Mês a que a despesa pertence na DRE. Vazio: o mês do vencimento (folha, férias e nota XML: o mês delas)">Competência<input name="competencia" type="month" class="campo" value="${(c.competencia || '').slice(0, 7)}"></label>` : ''}
       ${ed ? '' : `<label class="c4">Parcelas<input name="parcelas" type="number" min="1" max="24" class="campo" value="1"></label>
       <label class="c4 marcar"><input name="recorrente" type="checkbox"> Repetir todo mês (12×)</label>`}
       ${REAL ? `<label class="c12">Observação<input name="obs" class="campo" maxlength="200" value="${esc(c.obs)}"></label>` : ''}
@@ -264,6 +270,9 @@ function nova(c) {
       }
       const dados = { favorecido: f.favorecido.value.trim(), documento: f.documento.value.trim(), unidade_id: FIN.unidadePorCodigo(f.unidade.value).id,
         categoria_id: f.categoria.value, obs: f.obs.value.trim() };
+      // Competência (6.7): vazia = o banco usa o mês do vencimento (ou o da folha, férias, nota)
+      const comp = f.competencia.value ? f.competencia.value + '-01' : null;
+      if (ed) dados.competencia = comp;
       if (ed) {
         const { data, error } = await db.from('contas_pagar').update({ ...dados, valor, vencimento: f.vencimento.value })
           .eq('id', c.id).eq('atualizado_em', foto.atualizado_em).is('pago_em', null).select('id');
@@ -275,7 +284,9 @@ function nova(c) {
       const parc = FIN.centavos(valor / q), linhas = [];
       for (let i = 0; i < q; i++) {
         // a última parcela leva a diferença dos centavos; dia 31 vira o último dia do mês (fevereiro não é pulado)
-        linhas.push({ ...dados, valor: rec ? valor : (i === q - 1 ? FIN.centavos(valor - parc * (q - 1)) : parc), vencimento: FIN.somaMeses(f.vencimento.value, i), documento: dados.documento + (q > 1 ? ` ${i + 1}/${q}` : '') });
+        // parcelas de uma compra: todas na competência da compra; "repetir todo mês": um mês cada
+        const competencia = rec ? (comp ? FIN.somaMeses(comp, i) : null) : (comp || (q > 1 ? f.vencimento.value.slice(0, 7) + '-01' : null));
+        linhas.push({ ...dados, competencia, valor: rec ? valor : (i === q - 1 ? FIN.centavos(valor - parc * (q - 1)) : parc), vencimento: FIN.somaMeses(f.vencimento.value, i), documento: dados.documento + (q > 1 ? ` ${i + 1}/${q}` : '') });
       }
       const { error } = await db.from('contas_pagar').insert(linhas);
       if (error) return 'Não foi possível gravar: ' + error.message;

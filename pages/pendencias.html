@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pendências</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/estilo.css?v=12">
+<style>
+  .filtros-pend { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .filtros-pend .campo { width: auto; min-width: 150px; }
+  .pend-grupo { margin-bottom: 10px; }
+  .pend-linha { display: flex; align-items: flex-start; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--borda); }
+  .pend-linha:first-child { border-top: 0; }
+  .pend-linha .marcador { width: 9px; height: 9px; border-radius: 50%; margin-top: 5px; flex: none; }
+  .pend-linha .txt { flex: 1; min-width: 0; }
+  .pend-linha .txt b { display: block; font-weight: 600; }
+  .pend-linha .txt small { color: var(--texto-2, #666); display: block; margin-top: 2px; overflow-wrap: anywhere; }
+  .pend-linha .btn { flex: none; }
+  .nv-perigo { background: var(--perigo); } .nv-alerta { background: var(--alerta); } .nv-info { background: var(--info); }
+  .tudo-certo { padding: 18px 12px; text-align: center; color: var(--texto-2, #666); }
+</style>
+</head>
+<body>
+<div class="tela">
+  <div class="tela-cab">
+    <h1>Pendências</h1>
+    <span class="sub">O que precisa ser conferido agora · corrigiu o dado, a pendência some sozinha</span>
+    <div class="dir"><span class="etiqueta exemplo oculto" id="etqExemplo" title="Banco não ligado: dados de exemplo">exemplo</span></div>
+  </div>
+  <section class="kpis" id="kpis" aria-label="Resumo"></section>
+  <div class="filtros-pend">
+    <select class="campo" id="fNivel" aria-label="Nível">
+      <option value="">Todos os níveis</option><option value="perigo">Corrigir já</option><option value="alerta">Conferir</option><option value="info">Para saber</option>
+    </select>
+    <select class="campo" id="fGrupo" aria-label="Área"></select>
+  </div>
+  <div id="lista"></div>
+  <div class="form-nota">A mesma lista alimenta o sino do topo e o Início. Vermelha nova abre um aviso ao entrar no sistema.
+    Cada pendência só aparece para quem abre a tela ligada a ela.</div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="../assets/js/config.js?v=2"></script>
+<script src="../assets/js/banco.js?v=1"></script>
+<script src="../assets/js/menu.js?v=23"></script>
+<script src="../assets/js/icones.js?v=1"></script>
+<script src="../assets/js/tela.js?v=7"></script>
+<script src="../assets/js/exemplo.js?v=19"></script>
+<script src="../assets/js/vendas.js?v=7"></script>
+<script src="../assets/js/folha.js?v=7"></script>
+<script src="../assets/js/escala.js?v=4"></script>
+<script src="../assets/js/prazos-rh.js?v=5"></script>
+<script src="../assets/js/pendencias.js?v=1"></script>
+<script>
+/* Pendências (grupo 9): lista única de pendencias.js, agrupada por área. Nada fica guardado:
+   cada mudança em qualquer tela ou computador refaz a lista (vigiarDados), e a lista vai para o sino. */
+if (!PEND.REAL) $('etqExemplo').classList.remove('oculto');
+const GRUPOS = ['Financeiro', 'Caixa e vendas', 'RH', 'Cadastros'];
+let ls = [];
+function desenhar() {
+  ls = PEND.lista();
+  PEND.avisarSino(ls);
+  const gv = $('fGrupo').value;
+  const grupos = [...new Set([...GRUPOS.filter(g => ls.some(p => p.grupo === g)), ...ls.map(p => p.grupo)])];
+  $('fGrupo').innerHTML = '<option value="">Todas as áreas</option>' + grupos.map(g => `<option>${esc(g)}</option>`).join('');
+  $('fGrupo').value = grupos.includes(gv) ? gv : '';
+  const n = nv => ls.filter(p => p.nivel === nv).length;
+  $('kpis').innerHTML = [
+    ['Corrigir já', n('perigo'), 'vermelhas'], ['Conferir', n('alerta'), 'amarelas'], ['Para saber', n('info'), 'informativas'],
+    ['Áreas', grupos.length, grupos.length ? grupos.join(', ') : 'nenhuma pendência']
+  ].map(([t, v, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${v}</div><div class="kpi-ctx">${esc(c)}</div></div>`).join('');
+  const vis = ls.filter(p => (!$('fNivel').value || p.nivel === $('fNivel').value) && (!$('fGrupo').value || p.grupo === $('fGrupo').value));
+  $('lista').innerHTML = grupos.filter(g => vis.some(p => p.grupo === g)).map(g => `<section class="cartao pend-grupo">
+      <div class="cartao-cab"><h2>${esc(g)}</h2><span class="dir sub">${vis.filter(p => p.grupo === g).length}</span></div>
+      ${vis.filter(p => p.grupo === g).map(p => `<div class="pend-linha"><span class="marcador nv-${p.nivel}" title="${PEND.NIVEL[p.nivel]}"></span>
+        <div class="txt"><b>${esc(p.titulo)}</b><small>${esc(p.texto || '')}</small></div>
+        ${p.tela ? `<button type="button" class="btn" data-abrir="${esc(p.tela)}">Abrir</button>` : ''}</div>`).join('')}
+    </section>`).join('')
+    || `<section class="cartao"><div class="tudo-certo">${ls.length ? 'Nenhuma pendência com estes filtros.' : 'Tudo em dia: nenhuma pendência agora.'}</div></section>`;
+}
+['fNivel', 'fGrupo'].forEach(id => $(id).addEventListener('change', desenhar));
+desenhar();
+PEND.garantir().then(desenhar).catch(e => console.warn(e));
+if (typeof PRAZOS !== 'undefined' && PRAZOS.NO_BANCO) PRAZOS.garantir().then(desenhar).catch(e => console.warn(e));
+// Ao vivo: qualquer gravação nas tabelas que mudam uma pendência refaz a lista
+vigiarDados(PEND.VIGIAR, desenhar);
+</script>
+</body>
+</html>

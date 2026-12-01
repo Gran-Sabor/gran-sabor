@@ -35,7 +35,9 @@ const TABELAS_BANCO = {
   contratos_experiencia: { ordem: 'inicio' },
   // Folha do contador: eventos (códigos do contador) e holerites importados do PDF (histórico e comparativo)
   eventos_folha: { ordem: 'codigo' },
-  holerites_contador: { ordem: 'competencia' }
+  holerites_contador: { ordem: 'competencia' },
+  // Indicadores (grupo 6): meta de CMV, imposto, cartão e rateio do escritório (exemplo.js lê por param())
+  parametros: { ordem: 'id' }
 };
 const TABELAS_RH = ['colaboradores', 'escala_turnos', 'escala_funcionamento', 'escala_padrao', 'escala_dias', 'feriados', 'freelancers', 'freela_diarias'];
 // Lidas à parte: se a migração ainda não foi publicada, o resto do RH segue no banco

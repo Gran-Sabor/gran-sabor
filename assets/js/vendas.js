@@ -83,6 +83,7 @@ const VENDA = (() => {
   function registrar(v, online) {
     const t = tipo(v), tabelas = ['vendas', 'estoque', 'caixas', 'comandas'];
     if (TIPOS[t].nota) emitirNota(v, online); else v.nota = null;
+    carimbarItens(v);   // 6.5: categoria e custo de agora ficam gravados em cada item (comanda e convênio também)
     VENDAS.push(v);
     mexerEstoque(v, 1);
     COMANDAS.filter(c => c.unidade === v.unidade && c.status === 'aberta' && (v.comandas || []).includes(c.numero)).forEach(c => { c.status = 'paga'; c.venda = v.id; });
@@ -122,35 +123,85 @@ const VENDA = (() => {
   const caixaAberto = (un, pdv) => CAIXAS.find(c => c.unidade === un && c.pdv === pdv && !c.fechadoEm);
 
   // Indicadores das vendas de um dia (Início e Vendas do dia)
-  // Faturamento por categoria financeira (a do cadastro de cada produto: categoriaDaVenda).
+  /* Categoria e custo do item (6.5): gravados no item no momento da venda, para a DRE e o CMV de meses passados
+     não mudarem quando o cadastro muda. Venda antiga (sem custo gravado) usa a ficha de hoje; produto sem ficha = sem custo. */
+  const produtoDe = id => PRODUTOS_VENDA.find(x => x.id === id);
+  const temFicha = p => !!(p && (p.comp || []).length);
+  function custoItem(i) {
+    if (i.custo != null && i.custo !== '') return Number(i.custo);
+    const p = produtoDe(i.prod); return temFicha(p) ? custoProduto(p) : null;
+  }
+  const catsFin = () => { try { const l = casca().dadosBanco?.lista('categorias_financeiras'); if (l && l.length) return l; } catch {} return typeof CATEGORIAS !== 'undefined' ? CATEGORIAS : []; };
+  function carimbarItens(v) {
+    const cats = catsFin();
+    v.itens.forEach(i => { const p = produtoDe(i.prod); if (!p) return;
+      if (!i.cat) i.cat = categoriaDaVenda(p, cats).codigo;
+      if (i.custo == null && temFicha(p)) i.custo = Math.round(custoProduto(p) * 10000) / 10000; });
+  }
+  // Item novo do PDV: já leva a categoria financeira e o custo de agora
+  function novoItem(p, qtd, preco, cats) {
+    const it = { prod: p.id, nome: p.nome, un: p.un, qtd, preco, cat: categoriaDaVenda(p, cats).codigo };
+    if (temFicha(p)) it.custo = Math.round(custoProduto(p) * 10000) / 10000;
+    return it;
+  }
+  const categoriaItem = (i, v, cats) => { const lista = cats || [];
+    if (i.cat) return lista.find(c => c.codigo === i.cat) || { codigo: i.cat, nome: (lista.find(c => c.codigo === i.cat) || {}).nome || i.cat };
+    return categoriaDaVenda(produtoDe(i.prod) || { convenio: tipo(v) === 'convenio' }, lista); };
+
+  // Faturamento por categoria financeira (a gravada no item; venda antiga: a do cadastro do produto, categoriaDaVenda).
   // Desconto da venda é dividido entre os itens na proporção do valor. Cortesia não é faturamento.
   function porCategoria(vs, cats) {
     const soma = {};
     vs.filter(v => valida(v) && cobrada(v)).forEach(v => { const bruto = totalItens(v), fator = bruto ? total(v) / bruto : 0;
-      v.itens.forEach(i => { const p = PRODUTOS_VENDA.find(x => x.id === i.prod) || { convenio: tipo(v) === 'convenio' };
-        const c = categoriaDaVenda(p, cats), k = c.codigo + ' ' + c.nome;
+      v.itens.forEach(i => { const c = categoriaItem(i, v, cats), k = c.codigo + ' ' + c.nome;
         soma[k] = (soma[k] || 0) + i.qtd * i.preco * fator; }); });
     return Object.entries(soma).map(([k, v]) => [k, r2(v)]).sort((a, b) => b[1] - a[1]);
+  }
+  /* Mesmo formato da função vendas_resumo do banco (6.6): uma linha por mês × unidade × tipo × categoria × produto.
+     A DRE e o CMV usam este formato para as duas fontes (banco = ano inteiro; memória = modo demonstração). */
+  function resumo(vs) {
+    const m = new Map();
+    vs.filter(valida).forEach(v => { const bruto = totalItens(v), fator = bruto ? total(v) / bruto : 0;
+      v.itens.forEach(i => { const k = [v.data.slice(0, 7) + '-01', v.unidade, tipo(v), i.cat || '', i.prod].join('|');
+        const r = m.get(k) || { mes: v.data.slice(0, 7) + '-01', unidade: v.unidade, tipo: tipo(v), categoria: i.cat || null, produto: i.prod, un: i.un,
+          qtd: 0, valor: 0, custo: 0, qtd_sem_custo: 0, valor_sem_custo: 0, cupons: new Set() };
+        const val = i.qtd * i.preco * fator, temCusto = i.custo != null && i.custo !== '';
+        r.qtd += i.qtd; r.valor += val; r.cupons.add(v.id);
+        if (temCusto) r.custo += Number(i.custo) * i.qtd; else { r.qtd_sem_custo += i.qtd; r.valor_sem_custo += val; }
+        m.set(k, r); }); });
+    return [...m.values()].map(r => ({ ...r, valor: r2(r.valor), custo: r2(r.custo), valor_sem_custo: r2(r.valor_sem_custo), cupons: r.cupons.size }));
+  }
+  // Linhas do resumo → custo: gravado no item + estimativa pela ficha de hoje para o que não tem custo gravado
+  function custoResumo(r) {
+    const p = produtoDe(r.produto), est = Number(r.qtd_sem_custo) && temFicha(p) ? custoProduto(p) * Number(r.qtd_sem_custo) : 0;
+    const semFicha = Number(r.qtd_sem_custo) && !temFicha(p) ? Number(r.valor_sem_custo) : 0;
+    return { custo: Number(r.custo) + est, estimado: est, semFicha };
   }
   function indicadores(vs) {
     vs = vs.filter(valida);
     const cort = vs.filter(v => !cobrada(v));
     const cortesia = r2(cort.reduce((a, v) => a + total(v), 0));
-    const custoTotal = r2(vs.reduce((a, v) => a + v.itens.reduce((b, i) => { const p = PRODUTOS_VENDA.find(x => x.id === i.prod); return b + (p ? custoProduto(p) * i.qtd : 0); }, 0), 0));
+    let custoTotal = 0, custo = 0, fatComCusto = 0, fatSemFicha = 0, kg = 0, fatKg = 0, bebidas = 0;
+    vs.forEach(v => { const bruto = totalItens(v), fator = bruto ? total(v) / bruto : 0;
+      v.itens.forEach(i => { const c = custoItem(i), val = i.qtd * i.preco * fator;
+        if (c != null) custoTotal += c * i.qtd;
+        if (!cobrada(v)) return;
+        if (c != null) { custo += c * i.qtd; fatComCusto += val; } else fatSemFicha += val;
+        if (i.un === 'kg') { kg += i.qtd; fatKg += i.qtd * i.preco; }
+        const p = produtoDe(i.prod); if (p && p.grupo === 'Bebidas') bebidas += i.qtd * i.preco; }); });
     vs = vs.filter(cobrada);
     const fat = r2(vs.reduce((a, v) => a + total(v), 0));
-    let kg = 0, fatKg = 0, custo = 0, bebidas = 0;
-    vs.forEach(v => v.itens.forEach(i => { const p = PRODUTOS_VENDA.find(x => x.id === i.prod);
-      if (i.un === 'kg') { kg += i.qtd; fatKg += i.qtd * i.preco; }
-      if (p && p.grupo === 'Bebidas') bebidas += i.qtd * i.preco;
-      if (p) custo += custoProduto(p) * i.qtd; }));
+    custoTotal = r2(custoTotal);
+    // CMV só sobre o que tem custo (ficha); nada com ficha = null → as telas mostram "sem ficha" (6.2), nunca 0%
+    const base = fatComCusto;
     return { fat, cupons: vs.length, ticket: vs.length ? fat / vs.length : 0, kg: r2(kg), precoKg: kg ? fatKg / kg : 0, bebidas: r2(bebidas),
-      custo: custoTotal, cmv: fat ? custoTotal / fat * 100 : 0, cmvKg: kg ? custoKg(vs) : 0, cortesia, cortesias: cort.length, custoCortesia: r2(custoTotal - custo) };
+      custo: custoTotal, cmv: base > 0.005 ? custoTotal / base * 100 : null, fatSemFicha: r2(fatSemFicha), fatComCusto: r2(fatComCusto),
+      cmvKg: kg ? custoKg(vs) : null, cortesia, cortesias: cort.length, custoCortesia: r2(custoTotal - custo) };
   }
-  // Custo médio do kg servido (só itens por kg)
+  // Custo médio do kg servido (só itens por kg que têm custo); null = sem ficha
   function custoKg(vs) {
-    let kg = 0, c = 0; vs.forEach(v => v.itens.forEach(i => { if (i.un !== 'kg') return; const p = PRODUTOS_VENDA.find(x => x.id === i.prod); kg += i.qtd; if (p) c += custoProduto(p) * i.qtd; }));
-    return kg ? c / kg : 0;
+    let kg = 0, c = 0; vs.forEach(v => v.itens.forEach(i => { if (i.un !== 'kg') return; const x = custoItem(i); if (x == null) return; kg += i.qtd; c += x * i.qtd; }));
+    return kg ? c / kg : null;
   }
 
   // Cupom (DANFE da NFC-e) para tela e impressão
@@ -250,5 +301,6 @@ const VENDA = (() => {
   }
 
   return { porCategoria, TIPOS, tipo, cobrada, folhaFechada, registrar, BANDEIRAS, eCartao, contrato, transacoesCartao, recebiveisCaixa, conciliar, FORMAS, cupomHTML, cancelar, forma, REGRA_NFCE, total, totalItens, pago, valida, emitirNota, transmitir, pendentes, minutosParaCancelar, horasContingencia,
-    mexerEstoque, resumoCaixa, caixaAberto, indicadores, r2 };
+    mexerEstoque, resumoCaixa, caixaAberto, indicadores, r2,
+    custoItem, novoItem, categoriaItem, temFicha, resumo, custoResumo };
 })();

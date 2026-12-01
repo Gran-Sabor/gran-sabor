@@ -329,11 +329,27 @@ const custoFicha = f => { const total = f.itens.reduce((a, it) => a + it.qtd * i
    comp: [tipo 'ficha'|'insumo', id, quantidade por unidade vendida]
    Para produtos por kg a composição soma 1 kg (o "mix" do buffet).
    precos: por empresa (cada CNPJ pode praticar o seu) */
-// % sobre a venda (exemplo; o contador confirma). Empresa sem valor próprio (empresas reais do banco) usa 6%.
-const IMPOSTO_EMPRESA = new Proxy({ emp1: 6.0, emp2: 6.0, emp3: 4.5 }, { get: (o, k) => k in o ? o[k] : 6.0 });
-const TAXA_CARTAO = 2.4;     // % média das maquininhas (exemplo)
-const META_CMV = { Buffet: 35, Marmitex: 35, Bebidas: 50 }; // CMV máximo desejado por grupo (% do preço)
-const metaCMV = p => META_CMV[p.grupo] ?? 35;
+/* Parâmetros dos indicadores (grupo 6.4): tabela parametros, editada em Configurações › Parâmetros.
+   Valem na hora em todas as telas (lidos a cada uso). Sem o banco, os valores de exemplo abaixo. */
+const PARAMETROS_EXEMPLO = dadoComum('PARAMETROS', () => ({
+  meta_cmv: { padrao: 35, grupos: { Buffet: 35, Marmitex: 35, Bebidas: 50 } },
+  imposto: { padrao: 6, empresas: { emp1: 6.0, emp2: 6.0, emp3: 4.5 } },
+  taxa_cartao: { valor: 2.4 },
+  rateio_escritorio: { metodo: 'faturamento' }
+}));
+function param(id) {
+  try { const r = casca().dadosBanco?.lista('parametros').find(x => x.id === id); if (r && r.valor) return r.valor; } catch {}
+  return PARAMETROS_EXEMPLO[id] || {};
+}
+const numParam = (v, padrao) => (v === '' || v == null || isNaN(Number(v))) ? padrao : Number(v);
+// % de imposto sobre a venda de cada empresa (empresa sem valor próprio usa o padrão)
+const IMPOSTO_EMPRESA = new Proxy({}, { get: (o, k) => { const p = param('imposto'); return numParam(p.empresas?.[k], numParam(p.padrao, 6)); } });
+const taxaCartao = () => numParam(param('taxa_cartao').valor, 2.4);     // % média das maquininhas
+// CMV máximo desejado (% do preço) por grupo/categoria do produto; sem meta própria, o padrão
+const META_CMV = new Proxy({}, { get: (o, g) => { const p = param('meta_cmv'); return numParam(p.grupos?.[g], numParam(p.padrao, 35)); } });
+const metaCMV = p => META_CMV[p.grupo];
+const metaCMVPadrao = () => numParam(param('meta_cmv').padrao, 35);   // meta geral (Início, DRE, CMV do período)
+const rateioEscritorio = () => param('rateio_escritorio').metodo === 'igual' ? 'igual' : 'faturamento';
 // Com o banco ligado, o cardápio real vem das tabelas produtos + produto_precos: a casca lê uma vez,
 // antes de abrir as telas, e todas as abas usam a mesma lista. Os produtos fictícios abaixo só
 // aparecem no modo demonstração (ou se a tabela ainda não foi publicada no banco).
@@ -382,7 +398,7 @@ const custoProduto = p => p.comp.reduce((a, c) => a + c.qtd * (c.tipo === 'ficha
 // Margem de contribuição de um preço numa empresa (preço − custo − imposto − cartão)
 const margemProduto = (p, emp) => {
   const preco = p.precos[emp] || 0, custo = custoProduto(p);
-  const desp = preco * ((IMPOSTO_EMPRESA[emp] || 0) + TAXA_CARTAO) / 100;
+  const desp = preco * ((IMPOSTO_EMPRESA[emp] || 0) + taxaCartao()) / 100;
   return { preco, custo, desp, margem: preco - custo - desp, pct: preco ? (preco - custo - desp) / preco * 100 : 0, cmv: preco ? custo / preco * 100 : 0 };
 };
 // Preço sugerido para atingir um CMV desejado

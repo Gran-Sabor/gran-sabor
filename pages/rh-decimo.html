@@ -23,13 +23,13 @@
   <div class="form-nota">Base de exemplo: salário do cadastro ÷ 12 × avos (mês com 15 dias ou mais de trabalho). Médias de horas extras e tabelas de INSS/IRRF o contador confirma.</div>
 </div>
 
-<script src="../assets/js/menu.js?v=21"></script>
+<script src="../assets/js/menu.js?v=23"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
-<script src="../assets/js/exemplo.js?v=18"></script>
+<script src="../assets/js/exemplo.js?v=19"></script>
 <script src="../assets/js/folha.js?v=7"></script>
 <script src="../assets/js/escala.js?v=4"></script>
-<script src="../assets/js/cadastro.js?v=8"></script>
+<script src="../assets/js/cadastro.js?v=9"></script>
 <script>
 /* Regras (exemplo):
    - 1ª parcela = metade do 13º, sem descontos, até 30/11. 2ª parcela = total − 1ª − INSS − IRRF, até 20/12.
@@ -39,7 +39,7 @@
    - Valores sempre da folha.js; na hora de gerar, o sistema refaz a conta e confere. */
 let ano = Number(hojeISO().slice(0, 4));
 const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, placeholder: 'Colaborador, matrícula, cargo… (atalho: /)' });
-const naTela = c => noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) && casaBusca([c.nome, c.matricula, CARGOS[c.cargo] || c.cargo].join(' '), filtro.busca);
+const naTela = c => noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) && casaBusca([c.nome, c.matricula, c.matriculaContador, CARGOS[c.cargo] || c.cargo].join(' '), filtro.busca);
 const prazo = p => p === 1 ? `${ano}-11-30` : `${ano}-12-20`;
 const pagto = (c, p) => PAGAMENTOS_13.find(x => x.colab === c.id && x.ano === ano && x.parcela === p);
 const pago = x => x && (x.pagoEm || (FOLHA.conta(x.conta) || {}).pagoEm);

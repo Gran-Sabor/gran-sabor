@@ -26,14 +26,14 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=21"></script>
+<script src="../assets/js/menu.js?v=23"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
-<script src="../assets/js/exemplo.js?v=18"></script>
+<script src="../assets/js/exemplo.js?v=19"></script>
 <script src="../assets/js/folha.js?v=7"></script>
 <script src="../assets/js/escala.js?v=4"></script>
 <script src="../assets/js/prazos-rh.js?v=5"></script>
-<script src="../assets/js/cadastro.js?v=8"></script>
+<script src="../assets/js/cadastro.js?v=9"></script>
 <script>
 /* Contrato de experiência: as datas e a fase saem de prazos-rh.js (a mesma conta do Início e do sino do topo).
    Gravar: tabela contratos_experiencia (um por colaborador), com conferência de quem mudou antes.
@@ -44,7 +44,7 @@ janela.nota = P.REAL ? 'Grava no banco e aparece na hora nas outras telas' : 'Ex
 $('etqExemplo').classList.toggle('oculto', P.REAL);
 if (P.REAL && !P.NO_BANCO) $('avisoBanco').innerHTML = '<div class="aviso">Os contratos de experiência ainda não estão no banco (falta juntar o pacote): dá para ver os prazos, mas não gravar.</div>';
 const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, placeholder: 'Colaborador, matrícula, cargo… (atalho: /)' });
-const naTela = c => noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) && casaBusca([c.nome, c.matricula, CARGOS[c.cargo] || c.cargo].join(' '), filtro.busca);
+const naTela = c => noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) && casaBusca([c.nome, c.matricula, c.matriculaContador, CARGOS[c.cargo] || c.cargo].join(' '), filtro.busca);
 const MODELOS = [[45, 45], [30, 60], [60, 30], [30, 30], [90, 0], [60, 0]];
 const VIGENTE = ['primeiro', 'prorrogado', 'indeterminado'];
 const prazoTxt = e => e.prazo == null ? '—' : e.faltam < 0 ? `${br(e.prazo)}` : `${br(e.prazo)} <small class="sub">${e.faltam === 0 ? 'hoje' : `em ${e.faltam} d`}</small>`;

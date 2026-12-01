@@ -73,13 +73,13 @@
   </div>
 </div>
 
-<script src="../assets/js/menu.js?v=21"></script>
+<script src="../assets/js/menu.js?v=23"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
-<script src="../assets/js/exemplo.js?v=18"></script>
+<script src="../assets/js/exemplo.js?v=19"></script>
 <script src="../assets/js/consumo.js?v=2"></script>
-<script src="../assets/js/vendas.js?v=6"></script>
-<script src="../assets/js/cadastro.js?v=8"></script>
+<script src="../assets/js/vendas.js?v=7"></script>
+<script src="../assets/js/cadastro.js?v=9"></script>
 <script>
 /* Frente de caixa. Regras (exemplo, a Gran Sabor e o contador confirmam):
    - Só vende com caixa aberto (operador + fundo de troco).
@@ -186,7 +186,7 @@ function lancar(p, qtd) {
   if (!(qtd > 0)) { if (p.un === 'kg') qtd = lerBalanca(); else qtd = 1; }
   if (p.un === 'un' && qtd % 1) return erroEntrada('Este produto é vendido por unidade.');
   if (p.un === 'kg' && qtd > 3) return erroEntrada('Peso acima de 3 kg: confira a balança.');
-  venda.itens.push({ prod: p.id, nome: p.nome, un: p.un, qtd: p.un === 'kg' ? +qtd.toFixed(3) : qtd, preco: p.precos[empresa()] });
+  venda.itens.push(VENDA.novoItem(p, p.un === 'kg' ? +qtd.toFixed(3) : qtd, p.precos[empresa()], (() => { try { return casca().dadosBanco?.lista('categorias_financeiras') || CATEGORIAS; } catch { return CATEGORIAS; } })()));
   selItem = venda.itens.length - 1; $('inProd').value = ''; $('inQtd').value = ''; delete $('inQtd').dataset.balanca; avisoPreco = '';
   desenhar(); $('inProd').focus();
 }

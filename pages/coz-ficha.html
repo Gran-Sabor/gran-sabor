@@ -13,6 +13,7 @@
   .produzir { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--borda); font-size: 12.5px; }
   .produzir .campo { width: 90px; }
   #lista .lista-linha { cursor: pointer; } #lista .lista-linha.ativa { background: var(--marca-suave); }
+  @media (max-width: 860px) { #detalhe table { display: block; overflow-x: auto; max-width: 100%; } #detalhe { min-width: 0; } }
   @media (max-width: 860px) { #tabItens th:nth-child(3), #tabItens td:nth-child(3), #tabItens th:nth-child(5), #tabItens td:nth-child(5) { display: none; } }
 </style>
 </head>
@@ -30,11 +31,11 @@
   </div>
 </div>
 
-<script src="../assets/js/menu.js?v=21"></script>
+<script src="../assets/js/menu.js?v=23"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
-<script src="../assets/js/exemplo.js?v=18"></script>
-<script src="../assets/js/cadastro.js?v=8"></script>
+<script src="../assets/js/exemplo.js?v=19"></script>
+<script src="../assets/js/cadastro.js?v=9"></script>
 <script>
 /* Regras (exemplo):
    - A ficha é a receita padrão da Gran Sabor, igual nas 3 empresas.
@@ -66,7 +67,7 @@ function desenhar() {
   $('lista').innerHTML = Object.entries(grupos).map(([g, fs]) => `<div class="sub-tit" style="padding:6px 12px">${esc(g)}</div>` + fs.map(f =>
     `<div class="lista-linha${f.id === atual ? ' ativa' : ''}" data-id="${f.id}" tabindex="0"><div><b>${esc(f.nome)}</b><small>${f.codigo} · rende ${numero(f.rende, 1)} kg</small></div>
       <span class="dir">${reais(custoFicha(f).kg)}<small style="font-weight:400">por kg</small></span></div>`).join('')).join('') || '<div class="vazio">Nenhuma ficha encontrada.</div>';
-  desenharDetalhe(fichas.find(f => f.id === atual));
+  desenharDetalhe(v.find(f => f.id === atual));   // busca sem resultado: o detalhe some (7.7)
 }
 
 function desenharDetalhe(f) {

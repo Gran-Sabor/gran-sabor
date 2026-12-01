@@ -7,6 +7,7 @@
    ===================================================================== */
 const MENU = [
   { id: 'inicio', nome: 'Início', icone: 'inicio', arquivo: 'pages/inicio.html' },
+  { id: 'pendencias', nome: 'Pendências', icone: 'sino', arquivo: 'pages/pendencias.html' },   // grupo 9: o que conferir (cada um vê o do seu acesso)
   { grupo: 'Vendas', icone: 'vendas', itens: [
     { id: 'caixa',          nome: 'Frente de caixa (PDV)', arquivo: 'pages/pdv.html' },
     { id: 'delivery',       nome: 'Delivery' },
@@ -68,8 +69,8 @@ const MENU = [
     { id: 'clientes_fieis', nome: 'Clientes e fidelidade' }
   ]},
   { grupo: 'Indicadores', icone: 'indicadores', itens: [
-    { id: 'resultado',      nome: 'Resultado (DRE gerencial)' },
-    { id: 'cmv',            nome: 'CMV por kg e por prato' },
+    { id: 'resultado',      nome: 'Resultado (DRE gerencial)', arquivo: 'pages/resultado.html' },
+    { id: 'cmv',            nome: 'CMV por kg e por prato', arquivo: 'pages/cmv.html' },
     { id: 'comparativo',    nome: 'Comparativo entre unidades' },
     { id: 'orcamento',      nome: 'Orçamento e metas' }
   ]},
@@ -88,7 +89,8 @@ const MENU = [
   { grupo: 'Configurações', icone: 'config', itens: [
     { id: 'usuarios',       nome: 'Usuários e acessos', arquivo: 'pages/cfg-usuarios.html' },
     { id: 'cancelados',     nome: 'Cancelados', arquivo: 'pages/cancelados.html' },
-    { id: 'auditoria',      nome: 'Auditoria' },
+    { id: 'auditoria',      nome: 'Auditoria', arquivo: 'pages/auditoria.html' },
+    { id: 'parametros',     nome: 'Parâmetros dos indicadores', arquivo: 'pages/parametros.html' },
     { id: 'backups',        nome: 'Backups' }
   ]}
 ];
@@ -113,6 +115,8 @@ const UNIDADES = [
 const UNIDADE_EMPRESA = { loja1: 'emp1', central: 'emp1', escritorio: 'emp1', loja2: 'emp2', loja3: 'emp3' };
 const CORES_EMPRESA = ['#b4532a', '#2c5f8a', '#2f7d4f', '#7a4fa3', '#a1782a', '#3d7f86'];
 const EMPRESAS_BANCO = [];   // preenchida a partir das unidades do banco (mesmo objeto sempre: as telas veem na hora)
+// Lojas (vendem ao público): pelo tipo gravado na unidade; no modo demonstração, loja1..3
+const idsLojas = () => UNIDADES.filter(u => u.id !== 'todas' && (u.tipo ? u.tipo === 'loja' : /^loja/.test(u.id))).map(u => u.id);
 const fmtCnpjMenu = c => c && c.length === 14 ? `${c.slice(0, 2)}.${c.slice(2, 5)}.${c.slice(5, 8)}/${c.slice(8, 12)}-${c.slice(12)}` : c || '';
 
 // Depois do login, a casca guarda as unidades do banco; aqui elas substituem a lista padrão.

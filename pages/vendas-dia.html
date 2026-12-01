@@ -30,12 +30,12 @@
   </div>
 </div>
 
-<script src="../assets/js/menu.js?v=21"></script>
+<script src="../assets/js/menu.js?v=23"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
-<script src="../assets/js/exemplo.js?v=18"></script>
-<script src="../assets/js/vendas.js?v=6"></script>
-<script src="../assets/js/cadastro.js?v=8"></script>
+<script src="../assets/js/exemplo.js?v=19"></script>
+<script src="../assets/js/vendas.js?v=7"></script>
+<script src="../assets/js/cadastro.js?v=9"></script>
 <script>
 /* Tudo calculado na hora a partir das vendas do PDV (VENDA.indicadores): nada guardado aqui. */
 const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, periodo: true, placeholder: 'NFC-e, valor, produto, operador… (atalho: /)' });
@@ -58,7 +58,7 @@ function desenhar() {
   $('kpis').innerHTML = [
     ['Faturamento', reais(ind.fat), `${ind.cupons} lançamentos · ticket ${reais(ind.ticket)}`],
     ['Kg vendidos', numero(ind.kg, 1) + ' kg', `preço médio ${reais(ind.precoKg)}/kg`],
-    ['CMV', pct(ind.cmv), `custo ${reais(ind.custo)} · kg ${reais(ind.cmvKg)}`],
+    ['CMV', ind.cmv == null ? (ind.fat ? 'sem ficha' : '—') : pct(ind.cmv), ind.cmv == null ? (ind.fat ? 'nenhum produto vendido tem ficha técnica' : 'sem vendas') : `custo ${reais(ind.custo)} · kg ${ind.cmvKg == null ? 'sem ficha' : reais(ind.cmvKg)}${ind.fatSemFicha > 0.005 ? ` · ${reais(ind.fatSemFicha)} sem ficha` : ''}`],
     ['Descontos', reais(desc), `${ok.filter(v => v.desconto).length} cupom(ns)`],
     ['Cortesias', `<span class="${ind.cortesias ? 'desce' : ''}">${reais(ind.cortesia)}</span>`, `${ind.cortesias} lançamento(s) · custo ${reais(ind.custoCortesia)}`],
     ['Canceladas', vs.length - ok.length, reais(vs.filter(v => !VENDA.valida(v)).reduce((a, v) => a + VENDA.total(v), 0))]

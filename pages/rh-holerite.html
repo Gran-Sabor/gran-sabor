@@ -28,13 +28,13 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=21"></script>
+<script src="../assets/js/menu.js?v=23"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
-<script src="../assets/js/exemplo.js?v=18"></script>
+<script src="../assets/js/exemplo.js?v=19"></script>
 <script src="../assets/js/folha.js?v=7"></script>
 <script src="../assets/js/escala.js?v=4"></script>
-<script src="../assets/js/cadastro.js?v=8"></script>
+<script src="../assets/js/cadastro.js?v=9"></script>
 <script>
 /* Regras (exemplo, o contador confirma):
    - A folha não é digitada: sai de cadastro + lançamentos + adiantamento, pela folha.js (conta única).
@@ -48,7 +48,7 @@ $('etqExemplo').classList.toggle('oculto', FOLHA_NO_BANCO);
 const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, placeholder: 'Colaborador, matrícula, cargo… (atalho: /)' });
 const fechamento = () => FECHAMENTOS_FOLHA.find(f => f.comp === comp && !f.reabertaEm);
 const nomeCargo = c => CARGOS[c.cargo] || c.cargo || '';   // cargo livre (vindo do contador) aparece como está
-const naTela = c => noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) && casaBusca([c.nome, c.matricula, nomeCargo(c)].join(' '), filtro.busca);
+const naTela = c => noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) && casaBusca([c.nome, c.matricula, c.matriculaContador, nomeCargo(c)].join(' '), filtro.busca);
 const contasDo = fe => (fe?.contas || []).map(id => FOLHA.conta(id)).filter(Boolean);
 function quintoDiaUtil(comp) {
   const [a, m] = comp.split('-').map(Number); const d = new Date(a, m, 1, 12); let n = 0;   // mês seguinte

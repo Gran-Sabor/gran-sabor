@@ -25,7 +25,7 @@
   <section class="kpis" id="kpis" aria-label="Resumo"></section>
 
   <section class="cartao">
-    <div class="cartao-cab"><h2>Unidades</h2><span class="dir sub">clique numa linha para editar</span></div>
+    <div class="cartao-cab"><h2>Unidades</h2><input class="campo busca" type="search" id="busca" placeholder="Nome, código, razão social, CNPJ, cidade… (atalho: /)" aria-label="Buscar" style="max-width:320px;margin-left:10px"><span class="dir sub" id="contagem">clique numa linha para editar</span></div>
     <div class="rolagem"><table class="tabela clicavel" id="tab"></table></div>
   </section>
 </div>
@@ -80,7 +80,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=21"></script>
+<script src="../assets/js/menu.js?v=23"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script>
@@ -129,7 +129,7 @@ function desenhar() {
   ].map(([t, v, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${v}</div><div class="kpi-ctx">${c}</div></div>`).join('');
 
   $('tab').innerHTML = `<thead><tr><th>Unidade</th><th>Tipo</th><th>Razão social</th><th>CNPJ</th><th>Inscr. estadual</th><th>Regime</th><th>Cidade / UF</th><th>Situação</th></tr></thead>
-  <tbody>${lista.map(u => { const f = faltando(u);
+  <tbody>${lista.filter(u => casaBusca([u.nome, u.codigo, u.razao_social, u.nome_fantasia, u.cnpj, u.cidade, u.uf, TIPOS[u.tipo]].join(' '), $('busca').value)).map(u => { const f = faltando(u);
     return `<tr data-id="${esc(u.id)}" tabindex="0"${u.ativo ? '' : ' class="inativa"'}>
       <td><b>${esc(u.nome)}</b> <small class="sub">${esc(u.codigo)}</small></td><td>${TIPOS[u.tipo] || ''}</td>
       <td>${esc(u.razao_social) || '<span class="sub">—</span>'}</td><td class="mono">${u.cnpj ? fmtCnpj(u.cnpj) : '<span class="sub">—</span>'}</td>
@@ -208,6 +208,8 @@ function abrirForm(u) {
 $('btnNova').onclick = () => abrirForm();
 // Ao vivo: unidade mudada em outra tela ou computador aparece aqui sozinha
 vigiarDados(['unidades'], () => carregar());
+$('busca').addEventListener('input', () => desenhar());   // busca (7.11)
+document.addEventListener('keydown', e => { const a = document.activeElement; if (e.key === '/' && !(a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable))) { e.preventDefault(); $('busca').focus(); } });
 $('tab').addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (tr) abrirForm(lista.find(u => String(u.id) === tr.dataset.id)); });
 $('tab').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.closest('tr[data-id]')?.click(); });
 carregar();

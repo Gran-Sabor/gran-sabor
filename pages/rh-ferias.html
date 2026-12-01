@@ -27,14 +27,14 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=21"></script>
+<script src="../assets/js/menu.js?v=23"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
-<script src="../assets/js/exemplo.js?v=18"></script>
+<script src="../assets/js/exemplo.js?v=19"></script>
 <script src="../assets/js/folha.js?v=7"></script>
 <script src="../assets/js/escala.js?v=4"></script>
 <script src="../assets/js/prazos-rh.js?v=5"></script>
-<script src="../assets/js/cadastro.js?v=8"></script>
+<script src="../assets/js/cadastro.js?v=9"></script>
 <script>
 /* Férias: a situação de cada pessoa, os prazos e os avisos saem de prazos-rh.js (a mesma conta do Início e do sino).
    Programar grava as férias e a conta a pagar do recibo de uma vez; a escala marca os dias sozinha.
@@ -45,7 +45,7 @@ janela.nota = P.REAL ? 'Grava no banco e aparece na hora nas outras telas' : 'Ex
 $('etqExemplo').classList.toggle('oculto', P.REAL);
 if (P.REAL && !P.NO_BANCO) $('avisoBanco').innerHTML = '<div class="aviso">As férias ainda não estão no banco (falta juntar o pacote): dá para ver os prazos, mas não programar.</div>';
 const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, placeholder: 'Colaborador, matrícula, cargo… (atalho: /)' });
-const naTela = c => noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) && casaBusca([c.nome, c.matricula, CARGOS[c.cargo] || c.cargo].join(' '), filtro.busca);
+const naTela = c => noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) && casaBusca([c.nome, c.matricula, c.matriculaContador, CARGOS[c.cargo] || c.cargo].join(' '), filtro.busca);
 const ativos = () => COLABORADORES.filter(c => c.ativo && c.situacao !== 'desligado' && naTela(c));
 const dias = d => d === 0 ? 'hoje' : d < 0 ? `há ${-d} d` : `em ${d} d`;
 const NV = { perigo: 'perigo', alerta: 'pendente', info: '' };
