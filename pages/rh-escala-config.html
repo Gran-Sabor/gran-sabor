@@ -31,13 +31,13 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=21"></script>
+<script src="../assets/js/menu.js?v=22"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=18"></script>
 <script src="../assets/js/folha.js?v=7"></script>
 <script src="../assets/js/escala.js?v=4"></script>
-<script src="../assets/js/cadastro.js?v=8"></script>
+<script src="../assets/js/cadastro.js?v=9"></script>
 <script>
 /* Configuração da escala. Tudo é editado em janela (popup): enquanto ela está aberta a tela não se redesenha,
    e na hora de salvar o sistema confere se ninguém mudou o mesmo dado em outra tela. */
@@ -96,7 +96,7 @@ const textoPadrao = (c, p) => {
   return `${fs ? 'Folga ' + fs + ' · ' : ''}${DOMINGO[p.domingo] || ''}`;
 };
 function abaFolgas() {
-  const cs = COLABORADORES.filter(c => c.ativo && unidades().some(u => u.id === c.unidade) && casaBusca([c.nome, nomeCargo(c), c.matricula].join(' '), filtro.busca));
+  const cs = COLABORADORES.filter(c => c.ativo && unidades().some(u => u.id === c.unidade) && casaBusca([c.nome, nomeCargo(c), c.matricula, c.matriculaContador].join(' '), filtro.busca));
   const grupos = unidades().map(u => [u, cs.filter(c => c.unidade === u.id)]).filter(([, l]) => l.length);
   return `<section class="cartao"><div class="rolagem"><table class="tabela clicavel"><thead><tr><th>Colaborador</th><th>Turno padrão</th><th>Folgas</th><th>Sábado / domingo</th><th>Próximos 14 dias</th></tr></thead><tbody>
     ${grupos.map(([u, l]) => `<tr class="grupo"><td colspan="5">${esc(u.nome)} · ${esc(nomeEmpresa(UNIDADE_EMPRESA[u.id]))} <span class="sub">${l.length}</span></td></tr>` + l.map(c => { const p = ESC.padraoDe(c.id);

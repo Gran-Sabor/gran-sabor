@@ -32,14 +32,14 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=21"></script>
+<script src="../assets/js/menu.js?v=22"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=18"></script>
 <script src="../assets/js/folha.js?v=7"></script>
 <script src="../assets/js/escala.js?v=4"></script>
 <script src="../assets/js/custos.js?v=3"></script>
-<script src="../assets/js/cadastro.js?v=8"></script>
+<script src="../assets/js/cadastro.js?v=9"></script>
 <script>
 /* Nada é digitado aqui: tudo sai da folha (folha.js), da escala (escala.js) e das diárias de freelancer,
    pela conta única de custos.js. Falta marcada na escala, lançamento, salário ou diária mudou em outra
@@ -49,7 +49,7 @@ let comp = COMPETENCIA_ATUAL, aba = 'custo';
 $('etqExemplo').classList.toggle('oculto', ESC.REAL);
 const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, placeholder: 'Colaborador, matrícula, cargo… (atalho: /)' });
 const nomeCargo = c => CARGOS[c.cargo] || c.cargo || '';
-const naTela = c => noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) && casaBusca([c.nome, c.matricula, nomeCargo(c)].join(' '), filtro.busca);
+const naTela = c => noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) && casaBusca([c.nome, c.matricula, c.matriculaContador, nomeCargo(c)].join(' '), filtro.busca);
 const kpis = l => l.map(([t, v, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${v}</div><div class="kpi-ctx">${c || ''}</div></div>`).join('');
 const porEmpresa = (lista, f) => EMPRESAS.map(e => `${e.nome.replace('Empresa ', 'E')}: ${f(lista.filter(x => x.c.empresa === e.id))}`).join(' · ');
 const sinal = v => v > 0.005 ? `<span class="desce">+${reais(v)}</span>` : v < -0.005 ? `<span class="sobe">${reais(v)}</span>` : '<span class="sub">—</span>';

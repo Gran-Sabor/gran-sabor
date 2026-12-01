@@ -114,6 +114,11 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   sistema.js) filtra MENU/TELAS a partir de `MENU_COMPLETO` e refaz ao vivo. O bloqueio de verdade é no banco: regras RESTRITIVAS
   `<tabela>_perfil_*` com `pode_alguma(telas)`. Tela nova que lê/grava uma tabela = somar o id da tela na regra dessa tabela.
   Sem tela de RH, `colaboradores` vem de `colaboradores_basico` (sem salário, CPF, Pix). Rescisão segue só pela marca `acesso_rescisao`.
+- Auditoria (grupo 8): tabela `auditoria` gravada SÓ pelo gatilho `auditar()` (<tabela>_auditoria, after insert/update em todas as tabelas
+  menos auditoria/dados_versao/dados_apagados): quem, quando, tabela, registro, ação (incluiu/alterou/cancelou/pagou/recebeu/estornou/inativou)
+  e só os campos que mudaram (`mudancas` {campo: [de, para]}, espelho compara dentro de `dados`). Imutável (gatilho). Ver só com `pode_rescisao()`.
+  Tela Configurações › Auditoria (`pages/auditoria.html`) e botão "Histórico" (`verHistorico` em cadastro.js; montarCadastro já mostra).
+  TABELA NOVA: criar também o gatilho `<tabela>_auditoria`.
 - Banco: Supabase (projeto `sayplpvhnoeytfnkbvpm`, São Paulo). Migrações em `supabase/migrations/`,
   aplicadas pelo GitHub Actions no merge (segredos SUPABASE_ACCESS_TOKEN, SUPABASE_PROJECT_ID, SUPABASE_DB_PASSWORD).
 

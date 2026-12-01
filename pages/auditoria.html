@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auditoria</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/estilo.css?v=12">
+<style>
+  .filtros-aud { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .filtros-aud .campo { width: auto; min-width: 130px; }
+  .filtros-aud .busca { flex: 1; min-width: 200px; }
+  #tab td:nth-child(5) { font-size: 12px; }
+  @media (max-width: 860px) { .filtros-aud .campo { flex: 1; } #tab th:nth-child(2), #tab td:nth-child(2) { display: none; } }
+</style>
+</head>
+<body>
+<div class="tela">
+  <div class="tela-cab">
+    <h1>Auditoria</h1>
+    <span class="sub">Quem incluiu, alterou, cancelou, pagou ou estornou o quê · gravado pelo banco, ninguém altera nem apaga</span>
+    <div class="dir">
+      <span class="etiqueta exemplo oculto" id="etqExemplo" title="Banco não ligado: dados de exemplo">exemplo</span>
+      <button type="button" class="btn" id="btnCsv">Exportar</button>
+    </div>
+  </div>
+  <div id="aviso"></div>
+  <section class="kpis" id="kpis" aria-label="Resumo"></section>
+  <div class="filtros-aud">
+    <select class="campo" id="fQuem" aria-label="Funcionário"></select>
+    <select class="campo" id="fTela" aria-label="Tela"></select>
+    <select class="campo" id="fAcao" aria-label="Ação"></select>
+    <input class="campo" type="date" id="fDe" aria-label="De">
+    <input class="campo" type="date" id="fAte" aria-label="Até">
+    <input class="campo busca" type="search" id="fBusca" placeholder="Palavra livre: nome do registro, valor de/para… (atalho: /)" aria-label="Buscar">
+  </div>
+  <section class="cartao">
+    <div class="cartao-cab"><h2>Alterações</h2><span class="dir sub" id="conta"></span></div>
+    <div class="rolagem"><table class="tabela clicavel" id="tab"></table></div>
+  </section>
+  <div class="form-nota">Vale a partir de 01/12/2026 (o que mudou antes não tem como ser recuperado). Clique numa linha para ver todo o histórico daquele registro.
+    Só quem tem a marca de acesso à rescisão (Alexandre e Fernanda) abre esta tela.</div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="../assets/js/config.js?v=2"></script>
+<script src="../assets/js/banco.js?v=1"></script>
+<script src="../assets/js/menu.js?v=22"></script>
+<script src="../assets/js/icones.js?v=1"></script>
+<script src="../assets/js/tela.js?v=7"></script>
+<script src="../assets/js/exemplo.js?v=18"></script>
+<script src="../assets/js/cadastro.js?v=9"></script>
+<script>
+/* Auditoria (grupo 8): lê a tabela auditoria no período escolhido (o banco só entrega a quem tem acesso),
+   filtra por funcionário, tela, ação e palavra livre, e se refaz sozinha a cada alteração em qualquer tela
+   ou computador (versão 'auditoria' em dados_versao). */
+const hoje = hojeISO(), semana = (() => { const d = new Date(hoje + 'T12:00'); d.setDate(d.getDate() - 6); return d.toISOString().slice(0, 10); })();
+$('fDe').value = semana; $('fAte').value = hoje;
+$('fAcao').innerHTML = '<option value="">Todas as ações</option>' + Object.keys(AUD_ACOES).map(a => `<option value="${a}">${a}</option>`).join('');
+const EXEMPLO = [
+  { id: 3, em: new Date().toISOString(), usuario: 'u1', usuario_nome: 'Gestor (exemplo)', tabela: 'contas_pagar', registro: 'x1', acao: 'alterou', rotulo: 'Aluguel Loja 1', mudancas: { valor: [4500, 4800] } },
+  { id: 2, em: new Date(Date.now() - 36e5).toISOString(), usuario: 'u2', usuario_nome: 'RH (exemplo)', tabela: 'colaboradores', registro: 'c01', acao: 'alterou', rotulo: 'Colaborador exemplo', mudancas: { salario: [2400, 2650] } },
+  { id: 1, em: new Date(Date.now() - 72e5).toISOString(), usuario: 'u1', usuario_nome: 'Gestor (exemplo)', tabela: 'contas_pagar', registro: 'x2', acao: 'pagou', rotulo: 'Fornecedor exemplo', mudancas: { pago_em: [null, hoje] } }
+];
+let linhas = [], erro = '';
+
+async function carregar() {
+  if (!db) { linhas = EXEMPLO; $('etqExemplo').classList.remove('oculto'); return desenhar(); }
+  let q = db.from('auditoria').select('*').order('em', { ascending: false }).limit(3000);
+  if ($('fDe').value) q = q.gte('em', $('fDe').value + 'T00:00:00-03:00');
+  if ($('fAte').value) q = q.lte('em', $('fAte').value + 'T23:59:59.999-03:00');
+  if ($('fTela').value) q = q.eq('tabela', $('fTela').value);
+  if ($('fQuem').value) q = q.eq('usuario', $('fQuem').value);
+  if ($('fAcao').value) q = q.eq('acao', $('fAcao').value);
+  const { data, error } = await q;
+  erro = error ? error.message : ''; linhas = data || [];
+  desenhar();
+}
+function montarFiltros() {
+  const qv = $('fQuem').value, tv = $('fTela').value;
+  const pes = new Map(linhas.filter(r => r.usuario).map(r => [r.usuario, r.usuario_nome || 'usuário ' + r.usuario.slice(0, 6)]));
+  if (qv && !pes.has(qv)) pes.set(qv, '(escolhido)');
+  $('fQuem').innerHTML = '<option value="">Todos os funcionários</option>' + [...pes].map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join('');
+  const tabs = new Set([...linhas.map(r => r.tabela), ...(tv ? [tv] : [])]);
+  $('fTela').innerHTML = '<option value="">Todas as telas</option>' + [...tabs].sort((a, b) => audTabela(a).localeCompare(audTabela(b), 'pt-BR')).map(t => `<option value="${esc(t)}">${esc(audTabela(t))}</option>`).join('');
+  $('fQuem').value = qv; $('fTela').value = tv;
+}
+const filtradas = () => linhas.filter(r => casaBusca([r.usuario_nome, audTabela(r.tabela), r.acao, r.rotulo, audMudancas(r)].join(' '), $('fBusca').value));
+function desenhar() {
+  montarFiltros();
+  $('aviso').innerHTML = erro ? `<div class="aviso perigo">Não foi possível ler a auditoria: ${esc(erro)}. ${/auditoria/.test(erro) ? 'O pacote da auditoria ainda não entrou no banco.' : ''}</div>` : '';
+  const ls = filtradas();
+  const quantos = a => ls.filter(r => r.acao === a).length;
+  $('kpis').innerHTML = [
+    ['Alterações', ls.length, `${$('fDe').value ? dataBR($('fDe').value + 'T12:00') : 'início'} a ${$('fAte').value ? dataBR($('fAte').value + 'T12:00') : 'hoje'}`],
+    ['Funcionários', new Set(ls.map(r => r.usuario)).size, 'que mexeram no período'],
+    ['Cancelamentos', quantos('cancelou'), `${quantos('estornou')} estorno(s)`],
+    ['Pagamentos', quantos('pagou'), `${quantos('recebeu')} recebimento(s)`]
+  ].map(([t, v, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${v}</div><div class="kpi-ctx">${c}</div></div>`).join('');
+  $('conta').textContent = `${ls.length} linha(s)${linhas.length >= 3000 ? ' · mostrando as 3.000 mais recentes: estreite o período' : ''}`;
+  const cor = { cancelou: 'perigo', estornou: 'pendente', pagou: 'completa', recebeu: 'completa', inativou: 'pendente' };
+  $('tab').innerHTML = `<thead><tr><th>Quando</th><th>Tela</th><th>Quem</th><th>Ação e registro</th><th>O que mudou</th></tr></thead><tbody>${ls.slice(0, 800).map(r =>
+    `<tr data-t="${esc(r.tabela)}" data-r="${esc(r.registro)}" data-n="${esc(r.rotulo)}" tabindex="0"><td>${audHora(r.em)}</td><td>${esc(audTabela(r.tabela))}</td><td>${esc(r.usuario_nome || '—')}</td>
+      <td><span class="etiqueta ${cor[r.acao] || ''}">${esc(r.acao)}</span> ${esc(r.rotulo || r.registro)}</td><td>${esc(audMudancas(r))}</td></tr>`).join('')
+    || '<tr><td colspan="5" class="vazio">Nenhuma alteração com estes filtros.</td></tr>'}</tbody>`;
+}
+$('tab').onclick = e => { const tr = e.target.closest('tr[data-t]'); if (!tr) return;
+  if (!db) return janela('Histórico', '<p>No modo exemplo não há histórico gravado.</p>', 'Fechar', () => '');
+  verHistorico(tr.dataset.t, tr.dataset.r, `${audTabela(tr.dataset.t)} · ${tr.dataset.n}`); };
+$('tab').onkeydown = e => { if (e.key === 'Enter') e.target.closest('tr[data-t]')?.click(); };
+['fQuem', 'fTela', 'fAcao', 'fDe', 'fAte'].forEach(id => $(id).addEventListener('change', carregar));
+$('fBusca').addEventListener('input', desenhar);
+document.addEventListener('keydown', e => { const a = document.activeElement; if (e.key === '/' && !(a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable))) { e.preventDefault(); $('fBusca').focus(); } });
+$('btnCsv').onclick = () => exportarCSV('auditoria', ['Quando', 'Tela', 'Quem', 'Ação', 'Registro', 'O que mudou'],
+  filtradas().map(r => [audHora(r.em), audTabela(r.tabela), r.usuario_nome, r.acao, r.rotulo || r.registro, audMudancas(r)]));
+// Ao vivo: qualquer gravação em qualquer tela sobe a versão 'auditoria'; a casca avisa e a lista se refaz
+vigiarDados(['auditoria'], () => carregar());
+janela.nota = '';
+carregar();
+</script>
+</body>
+</html>

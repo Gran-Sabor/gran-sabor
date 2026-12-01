@@ -88,7 +88,7 @@ const MENU = [
   { grupo: 'Configurações', icone: 'config', itens: [
     { id: 'usuarios',       nome: 'Usuários e acessos', arquivo: 'pages/cfg-usuarios.html' },
     { id: 'cancelados',     nome: 'Cancelados', arquivo: 'pages/cancelados.html' },
-    { id: 'auditoria',      nome: 'Auditoria' },
+    { id: 'auditoria',      nome: 'Auditoria', arquivo: 'pages/auditoria.html' },
     { id: 'backups',        nome: 'Backups' }
   ]}
 ];

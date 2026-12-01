@@ -81,8 +81,10 @@ function montarCadastro(cfg) {
         ${cfg.rodapeForm ? `<div class="form-nota">${cfg.rodapeForm(item)}</div>` : ''}${cfg.extraForm ? `<div id="extraForm">${cfg.extraForm(item)}</div>` : ''}
         <div class="login-msg" id="fMsg" role="alert"></div></div>
       <div class="janela-rodape"><span class="sub">${noBanco ? 'Grava no banco' : 'Exemplo: as alterações somem ao recarregar'}</span>
+        ${!novo && cfg.tabela && item.id && podeVerAuditoria() ? '<button type="button" class="btn" data-historico>Histórico</button>' : ''}
         <button type="button" class="btn" data-fechar>Cancelar</button><button type="submit" class="btn btn-pri">Salvar</button></div></form>`;
     const f = v.querySelector('form');
+    f.querySelector('[data-historico]')?.addEventListener('click', () => verHistorico(cfg.tabela, item.id, cfg.tituloItem ? cfg.tituloItem(item) : item.nome));
     const fim = () => { v.remove(); document.removeEventListener('keydown', tecla); };
     const tecla = e => { if (e.key === 'Escape') fim(); };
     v.onclick = e => { if (e.target === v || e.target.closest('[data-fechar]')) fim(); };
@@ -162,7 +164,54 @@ function janela(titulo, corpo, botao, aoSalvar, depois) {
   return v;
 }
 
-janela.nota = 'Exemplo: nada é gravado';   // telas ligadas ao banco trocam o aviso do rodapé
+janela.nota = 'Exemplo: nada é gravado';
+
+/* ---------- Auditoria (grupo 8): quem alterou o quê ----------
+   O banco grava tudo (tabela auditoria, gatilho em todas as tabelas). Só quem tem a marca acesso_rescisao
+   (Alexandre e Fernanda) enxerga. A tela Configurações › Auditoria e o botão "Histórico" usam estas funções. */
+const podeVerAuditoria = () => { try { return typeof db !== 'undefined' && !!db && window.parent.ACESSO_RESCISAO === true; } catch { return false; } };
+const AUD_ACOES = { incluiu: 'incluiu', alterou: 'alterou', cancelou: 'cancelou', pagou: 'pagou', recebeu: 'recebeu', estornou: 'estornou', inativou: 'inativou', reativou: 'reativou' };
+const AUD_TABELAS = { contas_pagar: 'Contas a pagar', contas_receber: 'Contas a receber', extrato_lancamentos: 'Extrato bancário', estornos_baixa: 'Estornos',
+  categorias_financeiras: 'Categorias financeiras', grupos_financeiros: 'Grupos financeiros', contas_bancarias: 'Contas bancárias', unidades: 'Empresas e unidades',
+  produtos: 'Produtos (cardápio)', produto_precos: 'Preços por loja', categorias_produto: 'Categorias de produto', insumos: 'Insumos', insumo_codigos: 'Códigos de fornecedor',
+  colaboradores: 'Colaboradores', escala_dias: 'Escala (dias)', escala_padrao: 'Escala (folga padrão)', escala_turnos: 'Turnos', escala_funcionamento: 'Funcionamento',
+  feriados: 'Feriados', freelancers: 'Freelancers', freela_diarias: 'Diárias de freelancer', ferias: 'Férias', contratos_experiencia: 'Contratos de experiência',
+  rescisoes: 'Rescisões', eventos_folha: 'Eventos da folha', holerites_contador: 'Holerites do contador', lancamentos: 'Lançamentos da folha', adiantamentos: 'Adiantamentos',
+  fechamentos_folha: 'Fechamentos da folha', autorizacoes_consumo: 'Autorizações de consumo', caixas: 'Caixas (PDV)', vendas: 'Vendas (PDV)', comandas: 'Comandas',
+  fornecedores: 'Fornecedores', clientes_pj: 'Clientes PJ', centros: 'Centros de custo', consumos_pj: 'Consumo dos convênios', fechamentos_pj: 'Fechamentos PJ',
+  receber_outros: 'Cartões e repasses', notas_entrada: 'Notas de entrada', nota_itens: 'Itens das notas', notas_entrada_xml: 'XML das notas', compra_itens: 'Itens de compra',
+  transferencias: 'Transferências', estoque: 'Estoque', estoque_movimentos: 'Movimentos de estoque', fichas: 'Fichas técnicas', pagamentos_13: '13º salário',
+  taxas_contrato: 'Taxas de cartão', extrato_cartoes: 'Extrato de cartões', regra_consumo: 'Regra do consumo', produto_composicao: 'Composição do produto',
+  usuarios: 'Usuários', perfis: 'Perfis de acesso', parametros: 'Parâmetros', fechamentos_mes: 'Fechamento do mês' };
+const audTabela = t => AUD_TABELAS[t] || t;
+// Valor de/para legível: data dd/mm/aaaa, número 1.234,56, sim/não, vazio = —
+const AUD_DINHEIRO = /^(valor|salario|preco|desconto|juros|liquido|total|custo|custo_medio|vt|quebra_caixa|saldo_inicial|valor_pago|teto)$/;
+function audValor(v, k = '') {
+  if (v == null || v === '') return '—';
+  if (AUD_DINHEIRO.test(k) && !isNaN(Number(v))) return numero(Number(v), 2);
+  if (typeof v === 'boolean') return v ? 'sim' : 'não';
+  if (typeof v === 'number') return numero(v, Number.isInteger(v) ? 0 : 2);
+  if (typeof v === 'object') return JSON.stringify(v).slice(0, 80);
+  const s = String(v);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s.split('-').reverse().join('/');
+  if (/^\d{4}-\d{2}-\d{2}T/.test(s)) return new Date(s).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+  if (/^-?\d+(\.\d+)?$/.test(s) && s.length < 13) return numero(Number(s), s.includes('.') ? 2 : 0);
+  return s.length > 80 ? s.slice(0, 80) + '…' : s;
+}
+const audCampo = k => ({ valor: 'Valor', vencimento: 'Vencimento', pago_em: 'Pago em', recebido_em: 'Recebido em', salario: 'Salário', situacao: 'Situação', nome: 'Nome',
+  categoria_id: 'Categoria', unidade_id: 'Unidade', cancelado_em: 'Cancelado em', motivo_cancelamento: 'Motivo', obs: 'Observação', ativo: 'Ativo', preco: 'Preço',
+  documento: 'Documento', favorecido: 'Favorecido', conta_bancaria_id: 'Conta bancária', desconto: 'Desconto', comp: 'Competência', colab: 'Colaborador', evento: 'Evento', qtd: 'Quantidade' }[k] || k.replace(/_/g, ' '));
+const audMudancas = r => r.mudancas ? Object.entries(r.mudancas).map(([k, [de, para]]) => r.acao === 'incluiu' ? `${audCampo(k)}: ${audValor(para, k)}` : `${audCampo(k)}: ${audValor(de, k)} → ${audValor(para, k)}`).join(' · ') : '';
+const audHora = s => new Date(s).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+// Histórico de UM registro (botão "Histórico" dentro do cadastro, da conta, do colaborador...)
+async function verHistorico(tabela, registro, titulo) {
+  if (!podeVerAuditoria()) return;
+  const { data, error } = await db.from('auditoria').select('*').eq('tabela', tabela).eq('registro', String(registro)).order('em', { ascending: false }).limit(300);
+  janela(`Histórico · ${titulo || audTabela(tabela)}`, error ? `<div class="aviso perigo">Não foi possível ler o histórico: ${esc(error.message)}</div>`
+    : `<div class="rolagem" style="max-height:60vh"><table class="tabela"><thead><tr><th>Quando</th><th>Quem</th><th>Ação</th><th>O que mudou</th></tr></thead><tbody>
+      ${data.map(r => `<tr><td>${audHora(r.em)}</td><td>${esc(r.usuario_nome || '—')}</td><td><span class="etiqueta">${esc(AUD_ACOES[r.acao] || r.acao)}</span></td><td>${esc(audMudancas(r))}</td></tr>`).join('')
+        || '<tr><td colspan="4" class="vazio">Nenhuma alteração registrada (a auditoria vale a partir de 01/12/2026).</td></tr>'}</tbody></table></div>`, 'Fechar', () => '');
+}   // telas ligadas ao banco trocam o aviso do rodapé
 
 /* ---------- Categorias de produto em dois níveis (grupo principal › subgrupo) ----------
    Um lugar só para o nome completo e para a lista de escolha (cardápio e insumos).

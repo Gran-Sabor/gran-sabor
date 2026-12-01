@@ -49,6 +49,8 @@ async function iniciar() {
   avisoSemPerfil();
   carregarAlertas();
   if (!MODO_DEMO) dadosBanco.aoVivoExtra(['usuarios', 'perfis'], conferirAcessos);
+  // Auditoria e pendências (grupos 8 e 9): a versão sobe a cada gravação; a casca só avisa as abas (cada tela relê o que precisa)
+  if (!MODO_DEMO) dadosBanco.aoVivoExtra(['auditoria', 'parametros'], async () => {});
 }
 
 /* ---------- Perfil de acesso ----------
@@ -59,7 +61,8 @@ let MINHAS_TELAS = ['*'];
 // Telas que leem salário, CPF e Pix do colaborador (as mesmas da regra colaboradores_perfil_ler no banco)
 const TELAS_DADOS_RH = ['colaboradores', 'escala_config', 'lancamentos', 'consumo_interno', 'adiantamento', 'holerites', 'holerites_contador',
   'decimo', 'ferias', 'experiencia', 'rescisao', 'eventos_folha', 'custo_pessoal'];
-const podeAbrir = id => id === 'inicio' || (id === 'rescisao' ? window.ACESSO_RESCISAO !== false : MINHAS_TELAS.includes('*') || MINHAS_TELAS.includes(id));
+// Rescisão e Auditoria: só com a marca acesso_rescisao (Alexandre e Fernanda), acima de qualquer perfil
+const podeAbrir = id => id === 'inicio' || (['rescisao', 'auditoria'].includes(id) ? window.ACESSO_RESCISAO !== false : MINHAS_TELAS.includes('*') || MINHAS_TELAS.includes(id));
 async function lerMinhasTelas() {
   const { data, error } = await db.rpc('minhas_telas');
   // função ainda não publicada no banco: mostra tudo (o banco continua barrando o que não pode)
