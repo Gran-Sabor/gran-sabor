@@ -31,7 +31,7 @@
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=19"></script>
 <script src="../assets/js/cadastro.js?v=9"></script>
-<script src="../assets/js/financeiro.js?v=4"></script>
+<script src="../assets/js/financeiro.js?v=5"></script>
 <script>
 /* Fluxo de caixa (revisão 4.9). Tudo calculado na hora a partir de contas_pagar, contas_receber e contas_bancarias
    (uma fonte só, ao vivo): nada é guardado aqui. Realizado = baixa com data e conta bancária; previsto = em aberto. */
@@ -56,9 +56,11 @@ function movimentos() {
     if (r.recebido_em) { if (ids.has(r.conta_bancaria_id) && r.recebido_em >= desde[r.conta_bancaria_id]) m.push({ data: r.recebido_em, tipo: 'entrada', real: true, valor: Number(r.valor_recebido || 0), nome: r.cliente || r.forma || 'Recebimento', un: nomeUn(r.unidade_id), cat: FIN.nomeCategoria(r.categoria_id) }); }
     else if (todas || FIN.contas().filter(k => k.ativo).length === 1) m.push({ data: r.vencimento < hoje ? hoje : r.vencimento, venc: r.vencimento, tipo: 'entrada', real: false, valor: Number(r.valor || 0), nome: r.cliente || r.forma || 'A receber', un: nomeUn(r.unidade_id), cat: FIN.nomeCategoria(r.categoria_id) });
   });
+  // Conta rateada entre categorias/unidades: uma linha por parte (mesma data), para somar certo por categoria e unidade
   FIN.L('contas_pagar').forEach(c => {
-    if (c.pago_em) { if (ids.has(c.conta_bancaria_id) && c.pago_em >= desde[c.conta_bancaria_id]) m.push({ data: c.pago_em, tipo: 'saida', real: true, valor: Number(c.valor_pago || 0), nome: c.favorecido || c.documento, un: nomeUn(c.unidade_id), cat: FIN.nomeCategoria(c.categoria_id) }); }
-    else if (todas || FIN.contas().filter(k => k.ativo).length === 1) m.push({ data: c.vencimento < hoje ? hoje : c.vencimento, venc: c.vencimento, tipo: 'saida', real: false, valor: Number(c.valor || 0), nome: c.favorecido || c.documento, un: nomeUn(c.unidade_id), cat: FIN.nomeCategoria(c.categoria_id) });
+    const linhas = (base, total) => FIN.partes(c, total).forEach(p => m.push({ ...base, valor: p.valor, un: nomeUn(p.unidade_id), cat: FIN.nomeCategoria(p.categoria_id) + (c.rateio && c.rateio.length ? ' (rateio)' : '') }));
+    if (c.pago_em) { if (ids.has(c.conta_bancaria_id) && c.pago_em >= desde[c.conta_bancaria_id]) linhas({ data: c.pago_em, tipo: 'saida', real: true, nome: c.favorecido || c.documento }, Number(c.valor_pago || 0)); }
+    else if (todas || FIN.contas().filter(k => k.ativo).length === 1) linhas({ data: c.vencimento < hoje ? hoje : c.vencimento, venc: c.vencimento, tipo: 'saida', real: false, nome: c.favorecido || c.documento }, Number(c.valor || 0));
   });
   return m;
 }

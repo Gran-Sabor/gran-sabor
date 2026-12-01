@@ -19,6 +19,9 @@
   #dre tr.cat td:first-child { padding-left: 30px; }
   #dre .neg { color: var(--perigo); }
   #dre .pct { color: var(--texto-2); font-size: 11px; display: block; }
+  #dre tr.cat td.num { cursor: pointer; }
+  #dre tr.cat td.num:hover { text-decoration: underline; }
+  .rastro td, .rastro th { font-size: 12px; }
   @media (max-width: 860px) { .periodo .campo { flex: 1; } }
 </style>
 </head>
@@ -26,7 +29,7 @@
 <div class="tela">
   <div class="tela-cab">
     <h1>Resultado (DRE gerencial)</h1>
-    <span class="sub">Linha da DRE › grupo › categoria, por unidade · pela competência</span>
+    <span class="sub" id="subtit">Linha da DRE › grupo › categoria, por unidade</span>
     <div class="dir">
       <span class="etiqueta exemplo oculto" id="etqExemplo" title="Banco não ligado: dados de exemplo">exemplo</span>
       <button type="button" class="btn" id="btnCsv">Exportar</button>
@@ -38,6 +41,8 @@
   <div class="periodo">
     <input class="campo" type="month" id="fDe" aria-label="De (mês)">
     <input class="campo" type="month" id="fAte" aria-label="Até (mês)">
+    <select class="campo" id="fRegime" aria-label="Regime" title="Competência: o mês a que a despesa pertence. Caixa: o mês em que o dinheiro saiu ou entrou.">
+      <option value="competencia">Por competência</option><option value="caixa">Por caixa (pago/recebido)</option></select>
     <label class="marcar"><input type="checkbox" id="fSemRateio"> Escritório sem ratear</label>
   </div>
   <section class="cartao">
@@ -55,6 +60,8 @@
 <script src="../assets/js/exemplo.js?v=19"></script>
 <script src="../assets/js/vendas.js?v=7"></script>
 <script src="../assets/js/plano-dre.js?v=2"></script>
+<script src="../assets/js/cadastro.js?v=9"></script>
+<script src="../assets/js/financeiro.js?v=5"></script>
 <script>
 /* DRE gerencial (grupo 6.1). Nada guardado: tudo somado da origem a cada desenho.
    · Vendas brutas: as vendas do PDV (no banco, somadas por mês em vendas_resumo, com a categoria gravada em cada item);
@@ -73,6 +80,7 @@ const abertas = new Set();
 let vendasRes = [], vendasChave = '', erro = '';
 
 const fimMes = m => { const [a, b] = m.split('-').map(Number); return `${m}-${String(new Date(a, b, 0).getDate()).padStart(2, '0')}`; };
+const regime = () => $('fRegime').value;
 const periodo = () => { let de = $('fDe').value || mesAtual, ate = $('fAte').value || de; if (ate < de) [de, ate] = [ate, de]; return { de, ate }; };
 const L = t => REAL ? cb().lista(t) : [];
 
@@ -91,19 +99,31 @@ function unidades() {
 function lancamentos(cats, uns) {
   const porId = new Map(uns.map(u => [u.id, u])), { de, ate } = periodo(), r = [];
   const dentro = m => m >= de && m <= ate;
+  // Competência: o mês da competência, valor da conta (paga: menos o desconto). Caixa: só o pago/recebido, no mês do pagamento.
+  const caixa = regime() === 'caixa';
   if (REAL) {
-    L('contas_pagar').forEach(c => { const mes = (c.competencia || c.vencimento || '').slice(0, 7); if (!dentro(mes)) return;
-      const cat = cats.get(c.categoria_id); if (!cat) return;
-      const v = c.pago_em ? Number(c.valor) - Number(c.desconto || 0) : Number(c.valor);
-      r.push({ mes, un: porId.get(c.unidade_id)?.cod || '', cat, valor: cat.tipo === 'receita' ? v : -v }); });
-    L('contas_receber').forEach(c => { const mes = (c.competencia || c.vencimento || '').slice(0, 7); if (!dentro(mes)) return;
+    L('contas_pagar').forEach(c => {
+      if (caixa && !c.pago_em) return;
+      const mes = (caixa ? c.pago_em : (c.competencia || c.vencimento || '')).slice(0, 7); if (!dentro(mes)) return;
+      const v = caixa ? Number(c.valor_pago || 0) : c.pago_em ? Number(c.valor) - Number(c.desconto || 0) : Number(c.valor);
+      const orig = { tab: 'pagar', data: caixa ? c.pago_em : c.vencimento, comp: c.competencia, nome: c.favorecido || '', doc: c.documento || '', origem: c.origem, pago: !!c.pago_em, rateada: !!(c.rateio && c.rateio.length) };
+      // rateio da conta entre categorias e unidades: cada parte na sua linha
+      FIN.partes(c, v).forEach(p => { const cat = cats.get(p.categoria_id); if (!cat) return;
+        r.push({ mes, un: porId.get(p.unidade_id)?.cod || '', cat, valor: cat.tipo === 'receita' ? p.valor : -p.valor, orig }); }); });
+    L('contas_receber').forEach(c => {
+      if (caixa && !c.recebido_em) return;
+      const mes = (caixa ? c.recebido_em : (c.competencia || c.vencimento || '')).slice(0, 7); if (!dentro(mes)) return;
       if (/^(titulo|pj)\|/.test(c.chave_importacao || '') || c.origem === 'pdv' || c.origem === 'pj') return;   // recebível da própria venda
       const cat = cats.get(c.categoria_id); if (!cat) return;
       const v = c.recebido_em && c.valor_recebido != null ? Number(c.valor_recebido) : Number(c.valor);
-      r.push({ mes, un: porId.get(c.unidade_id)?.cod || '', cat, valor: cat.tipo === 'despesa' ? -v : v, receber: true }); });
+      r.push({ mes, un: porId.get(c.unidade_id)?.cod || '', cat, valor: cat.tipo === 'despesa' ? -v : v, receber: true,
+        orig: { tab: 'receber', data: caixa ? c.recebido_em : c.vencimento, comp: c.competencia, nome: c.cliente || '', doc: c.documento || '', origem: c.origem, pago: !!c.recebido_em } }); });
   } else {
-    CONTAS_PAGAR.forEach(c => { const mes = (c.competencia || c.vencimento).slice(0, 7); if (!dentro(mes)) return;
-      const cat = cats.get(c.categoria); if (!cat) return; r.push({ mes, un: c.unidade, cat, valor: cat.tipo === 'receita' ? c.valor : -c.valor }); });
+    CONTAS_PAGAR.forEach(c => { if (caixa && !c.pagoEm) return;
+      const mes = (caixa ? c.pagoEm : (c.competencia || c.vencimento)).slice(0, 7); if (!dentro(mes)) return;
+      const v = caixa ? Number(c.valorPago ?? c.valor) : c.valor, orig = { tab: 'pagar', data: caixa ? c.pagoEm : c.vencimento, comp: c.competencia, nome: c.favorecido || '', doc: c.documento || '', origem: c.origem || 'tela', pago: !!c.pagoEm };
+      const ps = Array.isArray(c.rateio) && c.rateio.length ? FIN.partes({ rateio: c.rateio.map(x => ({ unidade_id: x.unidade, categoria_id: x.categoria, valor: x.valor })) }, v) : [{ unidade_id: c.unidade, categoria_id: c.categoria, valor: v }];
+      ps.forEach(p => { const cat = cats.get(p.categoria_id); if (!cat) return; r.push({ mes, un: p.unidade_id, cat, valor: cat.tipo === 'receita' ? p.valor : -p.valor, orig }); }); });
   }
   return r;
 }
@@ -114,7 +134,8 @@ function lancVendas(cats) {
   const catPadrao = (cod, prod) => porCod.get(cod) || (() => { const p = PRODUTOS_VENDA.find(x => x.id === prod) || {}; const c = categoriaDaVenda(p, [...cats.values()]);
     return porCod.get(c.codigo) || { codigo: c.codigo, nome: c.nome, tipo: 'receita', grupo: 'Receitas', dre: 'Vendas brutas', alocacao: 'unidade' }; })();
   return lista.filter(x => x.tipo !== 'cortesia' && x.mes.slice(0, 7) >= de && x.mes.slice(0, 7) <= ate)
-    .map(x => ({ mes: x.mes.slice(0, 7), un: x.unidade, cat: catPadrao(x.categoria, x.produto), valor: Number(x.valor), venda: true }));
+    .map(x => ({ mes: x.mes.slice(0, 7), un: x.unidade, cat: catPadrao(x.categoria, x.produto), valor: Number(x.valor), venda: true,
+      orig: { tab: 'venda', data: x.mes.slice(0, 7), nome: (PRODUTOS_VENDA.find(p => p.id === x.produto) || {}).nome || x.produto || 'Venda', doc: x.qtd != null ? `${numero(Number(x.qtd), 3)} ${x.un || ''}` : '', origem: 'pdv' } }));
 }
 async function lerVendas() {
   if (!REAL) return;
@@ -162,10 +183,10 @@ function desenhar() {
   const colunas = [...cols.map(u => ({ cod: u.cod, nome: u.nome })), ...(semUn ? [{ cod: '', nome: 'Sem unidade' }] : [])];
   const soma = (f, cod) => ls.filter(x => f(x) && (cod === undefined || x.un === cod)).reduce((a, x) => a + x.valor, 0);
   const vendasBrutas = cod => soma(x => x.cat.dre === 'Vendas brutas', cod);
-  const linhaHTML = (cls, rotulo, f, extra = '') => {
-    const tot = soma(f), vb = vendasBrutas();
-    return `<tr class="${cls}"${extra}><td>${rotulo}</td>${colunas.map(c => `<td class="num">${fmtV(soma(f, c.cod))}</td>`).join('')}
-      <td class="num"><b>${fmtV(tot)}</b>${vb > 0.005 && cls !== 'cat' ? `<span class="pct">${pct(tot / vb * 100)}</span>` : ''}</td></tr>`;
+  const linhaHTML = (cls, rotulo, f, extra = '', catCod) => {
+    const tot = soma(f), vb = vendasBrutas(), d = k => catCod ? ` data-cat="${esc(catCod)}" data-un="${k == null ? '*' : esc(k)}" title="Clique para ver de onde vem o valor"` : '';
+    return `<tr class="${cls}"${extra}><td>${rotulo}</td>${colunas.map(c => `<td class="num"${d(c.cod)}>${fmtV(soma(f, c.cod))}</td>`).join('')}
+      <td class="num"${d(null)}><b>${fmtV(tot)}</b>${vb > 0.005 && cls !== 'cat' ? `<span class="pct">${pct(tot / vb * 100)}</span>` : ''}</td></tr>`;
   };
   let html = '', acum = [];
   LINHAS.forEach(l => {
@@ -177,7 +198,7 @@ function desenhar() {
     html += linhaHTML('linha' + (abertas.has(l) || filtro.busca ? ' aberta' : ''), (l === 'Vendas brutas' ? '' : l === 'Resultado financeiro' ? '(±) ' : '(−) ') + esc(l), naLinha, ` data-l="${esc(l)}"`);
     if (abertas.has(l) || filtro.busca) {
       cats.forEach(c => {
-        html += linhaHTML('cat', `${esc(c.codigo)} ${esc(c.nome)} <span class="sub">· ${esc(c.grupo)}</span>`, x => naLinha(x) && x.cat.codigo === c.codigo); });
+        html += linhaHTML('cat', `${esc(c.codigo)} ${esc(c.nome)} <span class="sub">· ${esc(c.grupo)}</span>`, x => naLinha(x) && x.cat.codigo === c.codigo, '', c.codigo); });
       if (!cats.length) html += `<tr class="cat"><td colspan="${colunas.length + 2}" class="sub">Nada lançado nesta linha no período.</td></tr>`;
     }
     if (SUBTOTAIS[l]) { const ateAqui = [...acum]; html += linhaHTML('subtotal', '= ' + SUBTOTAIS[l], x => ateAqui.includes(x.cat.dre)); }
@@ -196,15 +217,37 @@ function desenhar() {
   const totRat = rateado.reduce((a, x) => a + x.valor, 0);
   $('conta').textContent = `${ls.length} lançamento(s) somados`;
   $('aviso').innerHTML = erro ? `<div class="aviso perigo">Não foi possível somar as vendas no banco: ${esc(erro)}. ${/vendas_resumo/.test(erro) ? 'O pacote do grupo 6 ainda não entrou no banco.' : ''}</div>` : '';
-  $('nota').innerHTML = `Despesas pela competência (o mês a que pertencem, não o do pagamento). Vendas: PDV, com a categoria gravada em cada item no momento da venda; recebíveis de cartão e convênio não somam de novo.
+  $('subtit').textContent = 'Linha da DRE › grupo › categoria, por unidade · ' + (regime() === 'caixa' ? 'por caixa (mês do pagamento)' : 'pela competência');
+  $('nota').innerHTML = `${regime() === 'caixa' ? 'Por caixa: só o que foi pago ou recebido, no mês do pagamento, pelo valor pago (juros entram na categoria Juros bancários). Vendas do PDV pelo mês da venda.' : 'Despesas pela competência (o mês a que pertencem, não o do pagamento).'} Conta rateada entra em cada categoria e unidade pela sua parte. Vendas: PDV, com a categoria gravada em cada item no momento da venda; recebíveis de cartão e convênio não somam de novo.
     ${$('fSemRateio').checked ? 'Escritório aparece na própria coluna, sem ratear.' : `Escritório ${reais(-totRat)} rateado entre as lojas ${metodo === 'igual' ? 'em partes iguais' : 'na proporção do faturamento de cada loja no mês'} (Configurações › Parâmetros).`}
-    Central de carnes fica na própria coluna. Clique numa linha para ver as categorias.`;
+    Central de carnes fica na própria coluna. Clique numa linha para ver as categorias e num valor da categoria para ver os lançamentos que o formam.`;
   ultimo = { colunas, ls, soma };
 }
 
+// Rastreio: de onde vem o valor (cada conta, parte do rateio, venda por produto, parte rateada do escritório)
+const ORIGEM_R = { tela: 'lançada à mão', xml: 'nota de entrada (XML)', folha: 'folha, férias ou rescisão', freela: 'freelancer', fluxo: 'fluxo de caixa importado', pdv: 'PDV', pj: 'convênio PJ' };
+function rastrear(catCod, un) {
+  if (!ultimo) return;
+  const itens = ultimo.ls.filter(x => x.cat.codigo === catCod && (un === '*' || x.un === un)).sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor));
+  const cat = itens[0]?.cat || {}, col = un === '*' ? 'todas as unidades' : (ultimo.colunas.find(c => c.cod === un) || {}).nome || 'sem unidade';
+  const tot = itens.reduce((a, x) => a + x.valor, 0), { de, ate } = periodo();
+  const dt = o => !o ? '' : o.tab === 'venda' ? nomeComp(o.data) : dataBR(o.data + 'T12:00');
+  janela.nota = '';
+  janela(`${cat.codigo || catCod} ${cat.nome || ''} · ${col}`, `<div class="form-nota">${regime() === 'caixa' ? 'Por caixa' : 'Por competência'}, ${de === ate ? nomeComp(de) : nomeComp(de) + ' a ' + nomeComp(ate)} · ${itens.length} lançamento(s) · total <b>${reais(tot)}</b></div>
+    <div class="rolagem"><table class="tabela rastro"><thead><tr><th>Data</th><th>Origem</th><th>Favorecido / produto</th><th>Documento</th><th>Unidade</th><th class="num">Valor</th></tr></thead><tbody>
+    ${itens.map(x => { const o = x.orig || {};
+      return `<tr><td>${dt(o)}${o.comp && regime() === 'caixa' ? `<br><small class="sub">comp. ${o.comp.slice(5, 7)}/${o.comp.slice(0, 4)}</small>` : ''}</td>
+      <td><small>${o.tab === 'pagar' ? 'Contas a pagar' : o.tab === 'receber' ? 'Contas a receber' : 'Vendas'} · ${esc(ORIGEM_R[o.origem] || o.origem || '')}${o.rateada ? ' · parte do rateio' : ''}${x.rateio ? ' · escritório rateado' : ''}${o.tab !== 'venda' ? (o.pago ? ' · paga' : ' · em aberto') : ''}</small></td>
+      <td>${esc(o.nome || '')}</td><td><small>${esc(o.doc || '')}</small></td><td><small>${esc((ultimo.colunas.find(c => c.cod === x.un) || {}).nome || x.un || '—')}</small></td>
+      <td class="num">${fmtV(x.valor)}</td></tr>`; }).join('') || '<tr><td colspan="6" class="sub">Nada lançado.</td></tr>'}
+    </tbody></table></div>
+    <div class="form-nota">Para conferir ou corrigir: <a href="#" data-abrir="pagar">Contas a pagar</a> · <a href="#" data-abrir="receber">Contas a receber</a>. Corrigiu lá, este número muda sozinho.</div>`, 'Fechar', () => {});
+}
+$('dre').addEventListener('click', e => { const td = e.target.closest('td[data-cat]'); if (td) { e.stopPropagation(); rastrear(td.dataset.cat, td.dataset.un); } }, true);
 $('dre').onclick = e => { const tr = e.target.closest('tr[data-l]'); if (!tr) return; const l = tr.dataset.l; abertas.has(l) ? abertas.delete(l) : abertas.add(l); desenhar(); };
 ['fDe', 'fAte'].forEach(id => $(id).addEventListener('change', async () => { await lerVendas(); desenhar(); }));
 $('fSemRateio').addEventListener('change', desenhar);
+$('fRegime').addEventListener('change', desenhar);
 $('btnCsv').onclick = () => {
   if (!ultimo) return; const { colunas, ls, soma } = ultimo, linhas = [];
   LINHAS.forEach(l => { linhas.push([l, ...colunas.map(c => numero(soma(x => x.cat.dre === l, c.cod), 2)), numero(soma(x => x.cat.dre === l), 2)]);

@@ -40,6 +40,8 @@
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=19"></script>
 <script src="../assets/js/vendas.js?v=7"></script>
+<script src="../assets/js/cadastro.js?v=9"></script>
+<script src="../assets/js/financeiro.js?v=5"></script>
 <script>
 /* CMV (grupo 6.1). Vendas somadas no banco (vendas_resumo: ano inteiro, não só 40 dias) ou, sem banco, as vendas de exemplo.
    Custo: o gravado em cada item na venda (6.5). Ao vivo: venda, ficha, insumo, produto ou parâmetro alterado refaz a tela. */
@@ -55,16 +57,32 @@ async function ler() {
   const { data, error } = await db.rpc('vendas_resumo', { de: filtro.de || '2000-01-01', ate: filtro.ate || hojeISO() });
   erro = error ? error.message : ''; res = data || [];
 }
-// Compras de mercadoria (linha "Custos · Mercadoria") pela competência, nos meses do período
+// Compras de mercadoria (linha "Custos · Mercadoria") pela competência, nos meses do período. Conta rateada: só a parte
+// de mercadoria e da unidade do filtro. Devolve as partes (com a origem) para o rastreio.
 function compras() {
   const de = (filtro.de || '0000-00').slice(0, 7), ate = (filtro.ate || '9999-99').slice(0, 7);
-  const no = (un, emp) => noFiltro(filtro, { empresa: emp, unidade: un });
-  if (!REAL) return CONTAS_PAGAR.filter(c => { const m = (c.competencia || c.vencimento).slice(0, 7); const k = CATEGORIAS.find(x => x.id === c.categoria);
-    return m >= de && m <= ate && k?.dre === 'Custos · Mercadoria' && no(c.unidade, c.empresa); }).reduce((a, c) => a + c.valor, 0);
+  const no = (un, emp) => noFiltro(filtro, { empresa: emp, unidade: un }), r = [];
+  if (!REAL) { CONTAS_PAGAR.forEach(c => { const m = (c.competencia || c.vencimento).slice(0, 7); const k = CATEGORIAS.find(x => x.id === c.categoria);
+    if (m >= de && m <= ate && k?.dre === 'Custos · Mercadoria' && no(c.unidade, c.empresa)) r.push({ c, valor: c.valor, cat: k, un: c.unidade, nome: c.favorecido, doc: c.documento, data: c.vencimento, origem: c.origem || 'tela' }); });
+    return r; }
   const cats = new Map(cb().lista('categorias_financeiras').map(c => [c.id, c])), uns = new Map(cb().lista('unidades').map(u => [u.id, u.codigo]));
-  return cb().lista('contas_pagar').filter(c => { const m = (c.competencia || c.vencimento || '').slice(0, 7), k = cats.get(c.categoria_id), un = uns.get(c.unidade_id);
-    return m >= de && m <= ate && (k?.dre === 'Custos · Mercadoria' || String(k?.codigo || '').startsWith('3.')) && no(un, UNIDADE_EMPRESA[un]); })
-    .reduce((a, c) => a + Number(c.valor), 0);
+  cb().lista('contas_pagar').forEach(c => { const m = (c.competencia || c.vencimento || '').slice(0, 7); if (m < de || m > ate) return;
+    FIN.partes(c).forEach(p => { const k = cats.get(p.categoria_id), un = uns.get(p.unidade_id);
+      if ((k?.dre === 'Custos · Mercadoria' || String(k?.codigo || '').startsWith('3.')) && no(un, UNIDADE_EMPRESA[un]))
+        r.push({ valor: p.valor, cat: k, un, nome: c.favorecido || '', doc: c.documento || '', data: c.vencimento, comp: c.competencia, origem: c.origem, pago: !!c.pago_em, rateada: !!(c.rateio && c.rateio.length) }); }); });
+  return r;
+}
+const ORIGEM_R = { tela: 'lançada à mão', xml: 'nota de entrada (XML)', fluxo: 'fluxo de caixa importado', folha: 'folha', freela: 'freelancer', pdv: 'PDV', pj: 'convênio PJ' };
+// Rastreio do "CMV pelas compras": cada conta (ou parte do rateio) que forma o número
+function rastrearCompras() {
+  const ls = compras().sort((a, b) => b.valor - a.valor), tot = ls.reduce((a, x) => a + x.valor, 0);
+  janela.nota = '';
+  janela('Compras de mercadoria no período', `<div class="form-nota">${ls.length} lançamento(s) · total <b>${reais(tot)}</b> · pela competência</div>
+    <div class="rolagem"><table class="tabela"><thead><tr><th>Vencimento</th><th>Categoria</th><th>Favorecido</th><th>Documento</th><th>Unidade</th><th class="num">Valor</th></tr></thead><tbody>
+    ${ls.map(x => `<tr><td>${dataBR(x.data + 'T12:00')}${x.comp ? `<br><small class="sub">comp. ${x.comp.slice(5, 7)}/${x.comp.slice(0, 4)}</small>` : ''}</td>
+      <td><small>${esc((x.cat?.codigo || '') + ' ' + (x.cat?.nome || ''))}<br>${esc(ORIGEM_R[x.origem] || x.origem || '')}${x.rateada ? ' · parte do rateio' : ''}${x.pago ? ' · paga' : ' · em aberto'}</small></td>
+      <td>${esc(x.nome)}</td><td><small>${esc(x.doc)}</small></td><td><small>${esc(nomeUnidade(x.un))}</small></td><td class="num">${reais(x.valor)}</td></tr>`).join('') || '<tr><td colspan="6" class="sub">Nenhuma compra de mercadoria no período.</td></tr>'}
+    </tbody></table></div><div class="form-nota">Para conferir ou corrigir: <a href="#" data-abrir="pagar">Contas a pagar</a> · <a href="#" data-abrir="notas_entrada">Notas de entrada</a>.</div>`, 'Fechar', () => {});
 }
 
 function desenhar() {
@@ -83,13 +101,13 @@ function desenhar() {
   const fat = ls.reduce((a, x) => a + x.valor, 0), base = ls.reduce((a, x) => a + x.valorCusto, 0), custo = ls.reduce((a, x) => a + x.custo, 0);
   const semFicha = ls.filter(x => x.semFicha > 0.005), cmv = base > 0.005 ? custo / base * 100 : null;
   const kg = ls.filter(x => x.p.un === 'kg' && x.valorCusto > 0.005), kgQ = kg.reduce((a, x) => a + x.qtd * (x.valorCusto / x.valor), 0);
-  const comp = compras(), meta = metaCMVPadrao();
+  const comp = compras().reduce((a, x) => a + x.valor, 0), meta = metaCMVPadrao();
   $('kpis').innerHTML = [
     ['Vendido', reais(fat), `${numero(ls.filter(x => x.p.un === 'kg').reduce((a, x) => a + x.qtd, 0), 1)} kg · ${numero(ls.filter(x => x.p.un !== 'kg').reduce((a, x) => a + x.qtd, 0))} un`],
     ['CMV pelas fichas', cmv == null ? (fat ? 'sem ficha' : '—') : `<span class="${cmv > meta ? 'desce' : ''}">${pct(cmv)}</span>`, cmv == null ? 'nenhum produto vendido tem ficha' : `meta padrão ${pct(meta)} · custo ${reais(custo)}`],
     ['Sem ficha técnica', reais(semFicha.reduce((a, x) => a + x.semFicha, 0)), `${semFicha.length} produto(s) fora do CMV`],
     ['Custo do kg servido', kgQ > 0.0005 ? reais(kg.reduce((a, x) => a + x.custo, 0) / kgQ) : '—', 'só produtos por kg com ficha'],
-    ['CMV pelas compras', fat > 0.005 ? pct(comp / fat * 100) : '—', `compras ${reais(comp)} · cortesias ${reais(cortCusto)} de custo`]
+    ['CMV pelas compras', fat > 0.005 ? pct(comp / fat * 100) : '—', `<a href="#" id="verCompras" title="Ver as contas que formam este número">compras ${reais(comp)}</a> · cortesias ${reais(cortCusto)} de custo`]
   ].map(([t, v, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${v}</div><div class="kpi-ctx">${c}</div></div>`).join('');
   $('aviso').innerHTML = erro ? `<div class="aviso perigo">Não foi possível somar as vendas no banco: ${esc(erro)}. ${/vendas_resumo/.test(erro) ? 'O pacote do grupo 6 ainda não entrou no banco.' : ''}</div>` : '';
   $('conta').textContent = `${ls.length} produto(s)`;
@@ -104,6 +122,7 @@ function desenhar() {
       <td class="num">${c == null ? '<span class="etiqueta pendente">sem ficha</span>' : `<span class="${c > m ? 'desce' : 'sobe'}">${pct(c)}</span>`}${c != null && x.semFicha > 0.005 ? '<small class="sub"> parcial</small>' : ''}</td>
       <td class="num so-largo">${pct(m)}</td></tr>`; }).join('') || '<tr><td colspan="8" class="vazio">Nenhuma venda no período.</td></tr>'}</tbody>`;
 }
+$('kpis').addEventListener('click', e => { if (e.target.closest('#verCompras')) { e.preventDefault(); rastrearCompras(); } });
 $('btnCsv').onclick = () => exportarCSV('cmv', ['Grupo', 'Produto', 'Qtd', 'Unidade', 'Vendido', 'Custo', 'CMV %', 'Meta %'],
   ultimo.map(x => [x.p.grupo, x.p.nome, numero(x.qtd, 3), x.p.un, numero(x.valor, 2), x.valorCusto > 0.005 ? numero(x.custo, 2) : '', x.valorCusto > 0.005 ? numero(x.custo / x.valorCusto * 100, 1) : 'sem ficha', numero(META_CMV[x.p.grupo], 1)]));
 (async () => { if (REAL) await cb().garantir('categorias_financeiras', 'unidades', 'contas_pagar', 'parametros').catch(e => { erro = e.message; }); await ler(); desenhar(); })();
