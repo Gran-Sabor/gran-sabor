@@ -229,14 +229,16 @@ function nova(c) {
       ${REAL ? '' : '<label class="c4">Centro de custo<select name="centro" class="campo"></select></label>'}
       <label class="${REAL ? 'c8' : 'c4'}">Categoria *<select name="categoria" class="campo">${REAL ? '<option value="">Escolha a categoria…</option>' : ''}${cats.map(k => `<option value="${k.id}"${k.id === c.categoria ? ' selected' : ''}>${k.codigo} ${esc(REAL ? k.grupo + ' › ' + k.nome : k.nome)}</option>`).join('')}</select></label>
       <label class="c4">${ed ? 'Vencimento' : '1º vencimento'}<input name="vencimento" type="date" class="campo" value="${c.vencimento}"></label>
-      ${REAL ? `<label class="c4" title="Mês a que a despesa pertence na DRE. Vazio: o mês do vencimento (folha, férias e nota XML: o mês delas)">Competência<input name="competencia" type="month" class="campo" value="${(c.competencia || '').slice(0, 7)}"></label>` : ''}
-      ${ed ? '' : `<label class="c4">Parcelas<input name="parcelas" type="number" min="1" max="24" class="campo" value="1"></label>
-      <label class="c4 marcar"><input name="recorrente" type="checkbox"> Repetir todo mês (12×)</label>`}
+      ${REAL ? `<label class="c4" title="Mês a que a despesa pertence na DRE (emissão). Já vem igual ao mês do vencimento e acompanha o vencimento; mude só quando a despesa for de outro mês.">Competência (emissão)<input name="competencia" type="month" class="campo" value="${(c.competencia || (c.vencimento || '')).slice(0, 7)}"></label>` : ''}
+      ${ed ? '' : `<label class="c4">Tipo<select name="tipo" class="campo"><option value="unica">Conta única</option><option value="parcelada">Parcelada (divide o valor)</option><option value="repete">Repete todo mês (valor cheio)</option></select></label>
+      <label class="c4" data-so="multi">Quantidade<input name="qtd" type="number" min="2" max="60" class="campo" value="12"></label>
+      ${REAL ? `<label class="c4" data-so="parcelada">Competência das parcelas<select name="compModo" class="campo"><option value="venc">Mês de cada vencimento</option><option value="compra">Todas no mês da competência</option></select></label>` : ''}
+      <div class="c12 form-nota" id="previa"></div>`}
       ${REAL ? `<label class="c12">Observação<input name="obs" class="campo" maxlength="200" value="${esc(c.obs)}"></label>` : ''}
       ${ed ? `<label class="c4 marcar"><input name="cancelar" type="checkbox"> Cancelar esta conta</label>
       <label class="c8">Motivo do cancelamento<input name="motivo" class="campo" maxlength="300" placeholder="ex.: lançada em duplicidade"></label>` : ''}
     </div><datalist id="listaForn">${FORNECEDORES.map(f => `<option value="${esc(f.nome)}">`).join('')}</datalist>
-    <div class="form-nota">A empresa vem da unidade. Parcelas dividem o valor; "repetir" copia o valor cheio por 12 meses (aluguel, internet…).</div>`,
+    <div class="form-nota">A empresa vem da unidade. Parcelada divide o valor (compra no cartão, carnê). Repete todo mês copia o valor cheio, cada mês com sua competência (água, luz, aluguel, internet): quando a conta do mês chegar, abra e acerte o valor.</div>`,
     'Salvar', async f => {
       if (trava) { f.valor.value = numero(c.valor, 2); f.unidade.value = c.unidade; f.categoria.value = c.categoria; }
       // Cancelar (nada se exclui): sai das contas e relatórios e fica na tela Cancelados, com quem, quando e o motivo
@@ -262,17 +264,13 @@ function nova(c) {
         const dados = { favorecido: f.favorecido.value.trim(), documento: f.documento.value.trim(), unidade: f.unidade.value, empresa: UNIDADE_EMPRESA[f.unidade.value], centro: f.centro.value, categoria: f.categoria.value };
         if (ed) { const mudou = mudouDesde(foto, CONTAS_PAGAR.find(x => x.id === c.id), ['valor', 'vencimento', 'pagoEm', 'favorecido'], 'Esta conta'); if (mudou) return mudou;
           Object.assign(c, dados, { valor, vencimento: f.vencimento.value }); desenhar(); return avisarMudanca('contas_pagar'); }
-        const rec = f.recorrente.checked, q = rec ? 12 : Math.max(1, +f.parcelas.value || 1);
-        for (let i = 0; i < q; i++) {
-          CONTAS_PAGAR.push({ ...dados, id: 'n' + Date.now() + i, valor: rec ? valor : +(valor / q).toFixed(2), vencimento: FIN.somaMeses(f.vencimento.value, i), documento: dados.documento + (q > 1 ? ` ${i + 1}/${q}` : '') });
-        }
+        plano(f).forEach((p, i) => CONTAS_PAGAR.push({ ...dados, id: 'n' + Date.now() + i, valor: p.valor, vencimento: p.vencimento, documento: dados.documento + p.sufixo }));
         desenhar(); return avisarMudanca('contas_pagar');
       }
       const dados = { favorecido: f.favorecido.value.trim(), documento: f.documento.value.trim(), unidade_id: FIN.unidadePorCodigo(f.unidade.value).id,
         categoria_id: f.categoria.value, obs: f.obs.value.trim() };
       // Competência (6.7): vazia = o banco usa o mês do vencimento (ou o da folha, férias, nota)
-      const comp = f.competencia.value ? f.competencia.value + '-01' : null;
-      if (ed) dados.competencia = comp;
+      if (ed) dados.competencia = f.competencia.value ? f.competencia.value + '-01' : null;
       if (ed) {
         const { data, error } = await db.from('contas_pagar').update({ ...dados, valor, vencimento: f.vencimento.value })
           .eq('id', c.id).eq('atualizado_em', foto.atualizado_em).is('pago_em', null).select('id');
@@ -280,19 +278,30 @@ function nova(c) {
         if (!data.length) { FIN.gravou('contas_pagar').then(desenhar); return 'Esta conta mudou (ou foi paga) enquanto a janela estava aberta. Nada foi feito: feche e confira.'; }
         await FIN.gravou('contas_pagar'); desenhar(); return;
       }
-      const rec = f.recorrente.checked, q = rec ? 12 : Math.max(1, +f.parcelas.value || 1);
-      const parc = FIN.centavos(valor / q), linhas = [];
-      for (let i = 0; i < q; i++) {
-        // a última parcela leva a diferença dos centavos; dia 31 vira o último dia do mês (fevereiro não é pulado)
-        // parcelas de uma compra: todas na competência da compra; "repetir todo mês": um mês cada
-        const competencia = rec ? (comp ? FIN.somaMeses(comp, i) : null) : (comp || (q > 1 ? f.vencimento.value.slice(0, 7) + '-01' : null));
-        linhas.push({ ...dados, competencia, valor: rec ? valor : (i === q - 1 ? FIN.centavos(valor - parc * (q - 1)) : parc), vencimento: FIN.somaMeses(f.vencimento.value, i), documento: dados.documento + (q > 1 ? ` ${i + 1}/${q}` : '') });
-      }
+      if (!f.vencimento.value) return 'Informe o vencimento.';
+      const linhas = plano(f).map(p => ({ ...dados, competencia: p.competencia, valor: p.valor, vencimento: p.vencimento, documento: dados.documento + p.sufixo }));
       const { error } = await db.from('contas_pagar').insert(linhas);
       if (error) return 'Não foi possível gravar: ' + error.message;
       await FIN.gravou('contas_pagar'); desenhar();
     }, v => {
       const f = v.querySelector('form');
+      // Competência acompanha o vencimento (mês igual) até a pessoa mudar a competência à mão
+      if (REAL) {
+        const mes = () => (f.vencimento.value || '').slice(0, 7);
+        let segue = !f.competencia.value || f.competencia.value === mes();
+        f.competencia.addEventListener('input', () => { segue = !f.competencia.value || f.competencia.value === mes(); });
+        f.vencimento.addEventListener('input', () => { if (segue && mes()) f.competencia.value = mes(); });
+      }
+      if (!ed) {
+        const prever = () => {
+          const t = f.tipo.value;
+          v.querySelectorAll('[data-so]').forEach(el => { el.style.display = (el.dataset.so === 'multi' ? t !== 'unica' : el.dataset.so === t) ? '' : 'none'; });
+          const ps = plano(f), mostra = ps.length > 6 ? [...ps.slice(0, 3), null, ...ps.slice(-2)] : ps;
+          $('previa').innerHTML = !f.vencimento.value || ps.length < 2 ? '' : `<b>${ps.length} conta(s), total ${reais(ps.reduce((s, p) => s + p.valor, 0))}:</b> `
+            + mostra.map(p => p ? `${dataBR(p.vencimento + 'T12:00')}${REAL ? ' · comp. ' + p.competencia.slice(5, 7) + '/' + p.competencia.slice(0, 4) : ''} · ${reais(p.valor)}` : '…').join(' &nbsp;|&nbsp; ');
+        };
+        f.addEventListener('input', prever); f.addEventListener('change', prever); prever();
+      }
       if (trava) ['valor', 'unidade', 'categoria'].forEach(k => { f[k].disabled = true; f[k].title = 'Muda só na tela de origem'; });
       if (!REAL) {
         const centros = () => { f.centro.innerHTML = CENTROS.filter(x => x.unidade === f.unidade.value).map(x => `<option value="${x.id}"${x.id === c.centro ? ' selected' : ''}>${esc(x.nome)}</option>`).join(''); };
@@ -301,6 +310,26 @@ function nova(c) {
       f.favorecido.onchange = () => { const fo = FORNECEDORES.find(x => x.nome === f.favorecido.value); if (!fo || REAL) return;
         const cat = CATEGORIAS.find(k => k.tipo === 'despesa' && k.nome.toLowerCase().startsWith(fo.categoria.toLowerCase().slice(0, 5))); if (cat) f.categoria.value = cat.id; };
     });
+}
+
+/* Contas que saem do formulário "Nova conta": única, parcelada (divide o valor; a última leva os centavos)
+   ou repete todo mês (valor cheio). Vencimento avança mês a mês (dia 31 vira o último dia do mês).
+   Competência: a do formulário (já vem igual ao mês do vencimento) e avança junto com o vencimento;
+   só a parcelada pode ficar toda num mês ("Todas no mês da competência", compra parcelada). */
+function plano(f) {
+  const t = f.tipo.value, q = t === 'unica' ? 1 : Math.min(60, Math.max(1, Math.floor(+f.qtd.value) || 1));
+  const valor = FIN.centavos(n(f.valor.value)) || 0, venc = f.vencimento.value;
+  if (!venc) return [];
+  const comp0 = (f.competencia?.value || venc.slice(0, 7)) + '-01', junto = t === 'parcelada' && f.compModo?.value === 'compra';
+  const parc = FIN.centavos(valor / q), out = [];
+  for (let i = 0; i < q; i++) {
+    const competencia = junto ? comp0 : FIN.somaMeses(comp0, i);
+    out.push({ vencimento: FIN.somaMeses(venc, i), competencia,
+      valor: t === 'repete' ? valor : (i === q - 1 ? FIN.centavos(valor - parc * (q - 1)) : parc),
+      // repete: o documento leva o mês de referência (água 12/2026); parcelada: 1/12, 2/12…
+      sufixo: t === 'parcelada' ? ` ${i + 1}/${q}` : t === 'repete' ? ` ${competencia.slice(5, 7)}/${competencia.slice(0, 4)}` : '' });
+  }
+  return out;
 }
 
 const acharConta = id => contas().find(x => x.id === id);
