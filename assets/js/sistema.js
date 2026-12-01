@@ -62,7 +62,9 @@ let MINHAS_TELAS = ['*'];
 const TELAS_DADOS_RH = ['colaboradores', 'escala_config', 'lancamentos', 'consumo_interno', 'adiantamento', 'holerites', 'holerites_contador',
   'decimo', 'ferias', 'experiencia', 'rescisao', 'eventos_folha', 'custo_pessoal'];
 // Rescisão e Auditoria: só com a marca acesso_rescisao (Alexandre e Fernanda), acima de qualquer perfil
-const podeAbrir = id => id === 'inicio' || (['rescisao', 'auditoria'].includes(id) ? window.ACESSO_RESCISAO !== false : MINHAS_TELAS.includes('*') || MINHAS_TELAS.includes(id));
+const podeAbrir = id => ['inicio', 'pendencias'].includes(id) || (['rescisao', 'auditoria'].includes(id) ? window.ACESSO_RESCISAO !== false : MINHAS_TELAS.includes('*') || MINHAS_TELAS.includes(id));
+// Pendências e sino: só o que a pessoa pode abrir (lido pelas abas)
+window.telaLiberada = id => !id || TELAS.some(t => t.id === id);
 async function lerMinhasTelas() {
   const { data, error } = await db.rpc('minhas_telas');
   // função ainda não publicada no banco: mostra tudo (o banco continua barrando o que não pode)
@@ -338,13 +340,16 @@ let alertas = [];
 // refeitos a cada mudança no banco. Os exemplos fixos continuam marcados como exemplo.
 const alertasDe = {};
 function carregarAlertas() {
-  alertas = [...Object.values(alertasDe).flat(), ...ALERTAS_EXEMPLO.map(a => ({ ...a, exemplo: true }))];
+  // Exemplos só no modo demonstração (6.3): com o banco, o sino mostra só as pendências reais (pendencias.js, via Início)
+  alertas = [...Object.values(alertasDe).flat(), ...(MODO_DEMO ? ALERTAS_EXEMPLO.map(a => ({ ...a, exemplo: true })) : [])]
+    .sort((a, b) => ({ perigo: 0, alerta: 1, info: 2 }[a.nivel] ?? 3) - ({ perigo: 0, alerta: 1, info: 2 }[b.nivel] ?? 3));
   const c = $('contAlertas');
-  c.textContent = alertas.length; c.classList.toggle('oculto', !alertas.length);
-  const hoje = new Date().toISOString().slice(0, 10);
+  const vermelhas = alertas.filter(a => a.nivel === 'perigo');
+  c.textContent = alertas.length; c.classList.toggle('oculto', !alertas.length); c.classList.toggle('so-aviso', !vermelhas.length);
   const corpo = $('tAlertas')?.closest('.janela').querySelector('.janela-corpo');
   if (corpo) corpo.innerHTML = linhasAlertas();   // popup aberto: atualiza no lugar
-  else if (alertas.some(a => a.nivel === 'perigo') && lembrar('alertasVistos', '') !== hoje) mostrarAlertas();
+  // Popup ao entrar só quando aparece pendência vermelha NOVA (a que já foi vista não abre de novo)
+  else if (vermelhas.some(a => !lembrar('perigosVistos', []).includes(a.id || a.titulo))) mostrarAlertas();
 }
 const linhasAlertas = () => alertas.length ? alertas.map((a, i) => `<div class="alerta-linha"><span class="marcador nv-${a.nivel}"></span>
   <div><b>${esc(a.titulo)}</b>${a.exemplo ? ' <span class="etiqueta exemplo">exemplo</span>' : ''}<small>${esc(a.texto)}</small></div><a href="#" class="acao" data-i="${i}">Abrir</a></div>`).join('')
@@ -357,11 +362,12 @@ function mostrarAlertas() {
     <div class="janela-cab">${icone('sino')}<h2 id="tAlertas">Pontos de atenção</h2>
       <button type="button" class="btn btn-ico" data-fechar aria-label="Fechar">${icone('fechar')}</button></div>
     <div class="janela-corpo">${linhasAlertas()}</div>
-    <div class="janela-rodape"><button type="button" class="btn btn-pri" data-fechar>Ciente</button></div></div>`;
-  const fim = () => { guardar('alertasVistos', new Date().toISOString().slice(0, 10)); v.remove(); document.removeEventListener('keydown', tecla); };
+    <div class="janela-rodape"><button type="button" class="btn" data-todas>Ver todas as pendências</button><button type="button" class="btn btn-pri" data-fechar>Ciente</button></div></div>`;
+  const fim = () => { guardar('perigosVistos', alertas.filter(a => a.nivel === 'perigo').map(a => a.id || a.titulo)); v.remove(); document.removeEventListener('keydown', tecla); };
   const tecla = e => { if (e.key === 'Escape') fim(); };
   v.onclick = e => {
     if (e.target === v || e.target.closest('[data-fechar]')) return fim();
+    if (e.target.closest('[data-todas]')) { fim(); return abrir('pendencias'); }
     const a = e.target.closest('.acao'); if (a) { e.preventDefault(); fim(); abrir(alertas[a.dataset.i].tela); }
   };
   document.addEventListener('keydown', tecla);
@@ -374,7 +380,8 @@ window.addEventListener('message', e => {
   if (e.origin !== location.origin) return;
   if (e.data?.tipo === 'abrir') abrir(e.data.id);
   if (e.data?.tipo === 'alertas' && e.data.origem && Array.isArray(e.data.lista)) {
-    alertasDe[e.data.origem] = e.data.lista.slice(0, 30).map(a => ({ nivel: a.nivel, titulo: String(a.titulo), texto: String(a.texto || ''), tela: a.tela }));
+    alertasDe[e.data.origem] = e.data.lista.filter(a => window.telaLiberada(a.tela)).slice(0, 60).map(a => ({ nivel: a.nivel, titulo: String(a.titulo), texto: String(a.texto || ''), tela: a.tela, id: a.id ? String(a.id) : '' }));
+    if (e.data.origem === 'pendencias') delete alertasDe.rh;   // os prazos do RH já vêm dentro das pendências
     carregarAlertas();
   }
   if (e.data?.tipo === 'unidades' && !MODO_DEMO) dadosBanco.gravou('unidades').catch(() => {});

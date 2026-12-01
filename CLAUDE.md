@@ -119,6 +119,10 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   e só os campos que mudaram (`mudancas` {campo: [de, para]}, espelho compara dentro de `dados`). Imutável (gatilho). Ver só com `pode_rescisao()`.
   Tela Configurações › Auditoria (`pages/auditoria.html`) e botão "Histórico" (`verHistorico` em cadastro.js; montarCadastro já mostra).
   TABELA NOVA: criar também o gatilho `<tabela>_auditoria`.
+- Pendências (grupo 9): `assets/js/pendencias.js` (PEND) é a lista única do que conferir (financeiro, caixa, RH, cadastros e os prazos
+  do RH), calculada do dado de agora (corrigiu, some). Usam a mesma lista: tela Pendências (`pages/pendencias.html`, topo do menu, todos
+  abrem), Início e o sino (contador vermelho; amarelo se não há vermelha; popup só com vermelha NOVA, `perigosVistos`). Cada um só vê a
+  pendência de tela que abre (`telaLiberada` na casca). Regra nova = uma linha em `PEND.lista` + tabela em `PEND.VIGIAR`. Exemplos do sino só no modo demonstração.
 - Banco: Supabase (projeto `sayplpvhnoeytfnkbvpm`, São Paulo). Migrações em `supabase/migrations/`,
   aplicadas pelo GitHub Actions no merge (segredos SUPABASE_ACCESS_TOKEN, SUPABASE_PROJECT_ID, SUPABASE_DB_PASSWORD).
 

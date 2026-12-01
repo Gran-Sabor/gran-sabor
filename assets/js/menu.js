@@ -7,6 +7,7 @@
    ===================================================================== */
 const MENU = [
   { id: 'inicio', nome: 'Início', icone: 'inicio', arquivo: 'pages/inicio.html' },
+  { id: 'pendencias', nome: 'Pendências', icone: 'sino', arquivo: 'pages/pendencias.html' },   // grupo 9: o que conferir (cada um vê o do seu acesso)
   { grupo: 'Vendas', icone: 'vendas', itens: [
     { id: 'caixa',          nome: 'Frente de caixa (PDV)', arquivo: 'pages/pdv.html' },
     { id: 'delivery',       nome: 'Delivery' },

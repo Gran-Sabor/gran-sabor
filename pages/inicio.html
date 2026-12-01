@@ -17,7 +17,7 @@
     <h1>Visão do dia</h1>
     <span class="etiqueta destaque" id="etqUnidade"></span>
     <span class="sub" id="hoje"></span>
-    <div class="dir"><span class="etiqueta exemplo" title="Os números são fictícios até o banco ser ligado">números de exemplo</span></div>
+    <div class="dir"><span class="etiqueta exemplo oculto" id="etqExemploIni" title="Os números são fictícios até o banco ser ligado">números de exemplo</span></div>
   </div>
 
   <section class="kpis" id="kpis" aria-label="Indicadores principais"></section>
@@ -55,7 +55,7 @@
   </div>
 </div>
 
-<script src="../assets/js/menu.js?v=22"></script>
+<script src="../assets/js/menu.js?v=23"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=18"></script>
@@ -63,6 +63,7 @@
 <script src="../assets/js/folha.js?v=7"></script>
 <script src="../assets/js/escala.js?v=4"></script>
 <script src="../assets/js/prazos-rh.js?v=5"></script>
+<script src="../assets/js/pendencias.js?v=1"></script>
 <script>
 /* Tudo calculado na hora a partir das vendas do PDV, do estoque e das contas (dados de exemplo
    até o banco ser ligado). Mudou em outra aba, o Início se redesenha sozinho. */
@@ -105,10 +106,9 @@ function resumoRH(avs) {
     return { nv: NV_RH[pior], t: titulo(g.length), s: g.slice(0, 3).map(a => `${colab(a.colab).nome} (${tipo === 'ferias' ? 'começar até ' : ''}${dataBR(a.data + 'T12:00').slice(0, 5)})`).join(', ') + (g.length > 3 ? ` e mais ${g.length - 3}` : ''), tela }; }).filter(Boolean);
 }
 // O sino do topo mostra os prazos do RH de todas as unidades (popup uma vez por dia quando há algo vencendo)
-function avisarSino() {
-  const lista = PRAZOS.avisos().map(a => ({ nivel: a.nivel, titulo: a.titulo, texto: a.texto, tela: a.tela }));
-  try { casca().postMessage({ tipo: 'alertas', origem: 'rh', lista }, location.origin); } catch {}
-}
+// Grupo 9: o sino mostra as PENDÊNCIAS (pendencias.js: financeiro, caixa, RH, cadastros e os prazos do RH), a mesma lista da tela Pendências
+function avisarSino() { PEND.avisarSino(); }
+$('etqExemploIni').classList.toggle('oculto', !(typeof MODO_DEMO !== 'undefined' && MODO_DEMO));
 /* ---------- Caixas agora: cada PDV de cada loja, separado por empresa ----------
    Mostra o caixa aberto (de qualquer dia: aberto de ontem fica em vermelho) ou, se não há,
    o último caixa de hoje. Vendas, sangrias, suprimentos e o dinheiro esperado na gaveta saem
@@ -240,6 +240,8 @@ aoTrocarUnidade(un => { unAtual = un; desenhar(un); });
 vigiarDados(['vendas', 'caixas', 'estoque', 'contas_pagar', 'consumos_pj', 'fechamentos_pj', 'produtos', 'produto_composicao', 'fichas', 'insumos',
   'colaboradores', 'ferias', 'contratos_experiencia', 'escala_dias', 'lancamentos', 'unidades'], () => { desenhar(unAtual); avisarSino(); });
 if (PRAZOS.NO_BANCO) PRAZOS.garantir().then(() => { desenhar(unAtual); avisarSino(); }).catch(e => console.warn(e));
+PEND.garantir().then(avisarSino);
+vigiarDados(PEND.VIGIAR, avisarSino);
 </script>
 </body>
 </html>
