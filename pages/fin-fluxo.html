@@ -6,6 +6,7 @@
 <title>Fluxo de caixa</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../assets/css/estilo.css?v=12">
+<style>a.rastro { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; } a.rastro:hover { color: var(--pri, inherit); text-decoration-style: solid; }</style>
 </head>
 <body>
 <div class="tela">
@@ -17,7 +18,7 @@
     <label class="marcar"><input type="checkbox" id="fVazios"> Mostrar dias sem movimento</label></div>
   <div id="aviso"></div>
   <section class="kpis" id="kpis"></section>
-  <section class="cartao"><div class="cartao-cab"><h2>Dia a dia</h2><span class="dir sub" id="contagem">clique no dia para ver os lançamentos</span></div>
+  <section class="cartao"><div class="cartao-cab"><h2>Dia a dia</h2><span class="dir sub" id="contagem">clique em qualquer valor para ver a composição</span></div>
     <div class="rolagem"><table class="tabela clicavel" id="tab"></table></div></section>
   <div class="form-nota">Saldo = saldo inicial da conta (Cadastros › Contas bancárias) + recebido − pago nela a partir da data do saldo inicial.
     O previsto soma as contas em aberto pelo vencimento. Conta vencida e não liquidada fica no dia do vencimento, em vermelho, pesando no saldo daquele dia: liquide ou mude o vencimento em Contas a pagar / a receber. Contas canceladas não entram.
@@ -102,32 +103,64 @@ function desenhar() {
   const saldoHoje = FIN.centavos(inicial + mv.filter(x => x.real && x.data <= hoje).reduce((a, x) => a + (x.tipo === 'entrada' ? x.valor : -x.valor), 0));   // só o liquidado
   const fim = dias[dias.length - 1], menor = dias.reduce((m, d) => !m || d.saldo < m.saldo ? d : m, null);
   const prev = dias.flatMap(d => d.ls).filter(x => !x.real), s = (l, t) => l.filter(x => x.tipo === t).reduce((a, x) => a + x.valor, 0);
+  // Rastro (todo número abre a composição): saldo inicial das contas + os títulos que formam o valor
+  const de = $('fDe').value || hoje, doPeriodo = d => dias.filter(x => x.data <= d).flatMap(x => x.ls);
+  const antes = mv.filter(x => x.data < de), baseAb = [{ nome: 'Saldo de abertura (' + FIN.dataBRIso(de) + ')', valor: abertura }];
+  RASTRO = {
+    abertura: { t: `Saldo de abertura · ${FIN.dataBRIso(de)}`, base: [{ nome: 'Saldo inicial das contas bancárias', valor: inicial }], ls: antes },
+    hoje: { t: 'Saldo hoje (só o liquidado)', base: [{ nome: 'Saldo inicial das contas bancárias', valor: inicial }], ls: mv.filter(x => x.real && x.data <= hoje) },
+    receber: { t: 'A receber no período (em aberto)', ls: prev.filter(x => x.tipo === 'entrada') },
+    pagar: { t: 'A pagar no período (em aberto)', ls: prev.filter(x => x.tipo === 'saida') },
+    fim: fim && { t: `Saldo final previsto · ${FIN.dataBRIso(fim.data)}`, base: baseAb, ls: doPeriodo(fim.data) },
+    menor: menor && { t: `Menor saldo · ${FIN.dataBRIso(menor.data)}`, base: baseAb, ls: doPeriodo(menor.data) }
+  };
+  dias.forEach(d => { if (!d.ls.length && d.data !== hoje && !$('fVazios').checked) return;
+    RASTRO['ent:' + d.data] = { t: `Entradas de ${FIN.dataBRIso(d.data)}`, ls: d.ls.filter(x => x.tipo === 'entrada') };
+    RASTRO['sai:' + d.data] = { t: `Saídas de ${FIN.dataBRIso(d.data)}`, ls: d.ls.filter(x => x.tipo === 'saida') };
+    RASTRO['dia:' + d.data] = { t: `Fluxo de ${FIN.dataBRIso(d.data)}`, ls: d.ls };
+    RASTRO['acum:' + d.data] = { t: `Saldo acumulado em ${FIN.dataBRIso(d.data)}`, base: baseAb, ls: doPeriodo(d.data) }; });
+  const rv = (k, html) => RASTRO[k] ? `<a href="#" class="rastro" data-rastro="${k}" title="Clique para ver a composição">${html}</a>` : html;
   $('kpis').innerHTML = [
-    ['Saldo de abertura', reais(abertura), FIN.dataBRIso($('fDe').value)],
-    ['Saldo hoje (realizado)', saldoHoje == null ? '<span class="sub">fora do período</span>' : `<span class="${saldoHoje < 0 ? 'desce' : ''}">${reais(saldoHoje)}</span>`, `${cs.length} conta(s)`],
-    ['A receber no período', reais(s(prev, 'entrada')), 'em aberto'],
-    ['A pagar no período', reais(s(prev, 'saida')), atrasados.length ? `<span class="desce">${atrasados.length} vencida(s) no dia do vencimento</span>` : 'em aberto'],
-    ['Saldo final previsto', fim ? `<span class="${fim.saldo < 0 ? 'desce' : ''}">${reais(fim.saldo)}</span>` : '—', fim ? FIN.dataBRIso(fim.data) : ''],
-    ['Menor saldo', menor ? `<span class="${menor.saldo < 0 ? 'desce' : ''}">${reais(menor.saldo)}</span>` : '—', menor ? FIN.dataBRIso(menor.data) : '']
+    ['Saldo de abertura', rv('abertura', reais(abertura)), FIN.dataBRIso($('fDe').value)],
+    ['Saldo hoje (realizado)', rv('hoje', `<span class="${saldoHoje < 0 ? 'desce' : ''}">${reais(saldoHoje)}</span>`), `${cs.length} conta(s)`],
+    ['A receber no período', rv('receber', reais(s(prev, 'entrada'))), 'em aberto'],
+    ['A pagar no período', rv('pagar', reais(s(prev, 'saida'))), atrasados.length ? `<span class="desce">${atrasados.length} vencida(s) no dia do vencimento</span>` : 'em aberto'],
+    ['Saldo final previsto', fim ? rv('fim', `<span class="${fim.saldo < 0 ? 'desce' : ''}">${reais(fim.saldo)}</span>`) : '—', fim ? FIN.dataBRIso(fim.data) : ''],
+    ['Menor saldo', menor ? rv('menor', `<span class="${menor.saldo < 0 ? 'desce' : ''}">${reais(menor.saldo)}</span>`) : '—', menor ? FIN.dataBRIso(menor.data) : '']
   ].map(([t, x, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${x}</div><div class="kpi-ctx">${c}</div></div>`).join('');
   const ver = dias.filter(d => $('fVazios').checked || d.ls.length || d.data === hoje);
-  $('contagem').textContent = `${ver.length} dia(s) · clique no dia para ver os lançamentos`;
+  $('contagem').textContent = `${ver.length} dia(s) · clique em qualquer valor para ver a composição`;
   $('tab').innerHTML = `<thead><tr><th>Dia</th><th></th><th class="num">Entradas</th><th class="num">Saídas</th><th class="num">Saldo do dia</th><th class="num">Saldo acumulado</th></tr></thead><tbody>${
     ver.map(d => `<tr data-d="${d.data}" tabindex="0"${d.data === hoje ? ' style="font-weight:600"' : ''}><td class="mono">${FIN.dataBRIso(d.data)}${d.data === hoje ? ' <span class="etiqueta">hoje</span>' : ''}</td>
       <td>${d.ls.some(x => !x.real && x.venc < hoje) ? '<span class="etiqueta perigo" title="Conta vencida e não liquidada: liquide ou mude o vencimento">vencido</span> ' : ''}${d.ls.length ? (d.previsto ? `<span class="etiqueta pendente">${d.ls.some(x => x.real) ? 'realizado + previsto' : 'previsto'}</span>` : '<span class="etiqueta completa">realizado</span>') : ''}</td>
-      <td class="num sobe">${d.ent ? reais(d.ent) : ''}</td><td class="num desce">${d.sai ? reais(d.sai) : ''}</td>
-      <td class="num">${d.ls.length ? reais(d.ent - d.sai) : ''}</td><td class="num"><b class="${d.saldo < 0 ? 'desce' : ''}">${reais(d.saldo)}</b></td></tr>`).join('')
+      <td class="num sobe">${d.ent ? rv('ent:' + d.data, reais(d.ent)) : ''}</td><td class="num desce">${d.sai ? rv('sai:' + d.data, reais(d.sai)) : ''}</td>
+      <td class="num">${d.ls.length ? rv('dia:' + d.data, reais(d.ent - d.sai)) : ''}</td><td class="num">${rv('acum:' + d.data, `<b class="${d.saldo < 0 ? 'desce' : ''}">${reais(d.saldo)}</b>`)}</td></tr>`).join('')
     || '<tr><td colspan="6" class="vazio">Nenhum movimento no período.</td></tr>'}</tbody>`;
 }
-function verDia(data) {
-  const d = dias.find(x => x.data === data); if (!d || !d.ls.length) return;
-  janela(`Fluxo de ${FIN.dataBRIso(data)}`, `<div class="rolagem" style="max-height:60vh"><table class="tabela"><thead><tr><th></th><th>Lançamento</th><th>Categoria</th><th>Unidade</th><th class="num">Valor</th></tr></thead><tbody>
-    ${d.ls.sort((a, b) => a.tipo.localeCompare(b.tipo) || b.valor - a.valor).map(x => `<tr><td>${x.real ? '<span class="etiqueta completa">' + (x.tipo === 'entrada' ? 'recebido' : 'pago') + '</span>' : `<span class="etiqueta pendente">${x.venc < hoje ? 'vencida ' + FIN.dataBRIso(x.venc) : 'previsto'}</span>`}</td>
-      <td>${esc(x.nome)}</td><td><small>${esc(x.cat)}</small></td><td><small>${esc(x.un)}</small></td><td class="num ${x.tipo === 'entrada' ? 'sobe' : 'desce'}">${x.tipo === 'entrada' ? '' : '−'}${reais(x.valor)}</td></tr>`).join('')}</tbody></table></div>`, 'Fechar', () => {});
+// Composição de qualquer número da tela: base (saldo inicial ou de abertura) + cada título, com data, situação, categoria e unidade
+let RASTRO = {};
+const LIMITE_RASTRO = 400;
+function compor(k) {
+  const r = RASTRO[k]; if (!r) return;
+  const sinal = x => x.tipo === 'entrada' ? x.valor : -x.valor;
+  const ls = r.ls.slice().sort((a, b) => a.data.localeCompare(b.data) || a.tipo.localeCompare(b.tipo) || b.valor - a.valor);
+  const total = FIN.centavos((r.base || []).reduce((a, x) => a + x.valor, 0) + ls.reduce((a, x) => a + sinal(x), 0));
+  const sit = x => x.real ? '<span class="etiqueta completa">' + (x.tipo === 'entrada' ? 'recebido' : 'pago') + '</span>'
+    : x.venc < hoje ? `<span class="etiqueta perigo">vencido</span>` : '<span class="etiqueta pendente">previsto</span>';
+  janela(r.t, `<div class="rolagem" style="max-height:60vh"><table class="tabela"><thead><tr><th>Data</th><th></th><th>Título</th><th>Categoria</th><th>Unidade</th><th class="num">Valor</th></tr></thead><tbody>
+    ${(r.base || []).map(x => `<tr><td></td><td></td><td><b>${esc(x.nome)}</b></td><td></td><td></td><td class="num"><b>${reais(x.valor)}</b></td></tr>`).join('')}
+    ${ls.slice(0, LIMITE_RASTRO).map(x => `<tr><td class="mono">${FIN.dataBRIso(x.data)}</td><td>${sit(x)}</td><td>${esc(x.nome)}<small class="sub"> ${x.tipo === 'entrada' ? 'Contas a receber' : 'Contas a pagar'}</small></td>
+      <td><small>${esc(x.cat)}</small></td><td><small>${esc(x.un)}</small></td><td class="num ${x.tipo === 'entrada' ? 'sobe' : 'desce'}">${x.tipo === 'entrada' ? '' : '−'}${reais(x.valor)}</td></tr>`).join('')}
+    ${ls.length > LIMITE_RASTRO ? `<tr><td colspan="6" class="vazio">Mostrando ${LIMITE_RASTRO} de ${numero(ls.length)} títulos (o total abaixo soma todos). Diminua o período para ver um a um.</td></tr>` : ''}
+    ${!ls.length && !(r.base || []).length ? '<tr><td colspan="6" class="vazio">Nenhum título.</td></tr>' : ''}</tbody>
+    <tfoot><tr><td colspan="5">Total · ${numero(ls.length)} título(s)</td><td class="num"><b>${reais(total)}</b></td></tr></tfoot></table></div>
+    <div class="form-nota">Só contas a pagar e a receber formam o fluxo: liquidado pela data de liquidação; em aberto pelo vencimento (vencido fica no dia em que venceu).</div>`, 'Fechar', () => {});
 }
 
 ['fConta', 'fDe', 'fAte', 'fVazios'].forEach(id => $(id).addEventListener('change', desenhar));
-$('tab').addEventListener('click', e => { const tr = e.target.closest('tr[data-d]'); if (tr) verDia(tr.dataset.d); });
+// Todo número abre a composição; clicar no resto da linha abre o dia inteiro
+document.addEventListener('click', e => { const a = e.target.closest('[data-rastro]'); if (!a) return; e.preventDefault(); e.stopPropagation(); compor(a.dataset.rastro); }, true);
+$('tab').addEventListener('click', e => { const tr = e.target.closest('tr[data-d]'); if (tr) compor('dia:' + tr.dataset.d); });
 $('tab').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.closest('tr[data-d]')?.click(); });
 $('btnExportar').onclick = () => exportarCSV(`fluxo-de-caixa-${$('fDe').value}-a-${$('fAte').value}`, ['Dia', 'Situação', 'Entradas', 'Saídas', 'Saldo do dia', 'Saldo acumulado'],
   dias.map(d => [FIN.dataBRIso(d.data), d.ls.length ? (d.previsto ? 'previsto' : 'realizado') : '', numero(d.ent, 2), numero(d.sai, 2), numero(d.ent - d.sai, 2), numero(d.saldo, 2)]));
