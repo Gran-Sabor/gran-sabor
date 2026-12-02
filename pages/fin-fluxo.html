@@ -6,23 +6,66 @@
 <title>Fluxo de caixa</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../assets/css/estilo.css?v=12">
-<style>a.rastro { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; } a.rastro:hover { color: var(--pri, inherit); text-decoration-style: solid; }</style>
+<style>
+  /* Mapa do fluxo de caixa no modelo da Drogarema: dias (ou meses) nas colunas; Entradas, Pagamentos e Saldo nas linhas */
+  .barra-fc { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
+  .barra-fc h1 { margin: 0 8px 0 0; font-size: 17px; }
+  .barra-fc .rot { font-weight: 700; min-width: 120px; text-align: center; }
+  .barra-fc .campo { width: auto; height: 30px; }
+  .seg { display: inline-flex; border: 1px solid var(--borda-forte); border-radius: var(--raio); overflow: hidden; }
+  .seg button { border: 0; padding: 0 11px; height: 28px; font: inherit; font-size: 12.5px; font-weight: 600; background: var(--superficie); color: var(--texto-2); cursor: pointer; }
+  .seg button.on { background: var(--texto); color: #fff; }
+  .leg { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--texto-2); align-items: center; margin: 0 0 6px; }
+  .leg i { display: inline-block; width: 12px; height: 9px; border: 1px solid var(--borda-forte); vertical-align: middle; margin-right: 4px; }
+  .rola-fc { max-height: 72vh; overflow: auto; background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--raio); }
+  .fc { border-collapse: separate; border-spacing: 0; font-size: 12px; width: 100%; }
+  .fc th, .fc td { padding: 3px 7px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--borda); }
+  .fc th { font-weight: 600; font-size: 11px; color: var(--texto-2); padding: 6px 7px; position: sticky; top: 0; background: var(--superficie); z-index: 2; }
+  .fc .l { text-align: left; position: sticky; left: 0; background: var(--superficie); z-index: 1; min-width: 210px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; padding-left: 10px; }
+  .fc th.l { z-index: 3; }
+  .fc .prev { background: var(--info-suave); }
+  .fc .hoje { box-shadow: inset 3px 0 0 var(--marca); }
+  .fc th.fds { background: #ebe8e3; } .fc td.fds { background: #f3f1ee; } .fc td.fds.prev { background: #e4ebf2; }
+  .fc td.tot, .fc th.tot { background: var(--superficie-2); font-weight: 600; }
+  .fc tr.grp td { font-weight: 600; } .fc tr.grp td.l { cursor: pointer; }
+  .fc tr.cat td { color: var(--texto-2); font-size: 11px; padding-top: 2px; padding-bottom: 2px; } .fc tr.cat td.l { padding-left: 28px; }
+  .fc tr.sec td { background: var(--marca); color: #fff; font-weight: 700; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; padding: 4px 7px; border-bottom: 0; }
+  .fc tr.sec td.l { background: var(--marca); }
+  .fc tr.tt td, .fc tr.tt td.l { background: var(--marca-suave); font-weight: 700; color: var(--marca-texto); }
+  .fc tr.sfinal td, .fc tr.sfinal td.l { background: #fbf3e6; font-weight: 700; font-size: 12.5px; border-top: 2px solid var(--alerta); border-bottom: 2px solid var(--alerta); }
+  .fc td.ver { cursor: zoom-in; } .fc td.ver:hover { outline: 1px solid var(--marca); outline-offset: -1px; }
+  .fc .neg { color: var(--perigo); }
+  .fc td.venc { color: var(--perigo); font-weight: 700; box-shadow: inset 0 -2px 0 var(--perigo); }
+  .chev { display: inline-block; width: 13px; color: var(--texto-3); }
+  .kpis .kpi.ver { cursor: zoom-in; } .kpis .kpi.ver:hover { outline: 1px solid var(--marca); outline-offset: -1px; }
+  .composicao td, .composicao th { font-size: 12px; }
+</style>
 </head>
 <body>
 <div class="tela">
-  <div class="tela-cab"><h1>Fluxo de caixa</h1><span class="sub">Saldo das contas bancárias dia a dia · realizado (pago e recebido) + previsto (em aberto pelo vencimento)</span>
-    <div class="dir"><span class="etiqueta exemplo oculto" id="etqExemplo" title="Sem banco: nada a mostrar">exemplo</span>
-      <button type="button" class="btn" id="btnExportar">Exportar</button></div></div>
-  <div class="filtros"><select class="campo" id="fConta" aria-label="Conta bancária"></select>
-    <input class="campo" type="date" id="fDe" aria-label="De"><input class="campo" type="date" id="fAte" aria-label="Até">
-    <label class="marcar"><input type="checkbox" id="fVazios"> Mostrar dias sem movimento</label></div>
+  <div class="barra-fc">
+    <h1>Fluxo de caixa</h1>
+    <div class="seg" role="tablist"><button type="button" id="mDia" class="on">Diário</button><button type="button" id="mMes">Mensal · 12 meses</button></div>
+    <button type="button" class="btn" id="btAnt" aria-label="Anterior">‹</button><span class="rot" id="rotPeriodo"></span><button type="button" class="btn" id="btProx" aria-label="Próximo">›</button>
+    <button type="button" class="btn" id="btHoje">Hoje</button>
+    <select class="campo" id="fConta" aria-label="Conta bancária"></select>
+    <span class="etiqueta exemplo oculto" id="etqExemplo" title="Sem banco: nada a mostrar">exemplo</span>
+    <button type="button" class="btn" id="btnExportar" style="margin-left:auto">Exportar</button>
+  </div>
   <div id="aviso"></div>
-  <section class="kpis" id="kpis"></section>
-  <section class="cartao"><div class="cartao-cab"><h2>Dia a dia</h2><span class="dir sub" id="contagem">clique em qualquer valor para ver a composição</span></div>
-    <div class="rolagem"><table class="tabela clicavel" id="tab"></table></div></section>
-  <div class="form-nota">Saldo = saldo inicial da conta (Cadastros › Contas bancárias) + recebido − pago nela a partir da data do saldo inicial.
-    O previsto soma as contas em aberto pelo vencimento. Conta vencida e não liquidada fica no dia do vencimento, em vermelho, pesando no saldo daquele dia: liquide ou mude o vencimento em Contas a pagar / a receber. Contas canceladas não entram.
-    Só contas a pagar e a receber alimentam o fluxo, pela data de liquidação (a mesma do extrato; diferença aparece na Conciliação).</div>
+  <div class="leg">
+    <span><i style="background: var(--info-suave)"></i>previsto (em aberto)</span>
+    <span><i style="width: 3px; border: 0; background: var(--marca)"></i>hoje</span>
+    <span><i style="background: #ebe8e3"></i>fim de semana · ★ feriado</span>
+    <span><i style="background: var(--perigo-suave); border-color: var(--perigo)"></i><b class="desce">vencido</b> sem liquidação (fica no dia do vencimento)</span>
+    <span style="margin-left: auto">clique no grupo para abrir · clique em qualquer valor para ver os títulos</span>
+  </div>
+  <div class="rola-fc" id="rola"><table class="fc" id="tab"><tbody><tr><td class="l">Lendo o banco…</td></tr></tbody></table></div>
+  <section class="kpis" id="kpis" style="margin-top:8px"></section>
+  <div class="form-nota">Só contas a pagar e contas a receber alimentam o fluxo (não há importação nem lançamento direto aqui).
+    Liquidado entra na data de liquidação, a mesma do extrato (diferença aparece na Conciliação). Em aberto entra pelo vencimento (vencimento em dia sem banco vai para o próximo dia útil);
+    o vencido e não liquidado fica no dia em que venceu, em vermelho, pesando no saldo daquele dia: liquide ou mude o vencimento.
+    Saldo = saldo inicial das contas (Cadastros › Contas bancárias) + recebido − pago + previsto. Contas canceladas não entram.</div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
@@ -35,14 +78,26 @@
 <script src="../assets/js/cadastro.js?v=11"></script>
 <script src="../assets/js/financeiro.js?v=6"></script>
 <script>
-/* Fluxo de caixa (revisão 4.9). Alimentado SÓ por contas a pagar e contas a receber (regra do Alexandre, 01/12/2026):
-   não existe importação nem lançamento direto aqui. Tudo calculado na hora a partir de contas_pagar, contas_receber e
-   contas_bancarias (uma fonte só, ao vivo): nada é guardado aqui. A data do realizado é a data de LIQUIDAÇÃO do título
-   (pago_em / recebido_em), que deve ser a mesma do extrato; se não for, a Conciliação mostra a diferença. Realizado = baixa com data e conta bancária; previsto = em aberto. */
+/* Fluxo de caixa no mapa da Drogarema (folha-drogarema/fluxo_caixa.html): colunas = dias do mês (Diário) ou 12 meses
+   (Mensal); linhas = ENTRADAS (grupo › categoria), PAGAMENTOS (grupo › categoria), SALDO (por conta bancária e saldo
+   real + previsto). Toda célula abre os títulos que a formam, conferindo com o valor da célula.
+   Diferente da Drogarema (regra do Alexandre, 01/12/2026): alimentado SÓ por contas a pagar e contas a receber
+   (sem venda prevista nem previsão digitada); vencido em aberto fica no dia do vencimento (não vai para hoje).
+   Nada é guardado aqui: tudo recalculado de contas_pagar/contas_receber/contas_bancarias, ao vivo. */
 const hoje = hojeISO();
-let REAL = false, lendo = true;
-const somaDias = (iso, n) => { const d = new Date(iso + 'T12:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
-$('fDe').value = hoje.slice(0, 8) + '01'; $('fAte').value = somaDias(hoje, 60);
+let REAL = false, lendo = true, modo = 'dia', ano = +hoje.slice(0, 4), mes = +hoje.slice(5, 7);
+const somaDia = (iso, n) => { const d = new Date(iso + 'T12:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+const somaMes = (ym, n) => { const d = new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+const iniPadrao = () => somaMes(hoje.slice(0, 7), -3);
+let iniMes = iniPadrao();
+const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+const SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+const dow = iso => new Date(iso + 'T12:00').getDay();
+const fer = iso => { try { return FERIADOS[iso] || ''; } catch { return ''; } };
+const semBanco = iso => [0, 6].includes(dow(iso)) || !!fer(iso);
+const diaBanco = iso => { let d = iso; for (let k = 0; k < 10 && semBanco(d); k++) d = somaDia(d, 1); return d; };
+const fmt = v => !v || Math.abs(v) < 0.005 ? '–' : numero(v, 2);
+const abertos = new Set();
 
 function contasSel() { const v = $('fConta').value; return FIN.contas().filter(k => k.ativo && (!v || k.id === v)); }
 function opcoesConta() {
@@ -51,120 +106,163 @@ function opcoesConta() {
   $('fConta').value = cs.some(k => k.id === v) ? v : '';
 }
 
-// Movimentos: realizados (liquidados, pela data de liquidação e conta) e previstos (em aberto, pelo vencimento).
-// Título vencido e não liquidado fica NO DIA DO VENCIMENTO (pesa no saldo daquele dia, em vermelho): obriga a liquidar
-// ou a mudar o vencimento no Contas a pagar / a receber. Nada além desses dois alimenta o fluxo.
+/* Movimentos: um por título (ou por parte do rateio). Liquidado: data de liquidação + conta bancária.
+   Em aberto: vencimento (dia sem banco → próximo dia útil); vencido fica no próprio dia (data < hoje). */
 function movimentos() {
-  const ids = new Set(contasSel().map(k => k.id)), todas = !$('fConta').value, desde = Object.fromEntries(contasSel().map(k => [k.id, k.saldo_inicial_em || '0000-01-01']));
+  const sel = contasSel(), ids = new Set(sel.map(k => k.id)), umaSo = FIN.contas().filter(k => k.ativo).length === 1, todas = !$('fConta').value;
+  const desde = Object.fromEntries(sel.map(k => [k.id, k.saldo_inicial_em || '0000-01-01']));
   const nomeUn = id => nomeUnidade(FIN.codUnidade(id));
+  const cat = id => { const c = FIN.categoria(id); return { catId: id || '', cat: c.nome ? `${c.codigo || ''} ${c.nome}`.trim() : 'Sem categoria', grupo: c.grupo || 'Sem grupo' }; };
+  const dataAberto = v => v < hoje ? v : diaBanco(v);
   const m = [];
   FIN.L('contas_receber').forEach(r => {
-    if (r.recebido_em) { if (ids.has(r.conta_bancaria_id) && r.recebido_em >= desde[r.conta_bancaria_id]) m.push({ data: r.recebido_em, tipo: 'entrada', real: true, valor: Number(r.valor_recebido || 0), nome: r.cliente || r.forma || 'Recebimento', un: nomeUn(r.unidade_id), cat: FIN.nomeCategoria(r.categoria_id) }); }
-    else if (todas || FIN.contas().filter(k => k.ativo).length === 1) m.push({ data: r.vencimento, venc: r.vencimento, tipo: 'entrada', real: false, valor: Number(r.valor || 0), nome: r.cliente || r.forma || 'A receber', un: nomeUn(r.unidade_id), cat: FIN.nomeCategoria(r.categoria_id) });
+    const base = { id: r.id, tabela: 'receber', tipo: 'entrada', nome: r.cliente || r.forma || 'Recebimento', doc: r.documento || '', un: nomeUn(r.unidade_id), venc: r.vencimento, ...cat(r.categoria_id) };
+    if (r.recebido_em) { if (ids.has(r.conta_bancaria_id) && r.recebido_em >= desde[r.conta_bancaria_id]) m.push({ ...base, data: r.recebido_em, real: true, conta: r.conta_bancaria_id, valor: Number(r.valor_recebido || 0) }); }
+    else if (todas || umaSo) m.push({ ...base, data: dataAberto(r.vencimento), real: false, valor: Number(r.valor || 0) });
   });
   // Conta rateada entre categorias/unidades: uma linha por parte (mesma data), para somar certo por categoria e unidade
   FIN.L('contas_pagar').forEach(c => {
-    const linhas = (base, total) => FIN.partes(c, total).forEach(p => m.push({ ...base, valor: p.valor, un: nomeUn(p.unidade_id), cat: FIN.nomeCategoria(p.categoria_id) + (c.rateio && c.rateio.length ? ' (rateio)' : '') }));
-    if (c.pago_em) { if (ids.has(c.conta_bancaria_id) && c.pago_em >= desde[c.conta_bancaria_id]) linhas({ data: c.pago_em, tipo: 'saida', real: true, nome: c.favorecido || c.documento }, Number(c.valor_pago || 0)); }
-    else if (todas || FIN.contas().filter(k => k.ativo).length === 1) linhas({ data: c.vencimento, venc: c.vencimento, tipo: 'saida', real: false, nome: c.favorecido || c.documento }, Number(c.valor || 0));
+    const base = { id: c.id, tabela: 'pagar', tipo: 'saida', nome: c.favorecido || c.documento || 'Pagamento', doc: c.documento || '', venc: c.vencimento };
+    const partes = (extra, total) => FIN.partes(c, total).forEach(p => m.push({ ...base, ...extra, ...cat(p.categoria_id), valor: p.valor, un: nomeUn(p.unidade_id), rateio: !!(c.rateio && c.rateio.length) }));
+    if (c.pago_em) { if (ids.has(c.conta_bancaria_id) && c.pago_em >= desde[c.conta_bancaria_id]) partes({ data: c.pago_em, real: true, conta: c.conta_bancaria_id }, Number(c.valor_pago || 0)); }
+    else if (todas || umaSo) partes({ data: dataAberto(c.vencimento), real: false }, Number(c.valor || 0));
   });
   return m;
 }
 
-let dias = [];
-function calcular() {
-  const de = $('fDe').value || hoje, ate = $('fAte').value || de, cs = contasSel(), mv = movimentos();
-  const inicial = cs.reduce((a, k) => a + Number(k.saldo_inicial || 0), 0);
-  // saldo de abertura: inicial + tudo antes de "de" (realizado; previsto só os que caem entre hoje e "de")
-  let saldo = inicial + mv.filter(x => x.data < de).reduce((a, x) => a + (x.tipo === 'entrada' ? x.valor : -x.valor), 0);
-  const abertura = FIN.centavos(saldo), porDia = {};
-  mv.filter(x => x.data >= de && x.data <= ate).forEach(x => (porDia[x.data] ||= []).push(x));
-  dias = [];
-  for (let d = de; d <= ate; d = somaDias(d, 1)) {
-    const ls = porDia[d] || [], ent = ls.filter(x => x.tipo === 'entrada').reduce((a, x) => a + x.valor, 0), sai = ls.filter(x => x.tipo === 'saida').reduce((a, x) => a + x.valor, 0);
-    saldo += ent - sai;
-    dias.push({ data: d, ls, ent: FIN.centavos(ent), sai: FIN.centavos(sai), saldo: FIN.centavos(saldo), previsto: ls.some(x => !x.real) });
-    if (dias.length > 800) break;
+// Colunas: dias do mês (Diário) ou 12 meses a partir de iniMes (Mensal). Cada coluna tem o intervalo [ini, fim].
+function colunas() {
+  if (modo === 'dia') {
+    const ym = `${ano}-${String(mes).padStart(2, '0')}`, n = new Date(ano, mes, 0).getDate();
+    return Array.from({ length: n }, (_, i) => { const iso = `${ym}-${String(i + 1).padStart(2, '0')}`, f = fer(iso);
+      return { id: iso, ini: iso, fim: iso, tit: `${SEM[dow(iso)]} ${iso.slice(8)}`, hoje: iso === hoje, fds: !!f || [0, 6].includes(dow(iso)), fer: f, futuro: iso > hoje }; });
   }
-  return { abertura, inicial, cs, mv };
+  return Array.from({ length: 12 }, (_, k) => { const ym = somaMes(iniMes, k), fim = `${ym}-${String(new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0).getDate()).padStart(2, '0')}`;
+    return { id: ym, ini: ym + '-01', fim, tit: MESES[+ym.slice(5, 7) - 1].slice(0, 3) + '/' + ym.slice(2, 4), hoje: hoje.startsWith(ym), futuro: ym > hoje.slice(0, 7) }; });
 }
+
+let cols = [], MV = [], RASTRO = {};
+const sinal = x => x.tipo === 'entrada' ? x.valor : -x.valor;
+const soma = l => FIN.centavos(l.reduce((a, x) => a + x.valor, 0));
 
 function desenhar() {
-  if (!REAL) { $('kpis').innerHTML = ''; $('tab').innerHTML = `<tbody><tr><td class="vazio">${lendo ? 'Lendo o banco…' : 'O fluxo de caixa usa as contas a pagar e a receber do banco. Sem o banco (modo exemplo) não há o que mostrar.'}</td></tr></tbody>`; return; }
+  if (!REAL) { $('kpis').innerHTML = ''; $('tab').innerHTML = `<tbody><tr><td class="l" style="max-width:none;white-space:normal">${lendo ? 'Lendo o banco…' : 'O fluxo de caixa usa as contas a pagar e a receber do banco. Sem o banco (modo exemplo) não há o que mostrar.'}</td></tr></tbody>`; return; }
   opcoesConta();
-  const { abertura, inicial, cs, mv } = calcular();
-  const semInicial = cs.filter(k => !k.saldo_inicial_em);
-  $('aviso').innerHTML = !FIN.contas().filter(k => k.ativo).length ? '<div class="aviso perigo">Nenhuma conta bancária cadastrada. Cadastre em Cadastros › Contas bancárias, com o saldo inicial e a data.</div>'
-    : semInicial.length ? `<div class="aviso">Sem saldo inicial: ${semInicial.map(k => `<b>${esc(k.apelido)}</b>`).join(', ')}. Preencha o saldo e a data (Cadastros › Contas bancárias) para o saldo bater com o banco.</div>` : '';
-  const atrasados = mv.filter(x => !x.real && x.venc < hoje);
-  const vRec = atrasados.filter(x => x.tipo === 'entrada'), vPag = atrasados.filter(x => x.tipo === 'saida');
-  if (atrasados.length) $('aviso').innerHTML += `<div class="aviso perigo">Contas vencidas sem liquidação: ${vPag.length ? `<b>${vPag.length}</b> a pagar (${reais(vPag.reduce((a, x) => a + x.valor, 0))})` : ''}${vPag.length && vRec.length ? ' e ' : ''}${vRec.length ? `<b>${vRec.length}</b> a receber (${reais(vRec.reduce((a, x) => a + x.valor, 0))})` : ''}.
-    Elas pesam no saldo do dia do vencimento: dê a baixa ou mude o vencimento em Contas a pagar / Contas a receber.</div>`;
-  const saldoHoje = FIN.centavos(inicial + mv.filter(x => x.real && x.data <= hoje).reduce((a, x) => a + (x.tipo === 'entrada' ? x.valor : -x.valor), 0));   // só o liquidado
-  const fim = dias[dias.length - 1], menor = dias.reduce((m, d) => !m || d.saldo < m.saldo ? d : m, null);
-  const prev = dias.flatMap(d => d.ls).filter(x => !x.real), s = (l, t) => l.filter(x => x.tipo === t).reduce((a, x) => a + x.valor, 0);
-  // Rastro (todo número abre a composição): saldo inicial das contas + os títulos que formam o valor
-  const de = $('fDe').value || hoje, doPeriodo = d => dias.filter(x => x.data <= d).flatMap(x => x.ls);
-  const antes = mv.filter(x => x.data < de), baseAb = [{ nome: 'Saldo de abertura (' + FIN.dataBRIso(de) + ')', valor: abertura }];
-  RASTRO = {
-    abertura: { t: `Saldo de abertura · ${FIN.dataBRIso(de)}`, base: [{ nome: 'Saldo inicial das contas bancárias', valor: inicial }], ls: antes },
-    hoje: { t: 'Saldo hoje (só o liquidado)', base: [{ nome: 'Saldo inicial das contas bancárias', valor: inicial }], ls: mv.filter(x => x.real && x.data <= hoje) },
-    receber: { t: 'A receber no período (em aberto)', ls: prev.filter(x => x.tipo === 'entrada') },
-    pagar: { t: 'A pagar no período (em aberto)', ls: prev.filter(x => x.tipo === 'saida') },
-    fim: fim && { t: `Saldo final previsto · ${FIN.dataBRIso(fim.data)}`, base: baseAb, ls: doPeriodo(fim.data) },
-    menor: menor && { t: `Menor saldo · ${FIN.dataBRIso(menor.data)}`, base: baseAb, ls: doPeriodo(menor.data) }
+  const rola = $('rola'), sl = rola.scrollLeft, st = rola.scrollTop;
+  cols = colunas(); MV = movimentos(); RASTRO = {};
+  $('rotPeriodo').textContent = modo === 'dia' ? `${MESES[mes - 1]} ${ano}` : `${cols[0].tit} a ${cols[11].tit}`;
+  const ini = cols[0].ini, fim = cols[cols.length - 1].fim, sel = contasSel();
+  const inicial = sel.reduce((a, k) => a + Number(k.saldo_inicial || 0), 0);
+  const noPer = MV.filter(x => x.data >= ini && x.data <= fim);
+  const naCol = (c, l) => l.filter(x => x.data >= c.ini && x.data <= c.fim);
+  const classe = c => (c.futuro ? 'prev' : '') + (c.hoje ? ' hoje' : '') + (c.fds ? ' fds' : '');
+  // célula com rastro: guarda a lista que forma o valor (e a base, quando é saldo)
+  let nr = 0;
+  const cel = (c, l, tit, opc = {}) => {
+    const v = opc.valor != null ? opc.valor : FIN.centavos(l.reduce((a, x) => a + (opc.comSinal ? sinal(x) : x.valor), 0));
+    const k = 'r' + (nr++); RASTRO[k] = { t: tit, ls: l, base: opc.base, comSinal: opc.comSinal, valor: v };
+    const venc = l.some(x => !x.real && x.venc < hoje && (!opc.base || x.data >= (c ? c.ini : ini)));
+    const cls = `${c ? classe(c) : 'tot'} ver${v < -0.004 ? ' neg' : ''}${venc ? ' venc' : ''}`;
+    return `<td class="${cls}" data-rastro="${k}"${venc ? ' title="Tem conta vencida e não liquidada: liquide ou mude o vencimento"' : ''}>${l.length || opc.base ? fmt(v) : ''}</td>`;
   };
-  dias.forEach(d => { if (!d.ls.length && d.data !== hoje && !$('fVazios').checked) return;
-    RASTRO['ent:' + d.data] = { t: `Entradas de ${FIN.dataBRIso(d.data)}`, ls: d.ls.filter(x => x.tipo === 'entrada') };
-    RASTRO['sai:' + d.data] = { t: `Saídas de ${FIN.dataBRIso(d.data)}`, ls: d.ls.filter(x => x.tipo === 'saida') };
-    RASTRO['dia:' + d.data] = { t: `Fluxo de ${FIN.dataBRIso(d.data)}`, ls: d.ls };
-    RASTRO['acum:' + d.data] = { t: `Saldo acumulado em ${FIN.dataBRIso(d.data)}`, base: baseAb, ls: doPeriodo(d.data) }; });
-  const rv = (k, html) => RASTRO[k] ? `<a href="#" class="rastro" data-rastro="${k}" title="Clique para ver a composição">${html}</a>` : html;
+  const rotCol = c => modo === 'dia' ? FIN.dataBRIso(c.id) : c.tit;
+  const linha = (rot, l, opc = {}) => `<tr class="${opc.cls || ''}"${opc.g ? ` data-g="${esc(opc.g)}"` : ''}><td class="l" title="${esc(opc.title || rot)}">${opc.chev !== undefined ? `<span class="chev">${opc.chev ? '▾' : '▸'}</span>` : ''}${esc(rot)}</td>${
+    cols.map(c => cel(c, naCol(c, l), `${rot} · ${rotCol(c)}`, opc)).join('')}${cel(null, l, `${rot} · ${$('rotPeriodo').textContent}`, opc)}</tr>`;
+  const sec = (t, fimTxt = '') => `<tr class="sec"><td class="l">${t}</td>${cols.map(() => '<td></td>').join('')}<td>${fimTxt}</td></tr>`;
+
+  let h = `<thead><tr><th class="l">${modo === 'dia' ? `${MESES[mes - 1]} ${ano}` : '12 meses'}</th>${cols.map(c => `<th class="${c.hoje ? 'hoje' : ''} ${c.fds ? 'fds' : ''}"${c.fer ? ` title="Feriado: ${esc(c.fer)}"` : ''}>${c.tit}${c.fer ? ' ★' : ''}</th>`).join('')}<th class="tot">${modo === 'dia' ? 'Total' : 'Total 12m'}</th></tr></thead><tbody>`;
+  // Entradas e pagamentos: grupo (clique abre) › categoria
+  const bloco = (tipo, titulo, totRot) => {
+    const l = noPer.filter(x => x.tipo === tipo); h += sec(titulo);
+    const grupos = [...new Set(l.map(x => x.grupo))].sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }));
+    grupos.forEach(g => { const lg = l.filter(x => x.grupo === g), chave = tipo + ':' + g, ab = abertos.has(chave);
+      h += linha(g, lg, { cls: 'grp', chev: ab, g: chave, title: g + ' · clique no nome para abrir; num valor para ver os títulos' });
+      if (ab) [...new Set(lg.map(x => x.cat))].sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true })).forEach(n => h += linha(n, lg.filter(x => x.cat === n), { cls: 'cat' })); });
+    if (!grupos.length) h += `<tr class="cat"><td class="l">Nenhum título no período</td>${cols.map(c => `<td class="${classe(c)}"></td>`).join('')}<td class="tot"></td></tr>`;
+    h += linha(totRot, l, { cls: 'tt' });
+    return l;
+  };
+  const ent = bloco('entrada', 'Entradas', 'Total de entradas');
+  const pag = bloco('saida', 'Pagamentos', 'Total de pagamentos');
+  // Saldo
+  h += sec('Saldo', fmt(soma(ent) - soma(pag)));
+  h += linha('Entradas − pagamentos', noPer, { cls: 'cat', comSinal: true, title: 'Resultado da coluna: entradas − pagamentos' });
+  // Saldo de cada conta bancária: só o liquidado nela (colunas até hoje)
+  if (sel.length > 1) h += `<tr class="grp" data-g="B:contas"><td class="l"><span class="chev">${abertos.has('B:contas') ? '▾' : '▸'}</span>Contas bancárias · ${sel.length} (liquidado)</td>${cols.map(c => `<td class="${classe(c)}"></td>`).join('')}<td class="tot"></td></tr>`;
+  if (sel.length === 1 || abertos.has('B:contas')) sel.forEach(k => {
+    const lk = MV.filter(x => x.real && x.conta === k.id), base = [{ nome: `Saldo inicial · ${k.apelido}${k.saldo_inicial_em ? ' em ' + FIN.dataBRIso(k.saldo_inicial_em) : ''}`, valor: Number(k.saldo_inicial || 0) }];
+    h += `<tr class="cat"><td class="l">${esc(k.apelido)}${k.unidade_id ? ' · ' + esc(FIN.unidade(k.unidade_id).nome) : ' · grupo'}</td>${cols.map(c => { if (c.ini > hoje) return `<td class="${classe(c)}"></td>`;
+      const l = lk.filter(x => x.data <= c.fim && x.data <= hoje);
+      return cel(c, l, `Saldo liquidado · ${k.apelido} · ${rotCol(c)}`, { comSinal: true, base, valor: FIN.centavos(base[0].valor + l.reduce((a, x) => a + sinal(x), 0)) }); }).join('')}<td class="tot"></td></tr>`;
+  });
+  // Saldo real e previsto: inicial + tudo até o fim da coluna (liquidado + em aberto; vencido no dia em que venceu)
+  const baseIni = [{ nome: 'Saldo inicial das contas bancárias', valor: inicial }];
+  h += `<tr class="sfinal"><td class="l" title="Saldo inicial + recebido − pago + previsto (em aberto pelo vencimento)">Saldo bancário (real e previsto)</td>${cols.map(c => {
+    const l = MV.filter(x => x.data <= c.fim); return cel(c, l, `Saldo em ${modo === 'dia' ? FIN.dataBRIso(c.fim) : 'fim de ' + c.tit}`, { comSinal: true, base: baseIni, valor: FIN.centavos(inicial + l.reduce((a, x) => a + sinal(x), 0)) }); }).join('')}<td class="tot"></td></tr>`;
+  $('tab').innerHTML = h + '</tbody>';
+  rola.scrollLeft = sl; rola.scrollTop = st;
+
+  // Avisos e indicadores (todos rastreáveis)
+  const semInicial = sel.filter(k => !k.saldo_inicial_em), venc = MV.filter(x => !x.real && x.venc < hoje);
+  const vPag = venc.filter(x => x.tipo === 'saida'), vRec = venc.filter(x => x.tipo === 'entrada');
+  $('aviso').innerHTML = (!FIN.contas().filter(k => k.ativo).length ? '<div class="aviso perigo">Nenhuma conta bancária cadastrada. Cadastre em Cadastros › Contas bancárias, com o saldo inicial e a data.</div>'
+    : semInicial.length ? `<div class="aviso">Sem saldo inicial: ${semInicial.map(k => `<b>${esc(k.apelido)}</b>`).join(', ')}. Preencha o saldo e a data (Cadastros › Contas bancárias) para o saldo bater com o banco.</div>` : '')
+    + (venc.length ? `<div class="aviso perigo">Contas vencidas sem liquidação: ${vPag.length ? `<b>${vPag.length}</b> a pagar (${reais(soma(vPag))})` : ''}${vPag.length && vRec.length ? ' e ' : ''}${vRec.length ? `<b>${vRec.length}</b> a receber (${reais(soma(vRec))})` : ''}.
+      Elas pesam no saldo do dia do vencimento: dê a baixa ou mude o vencimento em Contas a pagar / Contas a receber.</div>` : '');
+  const realHoje = MV.filter(x => x.real && x.data <= hoje), saldoHoje = FIN.centavos(inicial + realHoje.reduce((a, x) => a + sinal(x), 0));
+  let menor = null;
+  for (let d = (ini > hoje ? ini : hoje), n = 0; d <= fim && n < 800; d = somaDia(d, 1), n++) {
+    const l = MV.filter(x => x.data <= d), v = FIN.centavos(inicial + l.reduce((a, x) => a + sinal(x), 0)); if (!menor || v < menor.v) menor = { d, v, l }; }
+  const pagFut = MV.filter(x => !x.real && x.tipo === 'saida' && x.data >= hoje && x.data <= fim), recFut = MV.filter(x => !x.real && x.tipo === 'entrada' && x.data >= hoje && x.data <= fim);
+  const kpi = (t, v, ctx, r) => { const k = 'k' + (nr++); RASTRO[k] = r; return `<div class="kpi ver" data-rastro="${k}" title="Clique para ver a composição"><div class="kpi-tit">${t}</div><div class="kpi-valor">${v}</div><div class="kpi-ctx">${ctx}</div></div>`; };
   $('kpis').innerHTML = [
-    ['Saldo de abertura', rv('abertura', reais(abertura)), FIN.dataBRIso($('fDe').value)],
-    ['Saldo hoje (realizado)', rv('hoje', `<span class="${saldoHoje < 0 ? 'desce' : ''}">${reais(saldoHoje)}</span>`), `${cs.length} conta(s)`],
-    ['A receber no período', rv('receber', reais(s(prev, 'entrada'))), 'em aberto'],
-    ['A pagar no período', rv('pagar', reais(s(prev, 'saida'))), atrasados.length ? `<span class="desce">${atrasados.length} vencida(s) no dia do vencimento</span>` : 'em aberto'],
-    ['Saldo final previsto', fim ? rv('fim', `<span class="${fim.saldo < 0 ? 'desce' : ''}">${reais(fim.saldo)}</span>`) : '—', fim ? FIN.dataBRIso(fim.data) : ''],
-    ['Menor saldo', menor ? rv('menor', `<span class="${menor.saldo < 0 ? 'desce' : ''}">${reais(menor.saldo)}</span>`) : '—', menor ? FIN.dataBRIso(menor.data) : '']
-  ].map(([t, x, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${x}</div><div class="kpi-ctx">${c}</div></div>`).join('');
-  const ver = dias.filter(d => $('fVazios').checked || d.ls.length || d.data === hoje);
-  $('contagem').textContent = `${ver.length} dia(s) · clique em qualquer valor para ver a composição`;
-  $('tab').innerHTML = `<thead><tr><th>Dia</th><th></th><th class="num">Entradas</th><th class="num">Saídas</th><th class="num">Saldo do dia</th><th class="num">Saldo acumulado</th></tr></thead><tbody>${
-    ver.map(d => `<tr data-d="${d.data}" tabindex="0"${d.data === hoje ? ' style="font-weight:600"' : ''}><td class="mono">${FIN.dataBRIso(d.data)}${d.data === hoje ? ' <span class="etiqueta">hoje</span>' : ''}</td>
-      <td>${d.ls.some(x => !x.real && x.venc < hoje) ? '<span class="etiqueta perigo" title="Conta vencida e não liquidada: liquide ou mude o vencimento">vencido</span> ' : ''}${d.ls.length ? (d.previsto ? `<span class="etiqueta pendente">${d.ls.some(x => x.real) ? 'realizado + previsto' : 'previsto'}</span>` : '<span class="etiqueta completa">realizado</span>') : ''}</td>
-      <td class="num sobe">${d.ent ? rv('ent:' + d.data, reais(d.ent)) : ''}</td><td class="num desce">${d.sai ? rv('sai:' + d.data, reais(d.sai)) : ''}</td>
-      <td class="num">${d.ls.length ? rv('dia:' + d.data, reais(d.ent - d.sai)) : ''}</td><td class="num">${rv('acum:' + d.data, `<b class="${d.saldo < 0 ? 'desce' : ''}">${reais(d.saldo)}</b>`)}</td></tr>`).join('')
-    || '<tr><td colspan="6" class="vazio">Nenhum movimento no período.</td></tr>'}</tbody>`;
-}
-// Composição de qualquer número da tela: base (saldo inicial ou de abertura) + cada título, com data, situação, categoria e unidade
-let RASTRO = {};
-const LIMITE_RASTRO = 400;
-function compor(k) {
-  const r = RASTRO[k]; if (!r) return;
-  const sinal = x => x.tipo === 'entrada' ? x.valor : -x.valor;
-  const ls = r.ls.slice().sort((a, b) => a.data.localeCompare(b.data) || a.tipo.localeCompare(b.tipo) || b.valor - a.valor);
-  const total = FIN.centavos((r.base || []).reduce((a, x) => a + x.valor, 0) + ls.reduce((a, x) => a + sinal(x), 0));
-  const sit = x => x.real ? '<span class="etiqueta completa">' + (x.tipo === 'entrada' ? 'recebido' : 'pago') + '</span>'
-    : x.venc < hoje ? `<span class="etiqueta perigo">vencido</span>` : '<span class="etiqueta pendente">previsto</span>';
-  janela(r.t, `<div class="rolagem" style="max-height:60vh"><table class="tabela"><thead><tr><th>Data</th><th></th><th>Título</th><th>Categoria</th><th>Unidade</th><th class="num">Valor</th></tr></thead><tbody>
-    ${(r.base || []).map(x => `<tr><td></td><td></td><td><b>${esc(x.nome)}</b></td><td></td><td></td><td class="num"><b>${reais(x.valor)}</b></td></tr>`).join('')}
-    ${ls.slice(0, LIMITE_RASTRO).map(x => `<tr><td class="mono">${FIN.dataBRIso(x.data)}</td><td>${sit(x)}</td><td>${esc(x.nome)}<small class="sub"> ${x.tipo === 'entrada' ? 'Contas a receber' : 'Contas a pagar'}</small></td>
-      <td><small>${esc(x.cat)}</small></td><td><small>${esc(x.un)}</small></td><td class="num ${x.tipo === 'entrada' ? 'sobe' : 'desce'}">${x.tipo === 'entrada' ? '' : '−'}${reais(x.valor)}</td></tr>`).join('')}
-    ${ls.length > LIMITE_RASTRO ? `<tr><td colspan="6" class="vazio">Mostrando ${LIMITE_RASTRO} de ${numero(ls.length)} títulos (o total abaixo soma todos). Diminua o período para ver um a um.</td></tr>` : ''}
-    ${!ls.length && !(r.base || []).length ? '<tr><td colspan="6" class="vazio">Nenhum título.</td></tr>' : ''}</tbody>
-    <tfoot><tr><td colspan="5">Total · ${numero(ls.length)} título(s)</td><td class="num"><b>${reais(total)}</b></td></tr></tfoot></table></div>
-    <div class="form-nota">Só contas a pagar e a receber formam o fluxo: liquidado pela data de liquidação; em aberto pelo vencimento (vencido fica no dia em que venceu).</div>`, 'Fechar', () => {});
+    kpi('Saldo real hoje', `<span class="${saldoHoje < 0 ? 'desce' : ''}">${reais(saldoHoje)}</span>`, 'só o liquidado', { t: 'Saldo real hoje (liquidado)', ls: realHoje, base: baseIni, comSinal: true, valor: saldoHoje }),
+    kpi('Menor saldo previsto', menor ? `<span class="${menor.v < 0 ? 'desce' : ''}">${reais(menor.v)}</span>` : '—', menor ? 'em ' + FIN.dataBRIso(menor.d) : 'período já passou', menor ? { t: `Menor saldo previsto · ${FIN.dataBRIso(menor.d)}`, ls: menor.l, base: baseIni, comSinal: true, valor: menor.v } : { t: 'Menor saldo previsto', ls: [] }),
+    kpi('A receber até o fim do período', reais(soma(recFut)), `${recFut.length} título(s) em aberto`, { t: 'A receber até o fim do período', ls: recFut }),
+    kpi('A pagar até o fim do período', reais(soma(pagFut)), `${pagFut.length} título(s) em aberto`, { t: 'A pagar até o fim do período', ls: pagFut }),
+    kpi('Vencidos sem liquidação', `<span class="${venc.length ? 'desce' : ''}">${reais(soma(vRec) - soma(vPag))}</span>`, venc.length ? `${vPag.length} a pagar · ${vRec.length} a receber` : 'nenhum', { t: 'Vencidos sem liquidação (a receber − a pagar)', ls: venc, comSinal: true })
+  ].join('');
 }
 
-['fConta', 'fDe', 'fAte', 'fVazios'].forEach(id => $(id).addEventListener('change', desenhar));
-// Todo número abre a composição; clicar no resto da linha abre o dia inteiro
-document.addEventListener('click', e => { const a = e.target.closest('[data-rastro]'); if (!a) return; e.preventDefault(); e.stopPropagation(); compor(a.dataset.rastro); }, true);
-$('tab').addEventListener('click', e => { const tr = e.target.closest('tr[data-d]'); if (tr) compor('dia:' + tr.dataset.d); });
-$('tab').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.closest('tr[data-d]')?.click(); });
-$('btnExportar').onclick = () => exportarCSV(`fluxo-de-caixa-${$('fDe').value}-a-${$('fAte').value}`, ['Dia', 'Situação', 'Entradas', 'Saídas', 'Saldo do dia', 'Saldo acumulado'],
-  dias.map(d => [FIN.dataBRIso(d.data), d.ls.length ? (d.previsto ? 'previsto' : 'realizado') : '', numero(d.ent, 2), numero(d.sai, 2), numero(d.ent - d.sai, 2), numero(d.saldo, 2)]));
-vigiarDados(['contas_pagar', 'contas_receber', 'contas_bancarias', 'categorias_financeiras', 'unidades'], desenhar);
+// Composição de qualquer número: base (saldo inicial) + cada título, com data no fluxo, situação, vencimento, categoria e unidade
+const LIMITE = 400;
+function compor(k) {
+  const r = RASTRO[k]; if (!r) return;
+  const ls = r.ls.slice().sort((a, b) => a.data.localeCompare(b.data) || a.tipo.localeCompare(b.tipo) || b.valor - a.valor);
+  const val = x => r.comSinal ? sinal(x) : x.valor;
+  const somaT = FIN.centavos(ls.reduce((a, x) => a + val(x), 0)), somaB = FIN.centavos((r.base || []).reduce((a, x) => a + x.valor, 0));
+  const naCelula = r.valor != null ? r.valor : FIN.centavos(somaB + somaT), dif = FIN.centavos(naCelula - somaB - somaT);
+  const sit = x => x.real ? `<span class="etiqueta completa">${x.tipo === 'entrada' ? 'recebido' : 'pago'}</span>` : x.venc < hoje ? '<span class="etiqueta perigo">vencido em aberto</span>' : '<span class="etiqueta pendente">em aberto</span>';
+  janela(r.t, `<div class="form-nota" style="margin-top:0"><b>${numero(ls.length)}</b> título(s) · <b>${reais(somaT)}</b>${r.base ? ` · saldo inicial ${reais(somaB)}` : ''} · valor na célula <b>${reais(naCelula)}</b>${Math.abs(dif) > 0.004 ? ` · <b class="desce">diferença ${reais(dif)}</b>` : ''}</div>
+    <div class="rolagem" style="max-height:60vh"><table class="tabela composicao"><thead><tr><th>Data no fluxo</th><th>Situação</th><th>Vencimento</th><th>Título</th><th>Documento</th><th>Categoria</th><th>Unidade</th><th class="num">Valor</th></tr></thead><tbody>
+    ${(r.base || []).map(x => `<tr><td></td><td></td><td></td><td><b>${esc(x.nome)}</b></td><td></td><td></td><td></td><td class="num"><b>${reais(x.valor)}</b></td></tr>`).join('')}
+    ${ls.slice(0, LIMITE).map(x => `<tr><td class="mono">${FIN.dataBRIso(x.data)}</td><td>${sit(x)}</td><td class="mono">${FIN.dataBRIso(x.venc)}</td>
+      <td>${esc(x.nome)}<small class="sub"> ${x.tipo === 'entrada' ? 'a receber' : 'a pagar'}${x.rateio ? ' · rateio' : ''}</small></td><td>${esc(x.doc)}</td><td><small>${esc(x.cat)}</small></td><td><small>${esc(x.un)}</small></td>
+      <td class="num ${x.tipo === 'entrada' ? 'sobe' : 'desce'}">${x.tipo === 'entrada' || !r.comSinal ? '' : '−'}${reais(x.valor)}</td></tr>`).join('')}
+    ${ls.length > LIMITE ? `<tr><td colspan="8" class="vazio">Mostrando ${LIMITE} de ${numero(ls.length)} títulos (o total soma todos). Use o Diário ou um período menor para ver um a um.</td></tr>` : ''}
+    ${!ls.length && !r.base ? '<tr><td colspan="8" class="vazio">Nenhum título.</td></tr>' : ''}</tbody></table></div>
+    <div class="form-nota">Para mudar um título (vencimento, baixa, valor), abra Contas a pagar ou Contas a receber: o fluxo se atualiza sozinho.</div>`, 'Fechar', () => {}, v => { v.querySelector('.janela').style.width = 'min(1100px, 100%)'; });
+}
+
+$('tab').addEventListener('click', e => {
+  const td = e.target.closest('td'); if (!td) return;
+  if (td.dataset.rastro) return compor(td.dataset.rastro);
+  const tr = td.closest('tr[data-g]');
+  if (tr && td.classList.contains('l')) { const g = tr.dataset.g; abertos.has(g) ? abertos.delete(g) : abertos.add(g); desenhar(); }
+});
+$('kpis').addEventListener('click', e => { const k = e.target.closest('[data-rastro]'); if (k) compor(k.dataset.rastro); });
+const trocarModo = m => { modo = m; $('mDia').classList.toggle('on', m === 'dia'); $('mMes').classList.toggle('on', m === 'mes'); desenhar(); };
+$('mDia').onclick = () => trocarModo('dia'); $('mMes').onclick = () => trocarModo('mes');
+function mover(n) { if (modo === 'dia') { const d = new Date(ano, mes - 1 + n, 1); ano = d.getFullYear(); mes = d.getMonth() + 1; } else iniMes = somaMes(iniMes, n); desenhar(); }
+$('btAnt').onclick = () => mover(-1); $('btProx').onclick = () => mover(1);
+$('btHoje').onclick = () => { ano = +hoje.slice(0, 4); mes = +hoje.slice(5, 7); iniMes = iniPadrao(); desenhar(); };
+$('fConta').addEventListener('change', desenhar);
+// Exportar: o mesmo mapa da tela (linhas × colunas)
+$('btnExportar').onclick = () => {
+  const linhas = [...$('tab').querySelectorAll('tbody tr')].map(tr => [...tr.children].map(td => td.textContent.replace(/[▸▾]/g, '').trim()));
+  exportarCSV(`fluxo-de-caixa-${modo === 'dia' ? `${ano}-${String(mes).padStart(2, '0')}` : iniMes + '-12m'}`, ['', ...cols.map(c => c.tit), 'Total'], linhas);
+};
+vigiarDados(['contas_pagar', 'contas_receber', 'contas_bancarias', 'categorias_financeiras', 'unidades', 'feriados'], desenhar);
 
 (async () => {
   REAL = await FIN.usar();

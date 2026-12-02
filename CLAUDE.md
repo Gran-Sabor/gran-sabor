@@ -86,7 +86,9 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   (`pages/fin-fluxo.html`) = realizado + previsto dia a dia, alimentado SÓ por contas a pagar e a receber (regra do Alexandre, 01/12/2026: sem importação de
   planilha, sem lançamento direto). Realizado pela data de LIQUIDAÇÃO (a mesma do extrato; diferente = etiqueta "data diferente" na Conciliação e pendência
   `fin-data-liq`); título vencido e não liquidado fica no dia do vencimento, em vermelho, pesando no saldo daquele dia (obriga liquidar ou mudar o vencimento).
-  Todo número do fluxo é rastreável (`RASTRO`/`compor` em fin-fluxo: clique abre saldo inicial + títulos que formam o valor). Conciliação só liga conta paga/recebida NA MESMA conta bancária.
+  Tela no mapa da Drogarema (folha-drogarema/fluxo_caixa.html): Diário (dias do mês) | Mensal 12 meses nas colunas; Entradas e Pagamentos
+  por grupo › categoria (clique no grupo abre), Saldo por conta bancária e saldo real + previsto. Toda célula e indicador é rastreável
+  (`RASTRO`/`compor`: abre saldo inicial + títulos e confere com o valor da célula). Em aberto em dia sem banco vai para o próximo dia útil. Conciliação só liga conta paga/recebida NA MESMA conta bancária.
 - Folha → financeiro por UNIDADE (revisão 4.11): salários, INSS, FGTS e IRRF (DARF) do holerite (`folha().porUnidade`), adiantamento
   (`adiantamento:comp:unidade`, categoria 4.02) e 13º (`13:ano:parcela:unidade:tipo`: 13º 4.08, FGTS 8% da parcela, INSS e IRRF na 2ª).
   Categoria pela tabela `FOLHA.CAT` (tipo → código do plano + nome) em `FOLHA.categoriaFolha`. Depois de pago, diferença vira acerto:
