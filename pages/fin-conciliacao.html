@@ -45,7 +45,7 @@
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/cadastro.js?v=11"></script>
-<script src="../assets/js/financeiro.js?v=5"></script>
+<script src="../assets/js/financeiro.js?v=6"></script>
 <script>
 /* Extrato bancário e conciliação (banco, ao vivo).
    - Importar: OFX do banco ou CSV. A mesma linha não entra duas vezes (chave por linha).
@@ -69,6 +69,9 @@ const ligada = x => x.conta_pagar_id ? pagar(x.conta_pagar_id) : x.conta_receber
 const descLigada = x => { const c = ligada(x); if (!c) return '';
   const d = x.conta_pagar_id ? c.pago_em : c.recebido_em, nome = x.conta_pagar_id ? (c.favorecido || FIN.nomeCategoria(c.categoria_id)) : `${c.forma || 'Recebimento'}`;
   return `${x.conta_pagar_id ? 'Pago' : 'Recebido'}: ${nome} · ${nomeUnidade(FIN.codUnidade(c.unidade_id))} · ${FIN.dataBRIso(d)}`; };
+// Data de liquidação do título ligado ≠ data do extrato: o fluxo de caixa usa a liquidação, então a diferença fica à vista aqui
+const dataLiquidada = x => { const c = ligada(x); return c ? (x.conta_pagar_id ? c.pago_em : c.recebido_em) : null; };
+const dataDiferente = x => { const d = dataLiquidada(x); return !!d && d !== x.data; };
 const noPeriodo = x => (!filtro.de || x.data >= filtro.de) && (!filtro.ate || x.data <= filtro.ate);
 const busca = x => [x.historico, x.favorecido, x.documento, x.cpf_cnpj, numero(Math.abs(x.valor), 2), FIN.dataBRIso(x.data), descLigada(x)].join(' ');
 const conciliada = x => !!(x.conta_pagar_id || x.conta_receber_id);
@@ -106,7 +109,7 @@ function desenhar() {
     [...v].reverse().slice(0, LIMITE).map(x => `<tr data-id="${x.id}" tabindex="0"><td class="mono">${FIN.dataBRIso(x.data)}<small class="sub"> ${esc((x.hora || '').slice(0, 5))}</small></td>
       <td class="hist"><b>${esc(x.historico)}</b><small class="sub">${esc([x.favorecido, x.documento && 'doc ' + x.documento].filter(Boolean).join(' · '))}</small></td>
       <td class="num ${x.valor > 0 ? 'entra' : 'desce'}">${reais(x.valor)}</td><td class="num so-largo">${x.saldo == null ? '' : reais(x.saldo)}</td>
-      <td>${conciliada(x) ? `<span class="etiqueta completa">conciliado</span><small class="sub"> ${esc(descLigada(x))}</small>` : '<button type="button" class="btn btn-mini" data-conciliar>Conciliar</button>'}</td></tr>`).join('')
+      <td>${conciliada(x) ? `<span class="etiqueta completa">conciliado</span>${dataDiferente(x) ? ` <span class="etiqueta perigo" title="O título foi liquidado em ${FIN.dataBRIso(dataLiquidada(x))} e o extrato mostra ${FIN.dataBRIso(x.data)}. O fluxo de caixa usa a data de liquidação: estorne a baixa e liquide de novo na data do extrato.">data diferente</span>` : ''}<small class="sub"> ${esc(descLigada(x))}</small>` : '<button type="button" class="btn btn-mini" data-conciliar>Conciliar</button>'}</td></tr>`).join('')
     || `<tr><td colspan="5" class="vazio">${vazio}</td></tr>`}
     ${v.length > LIMITE ? `<tr><td colspan="5" class="vazio">Mostrando ${LIMITE} de ${numero(v.length)}. Use o período ou a busca.</td></tr>` : ''}</tbody>`;
 

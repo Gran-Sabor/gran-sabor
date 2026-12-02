@@ -36,6 +36,10 @@ const PEND = (() => {
       const rec = L('contas_receber').filter(c => !c.recebido_em && c.vencimento < hoje);
       add('fin-receber', 'alerta', 'Financeiro', `${rec.length} conta(s) a receber atrasada(s)`, reais(rec.reduce((a, c) => a + Number(c.valor), 0)) + ' sem baixa', 'receber', rec.length);
       const ext = L('extrato_lancamentos').filter(x => !x.conta_pagar_id && !x.conta_receber_id);
+      // Conciliado com data de liquidação diferente da do extrato: o fluxo de caixa fica no dia errado
+      const liq = x => { const c = x.conta_pagar_id ? L('contas_pagar').find(k => k.id === x.conta_pagar_id) : L('contas_receber').find(k => k.id === x.conta_receber_id); return c ? (x.conta_pagar_id ? c.pago_em : c.recebido_em) : null; };
+      const difData = L('extrato_lancamentos').filter(x => (x.conta_pagar_id || x.conta_receber_id) && liq(x) && liq(x) !== x.data);
+      add('fin-data-liq', 'alerta', 'Financeiro', `${difData.length} conciliação(ões) com data de liquidação diferente do extrato`, 'O fluxo de caixa usa a data de liquidação: estorne a baixa e liquide na data do extrato.', 'conciliacao', difData.length);
       add('fin-extrato', 'alerta', 'Financeiro', `${ext.length} lançamento(s) do extrato sem conciliar`, 'Ligue cada lançamento do banco à conta paga ou recebida.', 'conciliacao', ext.length);
     }
 

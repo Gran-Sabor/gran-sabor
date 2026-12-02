@@ -76,14 +76,16 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   Títulos do PDV (`receber_outros`) e convênio PJ (`fechamentos_pj`, a partir do boleto) viram linhas de `contas_receber` pelo gatilho
   `titulo_para_receber` (chave `titulo|id` / `pj|id`; recebe-se e estorna-se NO TÍTULO, com `valorRecebido`, `conta`, `motivoEstorno`);
   recebido a menos vira conta paga de taxa (`...|taxa`, 9.03/9.02/9.08). Conta gerada por outra tela (xml, folha, pdv, pj) não muda
-  valor/unidade/categoria em Contas a pagar. Nova conta (`plano` em fin-pagar): única, parcelada (divide o valor) ou repete todo mês (valor cheio, documento com o mês 12/2026);
+  valor/unidade/categoria em Contas a pagar. Nova conta (a pagar em fin-pagar e a receber em fin-receber, "+ Nova conta a receber", categoria de receita obrigatória; parcelas pelo `FIN.plano`): única, parcelada (divide o valor) ou repete todo mês (valor cheio, documento com o mês 12/2026);
   competência (emissão) já vem igual ao mês do vencimento, acompanha o vencimento e avança com cada parcela; só a parcelada pode ficar
   toda num mês ("Todas no mês da competência"). Rateio: `contas_pagar.rateio` jsonb [{unidade_id, categoria_id, valor}] (soma = valor; categoria/unidade da
   conta = maior parte; gatilho `conta_pagar_rateio` confere e reparte na proporção no pagamento parcial; saldo leva o rateio). Quem soma por
   categoria ou unidade usa `FIN.partes(conta, total)` (DRE, CMV, fluxo, resumos). DRE: chave Competência | Caixa (pago_em, valor_pago) e
   rastreio (clique no valor da categoria → lançamentos que formam o número). Datas: `FIN.somaMeses` (dia 31 → último dia do mês). Saldo da conta bancária:
   `FIN.saldoConta(id)` = saldo inicial (com data, digitado na conferência) + recebido − pago; tela Financeiro › Fluxo de caixa
-  (`pages/fin-fluxo.html`) = realizado + previsto dia a dia. Conciliação só liga conta paga/recebida NA MESMA conta bancária.
+  (`pages/fin-fluxo.html`) = realizado + previsto dia a dia, alimentado SÓ por contas a pagar e a receber (regra do Alexandre, 01/12/2026: sem importação de
+  planilha, sem lançamento direto). Realizado pela data de LIQUIDAÇÃO (a mesma do extrato; diferente = etiqueta "data diferente" na Conciliação e pendência
+  `fin-data-liq`); título vencido e não liquidado fica no dia do vencimento, em vermelho, pesando no saldo daquele dia (obriga liquidar ou mudar o vencimento). Conciliação só liga conta paga/recebida NA MESMA conta bancária.
 - Folha → financeiro por UNIDADE (revisão 4.11): salários, INSS, FGTS e IRRF (DARF) do holerite (`folha().porUnidade`), adiantamento
   (`adiantamento:comp:unidade`, categoria 4.02) e 13º (`13:ano:parcela:unidade:tipo`: 13º 4.08, FGTS 8% da parcela, INSS e IRRF na 2ª).
   Categoria pela tabela `FOLHA.CAT` (tipo → código do plano + nome) em `FOLHA.categoriaFolha`. Depois de pago, diferença vira acerto:

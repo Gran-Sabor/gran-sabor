@@ -20,7 +20,8 @@
   <section class="cartao"><div class="cartao-cab"><h2>Dia a dia</h2><span class="dir sub" id="contagem">clique no dia para ver os lançamentos</span></div>
     <div class="rolagem"><table class="tabela clicavel" id="tab"></table></div></section>
   <div class="form-nota">Saldo = saldo inicial da conta (Cadastros › Contas bancárias) + recebido − pago nela a partir da data do saldo inicial.
-    O previsto soma as contas em aberto pelo vencimento (as vencidas entram hoje). Contas canceladas não entram.</div>
+    O previsto soma as contas em aberto pelo vencimento. Conta vencida e não liquidada fica no dia do vencimento, em vermelho, pesando no saldo daquele dia: liquide ou mude o vencimento em Contas a pagar / a receber. Contas canceladas não entram.
+    Só contas a pagar e a receber alimentam o fluxo, pela data de liquidação (a mesma do extrato; diferença aparece na Conciliação).</div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
@@ -31,10 +32,12 @@
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/cadastro.js?v=11"></script>
-<script src="../assets/js/financeiro.js?v=5"></script>
+<script src="../assets/js/financeiro.js?v=6"></script>
 <script>
-/* Fluxo de caixa (revisão 4.9). Tudo calculado na hora a partir de contas_pagar, contas_receber e contas_bancarias
-   (uma fonte só, ao vivo): nada é guardado aqui. Realizado = baixa com data e conta bancária; previsto = em aberto. */
+/* Fluxo de caixa (revisão 4.9). Alimentado SÓ por contas a pagar e contas a receber (regra do Alexandre, 01/12/2026):
+   não existe importação nem lançamento direto aqui. Tudo calculado na hora a partir de contas_pagar, contas_receber e
+   contas_bancarias (uma fonte só, ao vivo): nada é guardado aqui. A data do realizado é a data de LIQUIDAÇÃO do título
+   (pago_em / recebido_em), que deve ser a mesma do extrato; se não for, a Conciliação mostra a diferença. Realizado = baixa com data e conta bancária; previsto = em aberto. */
 const hoje = hojeISO();
 let REAL = false, lendo = true;
 const somaDias = (iso, n) => { const d = new Date(iso + 'T12:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
@@ -47,20 +50,22 @@ function opcoesConta() {
   $('fConta').value = cs.some(k => k.id === v) ? v : '';
 }
 
-// Movimentos: realizados (com conta) e previstos (em aberto, sem conta ainda)
+// Movimentos: realizados (liquidados, pela data de liquidação e conta) e previstos (em aberto, pelo vencimento).
+// Título vencido e não liquidado fica NO DIA DO VENCIMENTO (pesa no saldo daquele dia, em vermelho): obriga a liquidar
+// ou a mudar o vencimento no Contas a pagar / a receber. Nada além desses dois alimenta o fluxo.
 function movimentos() {
   const ids = new Set(contasSel().map(k => k.id)), todas = !$('fConta').value, desde = Object.fromEntries(contasSel().map(k => [k.id, k.saldo_inicial_em || '0000-01-01']));
   const nomeUn = id => nomeUnidade(FIN.codUnidade(id));
   const m = [];
   FIN.L('contas_receber').forEach(r => {
     if (r.recebido_em) { if (ids.has(r.conta_bancaria_id) && r.recebido_em >= desde[r.conta_bancaria_id]) m.push({ data: r.recebido_em, tipo: 'entrada', real: true, valor: Number(r.valor_recebido || 0), nome: r.cliente || r.forma || 'Recebimento', un: nomeUn(r.unidade_id), cat: FIN.nomeCategoria(r.categoria_id) }); }
-    else if (todas || FIN.contas().filter(k => k.ativo).length === 1) m.push({ data: r.vencimento < hoje ? hoje : r.vencimento, venc: r.vencimento, tipo: 'entrada', real: false, valor: Number(r.valor || 0), nome: r.cliente || r.forma || 'A receber', un: nomeUn(r.unidade_id), cat: FIN.nomeCategoria(r.categoria_id) });
+    else if (todas || FIN.contas().filter(k => k.ativo).length === 1) m.push({ data: r.vencimento, venc: r.vencimento, tipo: 'entrada', real: false, valor: Number(r.valor || 0), nome: r.cliente || r.forma || 'A receber', un: nomeUn(r.unidade_id), cat: FIN.nomeCategoria(r.categoria_id) });
   });
   // Conta rateada entre categorias/unidades: uma linha por parte (mesma data), para somar certo por categoria e unidade
   FIN.L('contas_pagar').forEach(c => {
     const linhas = (base, total) => FIN.partes(c, total).forEach(p => m.push({ ...base, valor: p.valor, un: nomeUn(p.unidade_id), cat: FIN.nomeCategoria(p.categoria_id) + (c.rateio && c.rateio.length ? ' (rateio)' : '') }));
     if (c.pago_em) { if (ids.has(c.conta_bancaria_id) && c.pago_em >= desde[c.conta_bancaria_id]) linhas({ data: c.pago_em, tipo: 'saida', real: true, nome: c.favorecido || c.documento }, Number(c.valor_pago || 0)); }
-    else if (todas || FIN.contas().filter(k => k.ativo).length === 1) linhas({ data: c.vencimento < hoje ? hoje : c.vencimento, venc: c.vencimento, tipo: 'saida', real: false, nome: c.favorecido || c.documento }, Number(c.valor || 0));
+    else if (todas || FIN.contas().filter(k => k.ativo).length === 1) linhas({ data: c.vencimento, venc: c.vencimento, tipo: 'saida', real: false, nome: c.favorecido || c.documento }, Number(c.valor || 0));
   });
   return m;
 }
@@ -80,25 +85,28 @@ function calcular() {
     dias.push({ data: d, ls, ent: FIN.centavos(ent), sai: FIN.centavos(sai), saldo: FIN.centavos(saldo), previsto: ls.some(x => !x.real) });
     if (dias.length > 800) break;
   }
-  return { abertura, cs, mv };
+  return { abertura, inicial, cs, mv };
 }
 
 function desenhar() {
   if (!REAL) { $('kpis').innerHTML = ''; $('tab').innerHTML = `<tbody><tr><td class="vazio">${lendo ? 'Lendo o banco…' : 'O fluxo de caixa usa as contas a pagar e a receber do banco. Sem o banco (modo exemplo) não há o que mostrar.'}</td></tr></tbody>`; return; }
   opcoesConta();
-  const { abertura, cs, mv } = calcular();
+  const { abertura, inicial, cs, mv } = calcular();
   const semInicial = cs.filter(k => !k.saldo_inicial_em);
   $('aviso').innerHTML = !FIN.contas().filter(k => k.ativo).length ? '<div class="aviso perigo">Nenhuma conta bancária cadastrada. Cadastre em Cadastros › Contas bancárias, com o saldo inicial e a data.</div>'
     : semInicial.length ? `<div class="aviso">Sem saldo inicial: ${semInicial.map(k => `<b>${esc(k.apelido)}</b>`).join(', ')}. Preencha o saldo e a data (Cadastros › Contas bancárias) para o saldo bater com o banco.</div>` : '';
   const atrasados = mv.filter(x => !x.real && x.venc < hoje);
-  const hojeDia = dias.find(d => d.data === hoje), saldoHoje = hojeDia ? hojeDia.saldo - hojeDia.ls.filter(x => !x.real).reduce((a, x) => a + (x.tipo === 'entrada' ? x.valor : -x.valor), 0) : null;
+  const vRec = atrasados.filter(x => x.tipo === 'entrada'), vPag = atrasados.filter(x => x.tipo === 'saida');
+  if (atrasados.length) $('aviso').innerHTML += `<div class="aviso perigo">Contas vencidas sem liquidação: ${vPag.length ? `<b>${vPag.length}</b> a pagar (${reais(vPag.reduce((a, x) => a + x.valor, 0))})` : ''}${vPag.length && vRec.length ? ' e ' : ''}${vRec.length ? `<b>${vRec.length}</b> a receber (${reais(vRec.reduce((a, x) => a + x.valor, 0))})` : ''}.
+    Elas pesam no saldo do dia do vencimento: dê a baixa ou mude o vencimento em Contas a pagar / Contas a receber.</div>`;
+  const saldoHoje = FIN.centavos(inicial + mv.filter(x => x.real && x.data <= hoje).reduce((a, x) => a + (x.tipo === 'entrada' ? x.valor : -x.valor), 0));   // só o liquidado
   const fim = dias[dias.length - 1], menor = dias.reduce((m, d) => !m || d.saldo < m.saldo ? d : m, null);
   const prev = dias.flatMap(d => d.ls).filter(x => !x.real), s = (l, t) => l.filter(x => x.tipo === t).reduce((a, x) => a + x.valor, 0);
   $('kpis').innerHTML = [
     ['Saldo de abertura', reais(abertura), FIN.dataBRIso($('fDe').value)],
     ['Saldo hoje (realizado)', saldoHoje == null ? '<span class="sub">fora do período</span>' : `<span class="${saldoHoje < 0 ? 'desce' : ''}">${reais(saldoHoje)}</span>`, `${cs.length} conta(s)`],
     ['A receber no período', reais(s(prev, 'entrada')), 'em aberto'],
-    ['A pagar no período', reais(s(prev, 'saida')), atrasados.length ? `<span class="desce">${atrasados.length} vencida(s) entram hoje</span>` : 'em aberto'],
+    ['A pagar no período', reais(s(prev, 'saida')), atrasados.length ? `<span class="desce">${atrasados.length} vencida(s) no dia do vencimento</span>` : 'em aberto'],
     ['Saldo final previsto', fim ? `<span class="${fim.saldo < 0 ? 'desce' : ''}">${reais(fim.saldo)}</span>` : '—', fim ? FIN.dataBRIso(fim.data) : ''],
     ['Menor saldo', menor ? `<span class="${menor.saldo < 0 ? 'desce' : ''}">${reais(menor.saldo)}</span>` : '—', menor ? FIN.dataBRIso(menor.data) : '']
   ].map(([t, x, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${x}</div><div class="kpi-ctx">${c}</div></div>`).join('');
@@ -106,7 +114,7 @@ function desenhar() {
   $('contagem').textContent = `${ver.length} dia(s) · clique no dia para ver os lançamentos`;
   $('tab').innerHTML = `<thead><tr><th>Dia</th><th></th><th class="num">Entradas</th><th class="num">Saídas</th><th class="num">Saldo do dia</th><th class="num">Saldo acumulado</th></tr></thead><tbody>${
     ver.map(d => `<tr data-d="${d.data}" tabindex="0"${d.data === hoje ? ' style="font-weight:600"' : ''}><td class="mono">${FIN.dataBRIso(d.data)}${d.data === hoje ? ' <span class="etiqueta">hoje</span>' : ''}</td>
-      <td>${d.ls.length ? (d.previsto ? `<span class="etiqueta pendente">${d.ls.some(x => x.real) ? 'realizado + previsto' : 'previsto'}</span>` : '<span class="etiqueta completa">realizado</span>') : ''}</td>
+      <td>${d.ls.some(x => !x.real && x.venc < hoje) ? '<span class="etiqueta perigo" title="Conta vencida e não liquidada: liquide ou mude o vencimento">vencido</span> ' : ''}${d.ls.length ? (d.previsto ? `<span class="etiqueta pendente">${d.ls.some(x => x.real) ? 'realizado + previsto' : 'previsto'}</span>` : '<span class="etiqueta completa">realizado</span>') : ''}</td>
       <td class="num sobe">${d.ent ? reais(d.ent) : ''}</td><td class="num desce">${d.sai ? reais(d.sai) : ''}</td>
       <td class="num">${d.ls.length ? reais(d.ent - d.sai) : ''}</td><td class="num"><b class="${d.saldo < 0 ? 'desce' : ''}">${reais(d.saldo)}</b></td></tr>`).join('')
     || '<tr><td colspan="6" class="vazio">Nenhum movimento no período.</td></tr>'}</tbody>`;
