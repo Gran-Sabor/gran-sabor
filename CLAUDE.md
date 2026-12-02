@@ -86,6 +86,13 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   (`pages/fin-fluxo.html`) = realizado + previsto dia a dia, alimentado SÓ por contas a pagar e a receber (regra do Alexandre, 01/12/2026: sem importação de
   planilha, sem lançamento direto). Realizado pela data de LIQUIDAÇÃO (a mesma do extrato; diferente = etiqueta "data diferente" na Conciliação e pendência
   `fin-data-liq`); título vencido e não liquidado fica no dia do vencimento, em vermelho, pesando no saldo daquele dia (obriga liquidar ou mudar o vencimento).
+  Histórico até 30/11/2026 (regra do Alexandre, 02/12/2026): a planilha "Fluxo de Caixa" da consultoria entra UMA vez pelo botão
+  "Histórico até 30/11" do Fluxo de caixa (`assets/js/historico.js`, HIST): cada célula digitada antes de 01/12/2026 vira um título já
+  liquidado (origem `fluxo`, chave `hist|loja|dia|...`, SEM conta bancária), recebimento na 1.01 (cliente "Consumidor final", forma = linha;
+  Fiado é venda no dia em que entrou), pagamento com fornecedor genérico e a categoria da linha (`MAPA em historico.js`; CMV uma categoria por linha,
+  pista × churrasco separados; a prévia deixa trocar). Somas/subtotais e colunas de total do mês não entram. Fica fora do saldo, do fluxo e da
+  Conciliação; entra no Resultado e no CMV. O histórico de uma loja se cancela de uma vez (`marcar_cancelamento` aceita pago de origem
+  `fluxo` sem conta). A partir de 01/12/2026 só lançamentos do sistema.
   Tela no mapa da Drogarema (folha-drogarema/fluxo_caixa.html): Diário (dias do mês) | Mensal 12 meses nas colunas; Entradas e Pagamentos
   por grupo › categoria (clique no grupo abre), Saldo por conta bancária e saldo real + previsto. Toda célula e indicador é rastreável
   (`RASTRO`/`compor`: abre saldo inicial + títulos e confere com o valor da célula). Em aberto em dia sem banco vai para o próximo dia útil. Conciliação só liga conta paga/recebida NA MESMA conta bancária.

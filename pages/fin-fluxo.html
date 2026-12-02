@@ -50,7 +50,8 @@
     <button type="button" class="btn" id="btHoje">Hoje</button>
     <select class="campo" id="fConta" aria-label="Conta bancária"></select>
     <span class="etiqueta exemplo oculto" id="etqExemplo" title="Sem banco: nada a mostrar">exemplo</span>
-    <button type="button" class="btn" id="btnExportar" style="margin-left:auto">Exportar</button>
+    <button type="button" class="btn" id="btnHist" style="margin-left:auto" title="Planilha Fluxo de Caixa da consultoria: histórico até 30/11/2026">Histórico até 30/11</button>
+    <button type="button" class="btn" id="btnExportar">Exportar</button>
   </div>
   <div id="aviso"></div>
   <div class="leg">
@@ -62,7 +63,8 @@
   </div>
   <div class="rola-fc" id="rola"><table class="fc" id="tab"><tbody><tr><td class="l">Lendo o banco…</td></tr></tbody></table></div>
   <section class="kpis" id="kpis" style="margin-top:8px"></section>
-  <div class="form-nota">Só contas a pagar e contas a receber alimentam o fluxo (não há importação nem lançamento direto aqui).
+  <div class="form-nota">Só contas a pagar e contas a receber alimentam o fluxo (não há lançamento direto aqui). O fluxo e o saldo bancário começam em 01/12/2026;
+    o histórico da planilha até 30/11 (botão "Histórico até 30/11") vira títulos sem conta bancária: entra nos indicadores (Resultado, CMV), não no saldo.
     Liquidado entra na data de liquidação, a mesma do extrato (diferença aparece na Conciliação). Em aberto entra pelo vencimento (vencimento em dia sem banco vai para o próximo dia útil);
     o vencido e não liquidado fica no dia em que venceu, em vermelho, pesando no saldo daquele dia: liquide ou mude o vencimento.
     Saldo = saldo inicial das contas (Cadastros › Contas bancárias) + recebido − pago + previsto. Contas canceladas não entram.</div>
@@ -77,6 +79,7 @@
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/cadastro.js?v=11"></script>
 <script src="../assets/js/financeiro.js?v=6"></script>
+<script src="../assets/js/historico.js?v=1"></script>
 <script>
 /* Fluxo de caixa no mapa da Drogarema (folha-drogarema/fluxo_caixa.html): colunas = dias do mês (Diário) ou 12 meses
    (Mensal); linhas = ENTRADAS (grupo › categoria), PAGAMENTOS (grupo › categoria), SALDO (por conta bancária e saldo
@@ -262,12 +265,13 @@ $('btnExportar').onclick = () => {
   const linhas = [...$('tab').querySelectorAll('tbody tr')].map(tr => [...tr.children].map(td => td.textContent.replace(/[▸▾]/g, '').trim()));
   exportarCSV(`fluxo-de-caixa-${modo === 'dia' ? `${ano}-${String(mes).padStart(2, '0')}` : iniMes + '-12m'}`, ['', ...cols.map(c => c.tit), 'Total'], linhas);
 };
+$('btnHist').onclick = () => { if (!REAL) return; HIST.abrir(t => { $('aviso').innerHTML = `<div class="aviso">${esc(t)}</div>`; }); };
 vigiarDados(['contas_pagar', 'contas_receber', 'contas_bancarias', 'categorias_financeiras', 'unidades', 'feriados'], desenhar);
 
 (async () => {
   REAL = await FIN.usar();
   if (!REAL) $('etqExemplo').classList.remove('oculto');
-  else { janela.nota = ''; try { await FIN.garantir('contas_pagar', 'contas_receber'); } catch (e) { $('aviso').innerHTML = `<div class="aviso perigo">Não foi possível ler o banco: ${esc(e.message)}. Atualize a página.</div>`; } }
+  else { janela.nota = ''; try { await FIN.garantir('contas_pagar', 'contas_receber', 'grupos_financeiros'); } catch (e) { $('aviso').innerHTML = `<div class="aviso perigo">Não foi possível ler o banco: ${esc(e.message)}. Atualize a página.</div>`; } }
   lendo = false; desenhar();
 })();
 </script>
