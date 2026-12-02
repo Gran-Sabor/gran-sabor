@@ -69,7 +69,10 @@ const CUSTO = (() => {
     const baseProv = h.afastado ? 0 : diaria * h.dias;           // 1/12 de 13º e 1/12 de férias + 1/3 por mês
     const prov13 = r2(baseProv / 12), provFerias = r2(baseProv / 12 * 4 / 3);
     const encProvisoes = r2((prov13 + provFerias) * (FGTS + aliq));
-    const vtEmpresa = (c.optanteVT || c.vt > 0) ? r2(Math.max(0, c.vt * trabalhados - soma([COD_FOLHA.vt]))) : 0;
+    // VT: o lançado na tela do vale-transporte (o que foi pago); sem lançamento, valor/dia do cadastro × dias trabalhados
+    const rvt = FOLHA.registroVT(c, comp);
+    const vtMes = rvt ? (rvt.status === 'nao_recebe' ? 0 : Number(rvt.valor) || 0) : (c.optanteVT || c.vt > 0) ? c.vt * trabalhados : 0;
+    const vtEmpresa = r2(Math.max(0, vtMes - soma([COD_FOLHA.vt])));
     const cobertura = typeof ESC === 'undefined' ? [] : ESC.diarias().filter(x => x.cobre_colaborador_id === c.id && x.data.slice(0, 7) === comp && ESC.valeDiaria(x));
     const freelancer = r2(cobertura.reduce((a, x) => a + Number(x.valor || 0), 0));
 

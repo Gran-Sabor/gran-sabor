@@ -186,7 +186,7 @@ const AUD_TABELAS = { contas_pagar: 'Contas a pagar', contas_receber: 'Contas a 
   fechamentos_folha: 'Fechamentos da folha', autorizacoes_consumo: 'Autorizações de consumo', caixas: 'Caixas (PDV)', vendas: 'Vendas (PDV)', comandas: 'Comandas',
   fornecedores: 'Fornecedores', clientes_pj: 'Clientes PJ', centros: 'Centros de custo', consumos_pj: 'Consumo dos convênios', fechamentos_pj: 'Fechamentos PJ',
   receber_outros: 'Cartões e repasses', notas_entrada: 'Notas de entrada', nota_itens: 'Itens das notas', notas_entrada_xml: 'XML das notas', compra_itens: 'Itens de compra',
-  transferencias: 'Transferências', estoque: 'Estoque', estoque_movimentos: 'Movimentos de estoque', fichas: 'Fichas técnicas', pagamentos_13: '13º salário',
+  transferencias: 'Transferências', estoque: 'Estoque', estoque_movimentos: 'Movimentos de estoque', fichas: 'Fichas técnicas', pagamentos_13: '13º salário', vt_mes: 'Vale-transporte',
   taxas_contrato: 'Taxas de cartão', extrato_cartoes: 'Extrato de cartões', regra_consumo: 'Regra do consumo', produto_composicao: 'Composição do produto',
   usuarios: 'Usuários', perfis: 'Perfis de acesso', parametros: 'Parâmetros', fechamentos_mes: 'Fechamento do mês' };
 const audTabela = t => AUD_TABELAS[t] || t;

@@ -54,6 +54,7 @@ const MENU = [
     { id: 'lancamentos',    nome: 'Lançamentos do mês', arquivo: 'pages/rh-lancamentos.html' },
     { id: 'consumo_interno', nome: 'Consumo interno', arquivo: 'pages/rh-consumo.html' },
     { id: 'adiantamento',   nome: 'Adiantamento salarial', arquivo: 'pages/rh-adiantamento.html' },
+    { id: 'vale_transporte', nome: 'Vale-transporte', arquivo: 'pages/rh-vt.html' },
     { id: 'holerites',      nome: 'Folha e holerites', arquivo: 'pages/rh-holerite.html' },
     { id: 'holerites_contador', nome: 'Holerites do contador', arquivo: 'pages/rh-holerites-contador.html' },
     { id: 'decimo',         nome: '13º salário', arquivo: 'pages/rh-decimo.html' },
