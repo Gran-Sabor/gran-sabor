@@ -72,7 +72,7 @@ function compras() {
         r.push({ valor: p.valor, cat: k, un, nome: c.favorecido || '', doc: c.documento || '', data: c.vencimento, comp: c.competencia, origem: c.origem, pago: !!c.pago_em, rateada: !!(c.rateio && c.rateio.length) }); }); });
   return r;
 }
-const ORIGEM_R = { tela: 'lançada à mão', xml: 'nota de entrada (XML)', fluxo: 'fluxo de caixa importado', folha: 'folha', freela: 'freelancer', pdv: 'PDV', pj: 'convênio PJ' };
+const ORIGEM_R = { tela: 'lançada à mão', xml: 'nota de entrada (XML)', fluxo: 'histórico da planilha (até 30/11)', folha: 'folha', freela: 'freelancer', pdv: 'PDV', pj: 'convênio PJ' };
 // Rastreio do "CMV pelas compras": cada conta (ou parte do rateio) que forma o número
 function rastrearCompras() {
   const ls = compras().sort((a, b) => b.valor - a.valor), tot = ls.reduce((a, x) => a + x.valor, 0);

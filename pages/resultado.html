@@ -225,7 +225,7 @@ function desenhar() {
 }
 
 // Rastreio: de onde vem o valor (cada conta, parte do rateio, venda por produto, parte rateada do escritório)
-const ORIGEM_R = { tela: 'lançada à mão', xml: 'nota de entrada (XML)', folha: 'folha, férias ou rescisão', freela: 'freelancer', fluxo: 'fluxo de caixa importado', pdv: 'PDV', pj: 'convênio PJ' };
+const ORIGEM_R = { tela: 'lançada à mão', xml: 'nota de entrada (XML)', folha: 'folha, férias ou rescisão', freela: 'freelancer', fluxo: 'histórico da planilha (até 30/11)', pdv: 'PDV', pj: 'convênio PJ' };
 function rastrear(catCod, un) {
   if (!ultimo) return;
   const itens = ultimo.ls.filter(x => x.cat.codigo === catCod && (un === '*' || x.un === un)).sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor));
