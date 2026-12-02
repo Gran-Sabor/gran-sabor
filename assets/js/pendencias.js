@@ -4,7 +4,7 @@
    some sozinha em todas as telas. A tela Pendências, o Início e o sino do topo
    usam esta mesma lista.
    Pendência: { id, nivel: 'perigo'|'alerta'|'info', grupo, titulo, texto, tela, n }
-   Precisa de: tela.js, exemplo.js (folha.js e prazos-rh.js, se carregados, entram também).
+   Precisa de: tela.js, exemplo.js (folha.js, prazos-rh.js e aprovacao.js, se carregados, entram também).
    ===================================================================== */
 const PEND = (() => {
   const cb = () => { try { return casca().dadosBanco || null; } catch { return null; } };
@@ -91,6 +91,15 @@ const PEND = (() => {
       if (md >= '11-15' && md <= '11-30') { const f = falta13(1); add('rh-13-1', md >= '11-25' ? 'perigo' : 'alerta', 'RH', `1ª parcela do 13º: ${f.length} sem gerar`, `Vence em 30/11/${ano}.`, 'decimo', f.length); }
       if (md >= '12-05' && md <= '12-20') { const f = falta13(2); add('rh-13-2', md >= '12-15' ? 'perigo' : 'alerta', 'RH', `2ª parcela do 13º: ${f.length} sem gerar`, `Vence em 20/12/${ano}.`, 'decimo', f.length); }
     }
+    // Aprovações do RH (aprovacao.js): o que foge do normal espera a Fernanda. Para ela, vermelho; para o RH, amarelo
+    if (typeof APR !== 'undefined') {
+      try {
+        const apr = APR.pendentes(), eu = APR.souAprovador();
+        const desc = [...new Set(apr.map(p => p.fonte.nome))].join(', ');
+        add('rh-aprovar', eu ? 'perigo' : 'alerta', 'RH', eu ? `${apr.length} pedido(s) do RH esperando a sua aprovação` : `${apr.length} pedido(s) do RH aguardando ${APR.QUEM}`,
+          `${desc}: ${lista1(apr.map(p => primeiro(p.titulo)))}. Só sai para o financeiro depois de aprovado.`, 'aprovacoes_rh', apr.length);
+      } catch (e) { console.warn(e); }
+    }
     // Prazos de férias e experiência (mesma conta do sino e do Início)
     if (typeof PRAZOS !== 'undefined') {
       try { PRAZOS.avisos().forEach((a, i) => add(`rh-prazo-${a.tipo}-${a.colab}-${i}`, a.nivel, 'RH', a.titulo, a.texto, a.tela)); } catch (e) { console.warn(e); }
@@ -121,6 +130,6 @@ const PEND = (() => {
   // Tabelas que mudam alguma pendência (para vigiarDados)
   const VIGIAR = ['contas_bancarias', 'contas_pagar', 'contas_receber', 'extrato_lancamentos', 'caixas', 'colaboradores', 'holerites_contador', 'eventos_folha',
     'autorizacoes_consumo', 'fechamentos_folha', 'pagamentos_13', 'ferias', 'contratos_experiencia', 'escala_dias', 'categorias_produto', 'insumos', 'produtos',
-    'produto_composicao', 'unidades'];
+    'produto_composicao', 'unidades', 'vt_mes'];
   return { REAL, ORDEM, NIVEL, garantir, lista, avisarSino, VIGIAR };
 })();

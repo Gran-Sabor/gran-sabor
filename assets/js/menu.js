@@ -46,6 +46,7 @@ const MENU = [
     { id: 'conferencia',    nome: 'Conferência vendas × notas × caixa' }
   ]},
   { grupo: 'Pessoas e RH', icone: 'pessoas', itens: [
+    { id: 'aprovacoes_rh',  nome: 'Aprovações do RH', arquivo: 'pages/rh-aprovacoes.html' },   // a Fernanda aprova (marca usuarios.aprova_rh)
     { id: 'colaboradores',  nome: 'Colaboradores', arquivo: 'pages/rh-colaboradores.html' },
     { id: 'escala',         nome: 'Escala', arquivo: 'pages/rh-escala.html' },
     { id: 'escala_config',  nome: 'Configuração da escala', arquivo: 'pages/rh-escala-config.html' },

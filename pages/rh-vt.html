@@ -42,7 +42,7 @@
     <div class="dir"><span class="etiqueta exemplo oculto" id="etqExemplo" title="Dados fictícios: nada é gravado">exemplo</span>
       <span class="comp-nav"><button type="button" class="btn btn-ico" id="compAnt" aria-label="Mês anterior">‹</button><b id="compTxt"></b><button type="button" class="btn btn-ico" id="compProx" aria-label="Próximo mês">›</button></span>
       <button type="button" class="btn" id="btnExportar">Exportar</button></div></div>
-  <div class="abas-tela" id="abas"><button type="button" data-aba="lanc" class="ativa">Vale do mês</button><button type="button" data-aba="aprovacao">Aprovação do gestor <span class="etiqueta perigo oculto" id="qtdApr"></span></button></div>
+  <div class="abas-tela" id="abas"><button type="button" data-aba="lanc" class="ativa">Vale do mês</button><button type="button" data-aba="aprovacao">Aprovação da Fernanda <span class="etiqueta perigo oculto" id="qtdApr"></span></button></div>
   <div class="vt-mes"><span id="txtUso"></span>
     <label id="boxVenc">Data do pagamento <input type="date" class="campo campo-mini" id="fVenc"></label></div>
   <div id="filtros"></div>
@@ -58,7 +58,7 @@
       <div class="rolagem"><table class="tabela" id="tab"></table></div></section>
     <div class="vt-rodape"><span id="lblConfirma"></span><button type="button" class="btn btn-pri" id="btnConfirmar">Confirmar vale-transporte</button></div>
     <div class="form-nota">Os dias vêm da escala do mês de uso (confira). O desconto na folha segue a regra: 6% do salário dos dias pagos, sem passar do valor do vale.
-      Mudou mais de 1 dia em relação ao mês anterior, ou o valor por dia ficou diferente do cadastro: vai para o gestor aprovar antes de ir ao financeiro.
+      Mudou mais de 1 dia em relação ao mês anterior, ou o valor por dia ficou diferente do cadastro: vai para a Fernanda aprovar antes de ir ao financeiro.
       O que você digita fica guardado neste computador até confirmar.</div>
   </div>
   <div id="pApr" class="oculto"><div id="aprInfo"></div><div id="aprLista"></div><div id="aprHist"></div></div>
@@ -67,13 +67,14 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=25"></script>
+<script src="../assets/js/menu.js?v=26"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/folha.js?v=8"></script>
 <script src="../assets/js/escala.js?v=4"></script>
 <script src="../assets/js/cadastro.js?v=11"></script>
+<script src="../assets/js/aprovacao.js?v=1"></script>
 <script>
 /* Vale-transporte (estrutura da tela da Drogarema):
    - Um registro por pessoa e MÊS DE USO (tabela vt_mes). O vale de janeiro é pago no último dia útil de dezembro.
@@ -81,7 +82,7 @@
    - Desconto na folha (evento 510) do mês de uso: regra (6% do salário dos dias, até o valor do vale), valor digitado
      ou "sem desconto", estes dois com justificativa. A folha lê daqui (FOLHA.descontoVT): uma conta só.
    - Variação de até 1 dia (mesmo valor/dia) em relação ao mês anterior vai direto ao financeiro; maior que isso, ou
-     quem passa a receber, vai para o gestor aprovar (quem é gestor lança direto).
+     quem passa a receber, vai para a Fernanda aprovar (quem aprova o RH lança direto).
    - Lançado = conta a pagar da UNIDADE (categoria 4.03, origem folha, chave vt:mês:unidade:n). Mudou antes de pagar:
      a conta é ajustada; depois de paga, a diferença vira outra conta. Pago = travado (só o desconto ainda muda).
    - Nada se exclui: tirar alguém marca "não recebe". Rascunho do que foi digitado fica neste computador (localStorage). */
@@ -92,7 +93,8 @@ $('etqExemplo').classList.toggle('oculto', TELAS_NO_BANCO);
 const r2 = FOLHA.r2;
 const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, placeholder: 'Colaborador, matrícula, cargo… (atalho: /)' });
 const naTela = c => noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) && casaBusca([c.nome, c.matricula, c.matriculaContador, CARGOS[c.cargo] || c.cargo].join(' '), filtro.busca);
-const souGestor = () => { try { const w = casca(); return typeof w.telaLiberada === 'function' ? w.telaLiberada('usuarios') : true; } catch { return true; } };
+// Quem aprova: só quem tem a marca "aprova RH" (a Fernanda); o banco barra os demais
+const souGestor = () => APR.souAprovador();
 const lerNum = t => { t = String(t ?? '').trim().replace(/\s|R\$/g, ''); if (!t) return null; if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.'); const n = parseFloat(t); return isNaN(n) ? NaN : r2(n); };
 const ddm = iso => iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) : '';
 const ultimoDia = c => { const [a, m] = c.split('-').map(Number); return `${c}-${String(new Date(a, m, 0).getDate()).padStart(2, '0')}`; };
@@ -102,11 +104,11 @@ const contaPaga = r => r && r.conta ? (FOLHA.conta(r.conta) || {}).pagoEm || nul
 
 /* ---------- Rascunho: o que foi digitado e ainda não confirmado fica neste computador ---------- */
 const CAMPOS = ['recebe', 'vd', 'dias', 'jvd', 'motivo', 'dt', 'dv', 'dj'];
-const chaveRasc = () => 'gs_vt_rascunho_' + comp;
-let memoria = {};   // reserva quando o navegador não deixa guardar (janela anônima): vale enquanto a tela estiver aberta
-function lerRasc() { try { const x = localStorage.getItem(chaveRasc()); if (x !== null || !memoria[comp]) return JSON.parse(x || 'null'); } catch {} return memoria[comp] || null; }
-function porRasc(r) { memoria[comp] = r; try { if (r) localStorage.setItem(chaveRasc(), JSON.stringify(r)); else localStorage.removeItem(chaveRasc()); } catch {} }
-function tirarDoRasc(ids) { const r = lerRasc(); if (!r) return; ids.forEach(id => delete r.itens[id]); porRasc(Object.keys(r.itens).length ? r : null); }
+// Peça comum (aprovacao.js): localStorage, ou memória enquanto a tela estiver aberta (janela anônima)
+const rasc = () => APR.rascunho('vt_' + comp);
+const lerRasc = () => rasc().ler();
+const porRasc = r => rasc().por(r);
+const tirarDoRasc = ids => rasc().tirar(ids);
 
 /* ---------- Quem aparece e o que vale para cada um ---------- */
 function base() {
@@ -159,7 +161,7 @@ function mudou(f) {
     || (e.jvd || '') !== (r.justValorDia || '') || (e.dj || '') !== (r.descontoJust || ''));
 }
 const semJust = f => mudou(f) && ((vdMudou(f) && String(f.e.jvd || '').trim().length < 10) || (precisaJustDesc(f) && String(f.e.dj || '').trim().length < 10));
-const semMotivo = f => !souGestor() && difere(f) && String(f.e.motivo || '').trim().length < 5;
+const semMotivo = f => !souGestor() && difere(f) && APR.curta(f.e.motivo);
 const prontos = ls => ls.filter(f => mudou(f) && !falta(f) && !semJust(f) && !semMotivo(f));
 
 function diasDoMes(c, cm, tipos) {
@@ -188,8 +190,8 @@ function situacao(f) {
   const r = f.r, p = contaPaga(r);
   if (p) return `<span class="etiqueta completa">pago ${dataBR(p + 'T12:00')}</span>`;
   if (!r) return '<span class="sub">a confirmar</span>';
-  return { lancado: '<span class="etiqueta completa">lançado · no financeiro</span>', aguardando: '<span class="etiqueta perigo">aguardando gestor</span>',
-    recusado: `<span class="etiqueta perigo">recusado pelo gestor</span>${r.gestorObs ? `<div class="vt-mini">${esc(r.gestorObs)}</div>` : ''}`,
+  return { lancado: '<span class="etiqueta completa">lançado · no financeiro</span>', aguardando: '<span class="etiqueta perigo">aguardando a Fernanda</span>',
+    recusado: `<span class="etiqueta perigo">recusado pela Fernanda</span>${r.gestorObs ? `<div class="vt-mini">${esc(r.gestorObs)}</div>` : ''}`,
     nao_recebe: '<span class="etiqueta">não recebe</span>' }[r.status] || '';
 }
 
@@ -221,7 +223,7 @@ function kpis(todas) {
     ['VT do mês', reais(tot), `mês anterior ${reais(ant)}`],
     ['Desconto na folha', reais(desc), 'evento 510'],
     ['Custo da empresa', reais(tot - desc), 'vale − desconto'],
-    ['Diferença → gestor', difs.length, souGestor() ? 'você é gestor: lança direto' : 'mais de 1 dia'],
+    ['Diferença → Fernanda', difs.length, souGestor() ? 'você aprova: lança direto' : 'mais de 1 dia'],
     ['A preencher', faltam.length, `${comAl.length} com alerta`]
   ].map(([t, x, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${x}</div><div class="kpi-ctx">${c}</div></div>`).join('');
 }
@@ -244,12 +246,12 @@ function desenharLanc(todas) {
       const v = valorVT(f), dif = difere(f), d = descEf(f), dr = descRegra(f);
       const vdTd = f.trava ? `<td class="bl">${reais(f.r.valorDia)}</td><td>${f.r.dias}</td>`
         : `<td class="bl"><input class="campo vt-in${e.vd == null ? ' vazio' : ''}" inputmode="decimal" data-k="vd" data-id="${id}" value="${e.vd == null ? '' : numero(e.vd, 2)}" placeholder="informar">
-            ${vdMudou(f) ? `<input class="campo vt-just" data-k="jvd" data-id="${id}" placeholder="Justificativa (mín. 10) *" value="${esc(e.jvd)}"><div class="vt-dica">${String(e.jvd || '').trim().length < 10 ? 'Ex.: ônibus novo, R$ 5,50 ida e volta' : ''}</div>` : ''}</td>
+            ${vdMudou(f) ? `<input class="campo vt-just" data-k="jvd" data-id="${id}" placeholder="Justificativa (mín. 10) *" value="${esc(e.jvd)}"><div class="vt-dica">${esc(APR.dica(e.jvd, 'Ex.: mudou de bairro, agora pega 2 ônibus (R$ 5,50 cada)'))}</div>` : ''}</td>
           <td><input class="campo vt-in dias${e.dias == null ? ' vazio' : ''}" inputmode="numeric" data-k="dias" data-id="${id}" value="${e.dias ?? ''}" placeholder="dias">${e.sugDias ? '<div class="vt-dica">pela escala</div>' : ''}</td>`;
       const tot = `<td class="num"><b${dif ? ' class="desce"' : ''}>${v == null ? '—' : reais(v)}</b>
         ${!dif && variou(f) ? `<div class="vt-mini">${v - f.ant > 0 ? '+' : ''}${reais(v - f.ant)} · até 1 dia: vai direto</div>` : ''}
-        ${dif ? `<div class="vt-mini desce">${v - f.ant > 0 ? '+' : ''}${reais(v - f.ant)} → gestor</div>${g ? '<div class="vt-mini">Você é gestor: lança direto.</div>'
-          : `<input class="campo vt-just" data-k="motivo" data-id="${id}" placeholder="Motivo para o gestor *" value="${esc(e.motivo)}">`}` : ''}</td>`;
+        ${dif ? `<div class="vt-mini desce">${v - f.ant > 0 ? '+' : ''}${reais(v - f.ant)} → Fernanda</div>${g ? '<div class="vt-mini">Você aprova o RH: lança direto.</div>'
+          : `<input class="campo vt-just" data-k="motivo" data-id="${id}" placeholder="Motivo para a Fernanda (mín. 10) *" value="${esc(e.motivo)}"><div class="vt-dica">${esc(APR.dica(e.motivo, 'Ex.: 3 folgas a mais na escala por troca com a loja 2'))}</div>`}` : ''}</td>`;
       const desc = `<td class="bl" style="white-space:nowrap">
           <select class="campo vt-sel" data-k="dt" data-id="${id}"><option value="regra"${e.dt === 'regra' ? ' selected' : ''}>regra 6%</option><option value="valor"${e.dt === 'valor' ? ' selected' : ''}>valor digitado</option><option value="isento"${e.dt === 'isento' ? ' selected' : ''}>sem desconto</option></select>
           ${e.dt === 'valor' ? `<input class="campo vt-in${e.dv == null ? ' vazio' : ''}" inputmode="decimal" data-k="dv" data-id="${id}" value="${e.dv == null ? '' : numero(e.dv, 2)}">` : `<b>${reais(d)}</b>`}
@@ -267,8 +269,8 @@ function resumo(todas) {
   const nomes = ls => ls.slice(0, 4).map(f => f.c.nome.split(' ').slice(0, 2).join(' ')).join(', ') + (ls.length > 4 ? ` e mais ${ls.length - 4}` : '');
   const difs = pr.filter(difere).length;
   const travados = [faltam.length && `${faltam.length} sem valor/dia ou dias (${nomes(faltam)})`, sj.length && `${sj.length} sem justificativa (${nomes(sj)})`,
-    sm.length && `${sm.length} sem motivo da diferença para o gestor (${nomes(sm)})`].filter(Boolean);
-  $('lblConfirma').innerHTML = (pr.length ? `<b class="sobe">${pr.length} pronto(s) para confirmar${difs ? ` · ${difs} ${souGestor() ? 'com diferença (você é gestor: lança direto)' : 'vão para o gestor aprovar'}` : ''}.</b>` : pend.length ? '' : 'Nada a confirmar.')
+    sm.length && `${sm.length} sem motivo da diferença para a Fernanda (${nomes(sm)})`].filter(Boolean);
+  $('lblConfirma').innerHTML = (pr.length ? `<b class="sobe">${pr.length} pronto(s) para confirmar${difs ? ` · ${difs} ${souGestor() ? 'com diferença (você aprova: lança direto)' : 'vão para a Fernanda aprovar'}` : ''}.</b>` : pend.length ? '' : 'Nada a confirmar.')
     + (travados.length ? ` <span class="desce">Ficam para depois: ${esc(travados.join(' · '))}.</span>` : '');
   $('btnConfirmar').disabled = !pr.length;
   $('btnConfirmar').textContent = pr.length ? `Confirmar ${pr.length} vale(s)-transporte` : 'Confirmar vale-transporte';
@@ -307,7 +309,7 @@ function confirmar() {
   const venc = $('fVenc').value; if (!venc) return janela('Vale-transporte', '<p>Informe a data do pagamento.</p>', 'Fechar', () => {});
   const foto = JSON.stringify(pr.map(f => [f.c.id, f.r, contaPaga(f.r)])), g = souGestor();
   const vaiGestor = pr.filter(f => f.e.recebe && difere(f) && !g).length, naoRecebe = pr.filter(f => !f.e.recebe).length;
-  janela(`Confirmar vale-transporte de ${nomeComp(comp)}`, `<p>${pr.length} pessoa(s): <b>${pr.length - vaiGestor - naoRecebe}</b> vão para o financeiro (pagamento em ${dataBR(venc + 'T12:00')})${vaiGestor ? `, <b>${vaiGestor}</b> aguardam o gestor` : ''}${naoRecebe ? `, <b>${naoRecebe}</b> marcadas como "não recebe"` : ''}.</p>
+  janela(`Confirmar vale-transporte de ${nomeComp(comp)}`, `<p>${pr.length} pessoa(s): <b>${pr.length - vaiGestor - naoRecebe}</b> vão para o financeiro (pagamento em ${dataBR(venc + 'T12:00')})${vaiGestor ? `, <b>${vaiGestor}</b> aguardam a Fernanda` : ''}${naoRecebe ? `, <b>${naoRecebe}</b> marcadas como "não recebe"` : ''}.</p>
     <div class="form-nota">Cria ou ajusta a conta a pagar de cada unidade (categoria 4.03 Vale-transporte). O desconto entra sozinho na folha de ${nomeComp(comp)}.</div>`, 'Confirmar', async () => {
     const agora = prontos(linhas());
     if (JSON.stringify(agora.map(f => [f.c.id, f.r, contaPaga(f.r)])) !== foto) { desenhar(); return 'O vale mudou em outra tela enquanto a janela estava aberta. Nada foi gravado: confira de novo.'; }
@@ -315,7 +317,8 @@ function confirmar() {
     const depois = agora.map(f => {
       const { c, e, r } = f;
       if (f.trava) return { ...r, descontoTipo: e.dt, desconto: e.dt === 'valor' ? e.dv : null, descontoJust: e.dt === 'regra' ? '' : e.dj };
-      const status = !e.recebe ? 'nao_recebe' : difere(f) && !g ? 'aguardando' : 'lancado';
+      // já na fila da Fernanda continua na fila (o banco não deixa quem não aprova tirar de lá)
+      const status = !e.recebe ? 'nao_recebe' : (difere(f) || r?.status === 'aguardando') && !g ? 'aguardando' : 'lancado';
       return { id: r?.id || ('vt:' + comp + ':' + c.id).slice(0, 120), comp, colab: c.id, unidade: c.unidade, empresa: c.empresa, status,
         valorDia: e.recebe ? e.vd : null, dias: e.recebe ? e.dias : null, valor: e.recebe ? valorVT(f) : 0, justValorDia: vdMudou(f) ? e.jvd : '', motivo: difere(f) ? e.motivo : '',
         descontoTipo: e.dt, desconto: e.dt === 'valor' ? e.dv : null, descontoJust: e.dt === 'regra' ? '' : e.dj,
@@ -340,12 +343,12 @@ async function gravar(depois) {
   return '';
 }
 
-/* ---------- Aprovação do gestor ---------- */
+/* ---------- Aprovação (só a Fernanda) ---------- */
 function desenharAprovacao(todas) {
   const pend = todas.filter(f => f.r && f.r.status === 'aguardando' && naTela(f.c)), g = souGestor();
   $('aprInfo').innerHTML = pend.length
     ? `<div class="aviso perigo"><b>${pend.length} vale(s)-transporte de ${nomeComp(comp)} com valor diferente do mês anterior.</b> O financeiro só recebe depois da aprovação.
-        ${g ? '<button type="button" class="btn btn-pri" id="aprTodos">Aprovar todos</button>' : 'Só o gestor aprova.'}</div>`
+        ${g ? '<button type="button" class="btn btn-pri" id="aprTodos">Aprovar todos</button>' : 'Só a Fernanda aprova.'}</div>`
     : `<div class="aviso">Nenhum vale-transporte aguardando aprovação em ${nomeComp(comp)}.</div>`;
   $('aprLista').innerHTML = pend.map(f => { const r = f.r, d = Number(r.valor) - f.ant;
     return `<div class="apr"><div class="quem"><b>${esc(f.c.nome)}</b> <span class="sub">${esc(nomeUnidade(f.c.unidade))} · ${esc(CARGOS[f.c.cargo] || f.c.cargo || '')}</span>
@@ -406,7 +409,9 @@ $('btnExportar').onclick = () => exportarCSV(`vale-transporte-${comp}`, ['Mês d
   linhas().filter(f => naTela(f.c)).map(f => { const v = valorVT(f) || 0, d = descEf(f) || 0;
     return [nomeComp(comp), nomeEmpresa(f.c.empresa), nomeUnidade(f.c.unidade), f.c.matricula, f.c.nome, f.e.recebe ? 'sim' : 'não', numero(f.ant, 2), f.e.vd == null ? '' : numero(f.e.vd, 2), f.e.dias ?? '',
       numero(v, 2), numero(d, 2), { regra: 'regra 6%', valor: 'valor digitado', isento: 'sem desconto' }[f.e.dt], numero(v - d, 2),
-      contaPaga(f.r) ? 'pago' : f.r ? { lancado: 'lançado', aguardando: 'aguardando gestor', recusado: 'recusado', nao_recebe: 'não recebe' }[f.r.status] : 'a confirmar']; }));
+      contaPaga(f.r) ? 'pago' : f.r ? { lancado: 'lançado', aguardando: 'aguardando a Fernanda', recusado: 'recusado', nao_recebe: 'não recebe' }[f.r.status] : 'a confirmar']; }));
+// Veio do "Abrir" da tela Aprovações do RH: vai para o mês do pedido, na aba de aprovação
+APR.aoIrPara('vale_transporte', x => { if (x.comp) comp = x.comp; aba = 'aprovacao'; desenhar(); });
 vigiarDados(['vt_mes', 'colaboradores', 'escala_dias', 'escala_padrao', 'escala_turnos', 'escala_funcionamento', 'feriados', 'ferias', 'contas_pagar', 'eventos_folha', 'categorias_financeiras'], desenhar);
 desenhar();
 </script>

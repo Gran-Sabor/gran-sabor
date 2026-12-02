@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aprovações do RH</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/estilo.css?v=12">
+<style>
+  .apr-grupo { margin-bottom: 10px; }
+  .apr-linha { display: grid; grid-template-columns: minmax(140px, 1.3fr) 70px minmax(150px, 1fr) minmax(180px, 2fr) auto; gap: 10px; align-items: start;
+    padding: 8px 12px; border-top: 1px solid var(--borda); }
+  .apr-linha:first-child { border-top: 0; }
+  .apr-linha b { font-weight: 600; }
+  .apr-linha small { display: block; color: var(--texto-2, #666); margin-top: 2px; overflow-wrap: anywhere; }
+  .apr-linha .valores { white-space: nowrap; }
+  .apr-linha .btn { justify-self: end; }
+  .fraca { color: var(--alerta); font-weight: 600; }
+  .tudo-certo { padding: 18px 12px; text-align: center; color: var(--texto-2, #666); }
+  @media (max-width: 700px) {
+    .apr-linha { grid-template-columns: 1fr auto; }
+    .apr-linha .motivo, .apr-linha .valores { grid-column: 1 / -1; }
+    .apr-linha .mes { text-align: right; }
+    .apr-linha .btn { grid-column: 1 / -1; justify-self: stretch; }
+  }
+</style>
+</head>
+<body>
+<div class="tela">
+  <div class="tela-cab">
+    <h1>Aprovações do RH</h1>
+    <span class="sub" id="subtitulo">O que foge do normal espera a aprovação da Fernanda antes de ir ao financeiro</span>
+    <div class="dir"><span class="etiqueta exemplo oculto" id="etqExemplo" title="Banco não ligado: dados de exemplo">exemplo</span></div>
+  </div>
+  <section class="kpis" id="kpis" aria-label="Resumo"></section>
+  <div id="lista"></div>
+  <div class="form-nota">Cada tela do RH que pede aprovação aparece aqui (hoje: vale-transporte; depois adiantamento, 13º, faltas e lançamentos).
+    "Abrir" leva para a tela de origem já no mês e na aba de aprovação, onde a Fernanda aprova ou recusa com o motivo.
+    A lista se atualiza sozinha quando alguém manda ou decide um pedido em qualquer computador.</div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="../assets/js/config.js?v=2"></script>
+<script src="../assets/js/banco.js?v=1"></script>
+<script src="../assets/js/menu.js?v=26"></script>
+<script src="../assets/js/icones.js?v=1"></script>
+<script src="../assets/js/tela.js?v=7"></script>
+<script src="../assets/js/exemplo.js?v=20"></script>
+<script src="../assets/js/aprovacao.js?v=1"></script>
+<script>
+/* Aprovações do RH (pacote 1 da revisão pela Drogarema): lista única das fontes de aprovacao.js.
+   Nada guardado aqui: cada gravação na tabela de origem refaz a lista (vigiarDados). */
+$('etqExemplo').classList.toggle('oculto', TELAS_NO_BANCO);
+const eu = APR.souAprovador();
+$('subtitulo').textContent = eu ? 'Pedidos esperando a sua aprovação antes de ir ao financeiro'
+  : 'Você acompanha: só a Fernanda aprova o que foge do normal antes de ir ao financeiro';
+let ls = [];
+const dif = p => p.para - p.de;
+function desenhar() {
+  ls = APR.pendentes().sort((a, b) => String(a.desde || '').localeCompare(String(b.desde || '')));
+  const total = ls.reduce((a, p) => a + p.para, 0), mais = ls.reduce((a, p) => a + Math.max(0, dif(p)), 0);
+  const fracas = ls.filter(p => APR.fraca(p.motivo)).length;
+  $('kpis').innerHTML = [
+    ['Aguardando', ls.length, eu ? 'esperando você' : 'esperando a Fernanda'],
+    ['Valor pedido', reais(total), mais ? `+${reais(mais)} sobre o mês anterior` : 'sem aumento'],
+    ['Mais antigo', ls[0]?.desde ? APR.hora(ls[0].desde) : '—', ls[0] ? ls[0].titulo : 'nada na fila'],
+    ['Justificativa fraca', fracas, fracas ? 'peça o porquê antes de aprovar' : 'todas explicadas']
+  ].map(([t, v, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${v}</div><div class="kpi-ctx">${esc(c)}</div></div>`).join('');
+  const fontes = APR.FONTES.filter(f => ls.some(p => p.fonte === f));
+  $('lista').innerHTML = fontes.map(f => { const ps = ls.filter(p => p.fonte === f);
+    return `<section class="cartao apr-grupo"><div class="cartao-cab"><h2>${esc(f.nome)}</h2><span class="dir sub">${ps.length}</span></div>
+      ${ps.map(p => `<div class="apr-linha">
+        <div><b>${esc(p.titulo)}</b><small>enviado ${p.desde ? APR.hora(p.desde) : '—'}</small></div>
+        <div class="mes">${esc(nomeComp(p.comp))}</div>
+        <div class="valores">${reais(p.de)} → <b>${reais(p.para)}</b><small class="${dif(p) > 0 ? 'desce' : 'sobe'}">${dif(p) > 0 ? '+' : ''}${reais(dif(p))}</small></div>
+        <div class="motivo">${p.motivo ? esc(p.motivo) : '<span class="fraca">sem motivo</span>'}${APR.fraca(p.motivo) ? ' <span class="fraca">· justificativa fraca</span>' : ''}<small>${esc(p.detalhe || '')}</small></div>
+        <button type="button" class="btn${eu ? ' btn-pri' : ''}" data-ir="${esc(f.id)}|${esc(p.comp)}">${eu ? 'Abrir para aprovar' : 'Abrir'}</button>
+      </div>`).join('')}</section>`; }).join('')
+    || '<section class="cartao"><div class="tudo-certo">Nenhum pedido esperando aprovação.</div></section>';
+}
+$('lista').addEventListener('click', e => { const b = e.target.closest('[data-ir]'); if (!b) return;
+  const [id, comp] = b.dataset.ir.split('|'); APR.irPara(APR.FONTES.find(f => f.id === id), comp); });
+vigiarDados([...APR.VIGIAR, 'colaboradores'], desenhar);
+desenhar();
+</script>
+</body>
+</html>

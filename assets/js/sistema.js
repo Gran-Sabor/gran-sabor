@@ -26,6 +26,7 @@ async function iniciar() {
     usuario = { nome: cad.nome || session.user.email.split('@')[0], email: session.user.email };
     // Rescisão: só a pessoa marcada no banco (Fernanda e Alexandre), acima de qualquer perfil. O banco também barra (RLS).
     window.ACESSO_RESCISAO = cad.acesso_rescisao === true;
+    window.APROVA_RH = cad.aprova_rh === true;   // quem aprova o RH (Fernanda): marca da pessoa, só no banco
     // Perfil de acesso: o menu mostra só as telas do perfil + telas avulsas da pessoa (o banco barra o resto)
     MINHAS_TELAS = await lerMinhasTelas();
     // Sem tela de RH: lê só o básico do colaborador (nome, cargo, unidade, turno), sem salário, CPF e Pix
@@ -60,10 +61,10 @@ async function iniciar() {
    O menu, a busca e as abas mostram só o permitido; o bloqueio de verdade é no banco (RLS). */
 let MINHAS_TELAS = ['*'];
 // Telas que leem salário, CPF e Pix do colaborador (as mesmas da regra colaboradores_perfil_ler no banco)
-const TELAS_DADOS_RH = ['colaboradores', 'escala_config', 'lancamentos', 'consumo_interno', 'adiantamento', 'holerites', 'holerites_contador',
+const TELAS_DADOS_RH = ['aprovacoes_rh', 'colaboradores', 'escala_config', 'lancamentos', 'consumo_interno', 'adiantamento', 'holerites', 'holerites_contador',
   'decimo', 'ferias', 'experiencia', 'rescisao', 'eventos_folha', 'custo_pessoal', 'vale_transporte'];
 // Rescisão e Auditoria: só com a marca acesso_rescisao (Alexandre e Fernanda), acima de qualquer perfil
-const podeAbrir = id => ['inicio', 'pendencias'].includes(id) || (['rescisao', 'auditoria'].includes(id) ? window.ACESSO_RESCISAO !== false : MINHAS_TELAS.includes('*') || MINHAS_TELAS.includes(id));
+const podeAbrir = id => ['inicio', 'pendencias'].includes(id) || (id === 'aprovacoes_rh' && window.APROVA_RH === true) || (['rescisao', 'auditoria'].includes(id) ? window.ACESSO_RESCISAO !== false : MINHAS_TELAS.includes('*') || MINHAS_TELAS.includes(id));
 // Pendências e sino: só o que a pessoa pode abrir (lido pelas abas)
 window.telaLiberada = id => !id || TELAS.some(t => t.id === id);
 async function lerMinhasTelas() {
@@ -87,6 +88,7 @@ async function conferirAcessos() {
   const { data: cad } = await db.from('usuarios').select('*').eq('id', (await db.auth.getUser()).data.user?.id).maybeSingle();
   if (!cad?.ativo) return SESSAO.encerrar('sem-acesso');
   window.ACESSO_RESCISAO = cad.acesso_rescisao === true;
+  window.APROVA_RH = cad.aprova_rh === true;
   const telas = await lerMinhasTelas();
   const tinhaRH = TELAS_DADOS_RH.some(podeAbrir);
   MINHAS_TELAS = telas;
