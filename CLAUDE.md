@@ -104,8 +104,16 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
 - Vale-transporte (tela RH › Vale-transporte, `pages/rh-vt.html`, estrutura da Drogarema): `vt_mes` (espelhada `VT_MES`, id `vt:mês:colab`), um registro
   por pessoa × MÊS DE USO (pago no último dia útil do mês anterior): recebe, valor/dia (cadastro; mudou = justificativa), dias (escala), desconto
   (regra 6% | valor | sem desconto, os dois com justificativa), status lancado/aguardando/recusado/nao_recebe. Diferença > 1 dia do mês anterior vai
-  ao gestor (aba Aprovação). Lançado = conta a pagar da unidade (4.03, `FOLHA.CAT.vt`, chave `vt:mês:unidade:n`), ajustada até ser paga; paga trava.
+  para a Fernanda (aba Aprovação; só quem tem `aprova_rh`). Lançado = conta a pagar da unidade (4.03, `FOLHA.CAT.vt`, chave `vt:mês:unidade:n`), ajustada até ser paga; paga trava.
   A folha desconta o 510 daqui (`FOLHA.descontoVT` → `registroVT`/`regraVT`); custo por colaborador usa o valor lançado. Rascunho no localStorage.
+- Aprovação do RH (pacote 1 da revisão pela Drogarema, 02/12/2026): quem APROVA é a Fernanda, pela marca da pessoa `usuarios.aprova_rh`
+  (liga-se só no Table Editor; `window.APROVA_RH` na casca; `pode_aprovar_rh()` no banco). A Michele faz o administrativo com a Sabrina
+  (perfil `rh`: Pessoas e RH menos Rescisão). `assets/js/aprovacao.js` (APR) é a peça comum: `souAprovador`, justificativa (`curta` mín. 10,
+  `fraca` + `dica` com exemplo), rascunho no localStorage (`APR.rascunho(chave)`), `FONTES` (cada tela que pede aprovação registra
+  `pendentes()`), `irPara`/`aoIrPara` (Abrir já no mês e na aba de aprovação). Tela RH › Aprovações do RH (`pages/rh-aprovacoes.html`),
+  regra `rh-aprovar` em Pendências/sino (vermelha para quem aprova). O banco barra decisão de quem não tem a marca (gatilho
+  `aprovacao_rh_proteger`: gravar `gestorEm` ou tirar de `aguardando` para `lancado`). Tela nova com aprovação: entrada em `APR.FONTES`
+  + `APR.VIGIAR` + gatilho `<tabela>_aprovacao` + `aprovacoes_rh` na regra de leitura da tabela.
 - Composição do produto (ficha técnica › produto): `produto_composicao` (mapa espelhado `PRODUTO_COMPOSICAO`, id = produto, `{ perda, comp }`).
   `produtoDoBanco` lê `comp`/`perda` por getter (mudou em outra tela, custo/CMV acompanham); edita-se no "Editar" do produto real.
 - PDV no banco: `caixas` e `vendas` (registro inteiro em `dados` jsonb, colunas de busca calculadas). `assets/js/caixas-banco.js`

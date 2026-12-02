@@ -34,12 +34,13 @@
     <div class="rolagem"><table class="tabela clicavel" id="tab"></table></div>
   </section>
   <p class="sub" style="margin-top:8px">Pessoa nova: crie o login no Supabase (Authentication › Users › Add user). Ela aparece aqui sozinha, <b>sem perfil</b>, e só entra nas telas depois que você escolher o perfil.
-    A Rescisão fica só com quem tem a marca de rescisão no banco (Fernanda e Alexandre), acima de qualquer perfil.</p>
+    A Rescisão fica só com quem tem a marca de rescisão no banco (Fernanda e Alexandre), acima de qualquer perfil.
+    Aprovar o RH (vale-transporte com diferença e, depois, adiantamento, 13º, faltas) só com a marca "Aprova RH" no banco (Fernanda).</p>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=26"></script>
+<script src="../assets/js/menu.js?v=27"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script>
@@ -48,7 +49,7 @@ const TODAS = (casca().MENU_COMPLETO || MENU).flatMap(m => m.itens ? m.itens.map
 const GRUPOS = [...new Set(TODAS.map(t => t.grupo))];
 const nomeTela = id => (TODAS.find(t => t.id === id) || {}).nome || id;
 const EXEMPLO = {
-  usuarios: [{ id: 'u1', nome: 'Gestor (exemplo)', email: 'gestor@exemplo', perfil: 'gestor', telas_extra: [], ativo: true, acesso_rescisao: true },
+  usuarios: [{ id: 'u1', nome: 'Gestor (exemplo)', email: 'gestor@exemplo', perfil: 'gestor', telas_extra: [], ativo: true, acesso_rescisao: true, aprova_rh: true },
              { id: 'u2', nome: 'Caixa Loja 1 (exemplo)', email: 'caixa1@exemplo', perfil: 'caixa', telas_extra: ['vendas_dia'], ativo: true },
              { id: 'u3', nome: 'Pessoa nova (exemplo)', email: 'nova@exemplo', perfil: null, telas_extra: [], ativo: true }],
   perfis: [{ codigo: 'gestor', nome: 'Gestor', descricao: 'Acesso total (menos Rescisão)', todas_telas: true, telas: [], ativo: true },
@@ -75,16 +76,18 @@ function desenhar() {
     ['Usuários ativos', usuarios.filter(u => u.ativo).length, `${usuarios.filter(u => !u.ativo).length} inativo(s)`],
     ['Sem perfil', semPerfil.length, semPerfil.length ? `<span class="desce">${semPerfil.map(u => esc(u.nome || u.email)).join(', ')}: não abrem nenhuma tela</span>` : '<span class="sobe">todos com perfil</span>'],
     ['Perfis', perfis.filter(p => p.ativo).length, perfis.map(p => esc(p.nome)).join(' · ')],
-    ['Rescisão', usuarios.filter(u => u.acesso_rescisao && u.ativo).length, 'marca no banco (Table Editor)']
+    ['Rescisão', usuarios.filter(u => u.acesso_rescisao && u.ativo).length, 'marca no banco (Table Editor)'],
+    ['Aprova RH', usuarios.filter(u => u.aprova_rh && u.ativo).length, esc(usuarios.filter(u => u.aprova_rh && u.ativo).map(u => u.nome || u.email).join(', ')) || '<span class="desce">ninguém: ligue a marca da Fernanda</span>']
   ].map(([t, v, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${v}</div><div class="kpi-ctx">${c}</div></div>`).join('');
   if (aba === 'usuarios') {
     const ls = usuarios.filter(u => casaBusca([u.nome, u.email, perfilDe(u.perfil)?.nome, ...(u.telas_extra || []).map(nomeTela)].join(' '), q));
-    $('tab').innerHTML = `<thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Telas avulsas</th><th>Rescisão</th><th>Situação</th></tr></thead><tbody>${ls.map(u => `
+    $('tab').innerHTML = `<thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Telas avulsas</th><th>Rescisão</th><th>Aprova RH</th><th>Situação</th></tr></thead><tbody>${ls.map(u => `
       <tr data-id="${esc(u.id)}" tabindex="0"${u.ativo ? '' : ' class="inativa"'}><td><b>${esc(u.nome || '—')}</b>${u.id === eu ? ' <small class="sub">(você)</small>' : ''}</td><td>${esc(u.email)}</td>
       <td>${u.perfil ? esc(perfilDe(u.perfil)?.nome || u.perfil) : '<span class="etiqueta perigo">sem perfil</span>'}</td>
       <td>${(u.telas_extra || []).length ? esc(u.telas_extra.map(nomeTela).join(', ')) : '<span class="sub">—</span>'}</td>
       <td>${u.acesso_rescisao ? '<span class="etiqueta destaque">sim</span>' : '<span class="sub">—</span>'}</td>
-      <td>${u.ativo ? '<span class="etiqueta completa">ativo</span>' : '<span class="etiqueta">inativo</span>'}</td></tr>`).join('') || '<tr><td colspan="6" class="vazio">Ninguém encontrado.</td></tr>'}</tbody>`;
+      <td>${u.aprova_rh ? '<span class="etiqueta destaque">sim</span>' : '<span class="sub">—</span>'}</td>
+      <td>${u.ativo ? '<span class="etiqueta completa">ativo</span>' : '<span class="etiqueta">inativo</span>'}</td></tr>`).join('') || '<tr><td colspan="7" class="vazio">Ninguém encontrado.</td></tr>'}</tbody>`;
   } else {
     const ls = perfis.filter(p => casaBusca([p.nome, p.codigo, p.descricao, ...telasDoPerfil(p).map(nomeTela)].join(' '), q));
     $('tab').innerHTML = `<thead><tr><th>Perfil</th><th>O que faz</th><th class="num">Telas</th><th class="num">Usuários</th><th>Situação</th></tr></thead><tbody>${ls.map(p => `
@@ -131,6 +134,7 @@ function editarUsuario(u) {
       <label class="c6">Perfil<select name="perfil" class="campo" ${proprio ? 'disabled title="Ninguém muda o próprio perfil"' : ''}><option value="">— sem perfil (não abre nenhuma tela) —</option>${perfis.filter(p => p.ativo || p.codigo === u.perfil).map(p => `<option value="${p.codigo}" ${p.codigo === u.perfil ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select></label>
       <label class="c3 marcar"><input name="ativo" type="checkbox" ${u.ativo ? 'checked' : ''} ${proprio ? 'disabled' : ''}> Ativo (pode entrar)</label>
       <label class="c3 marcar"><input type="checkbox" ${u.acesso_rescisao ? 'checked' : ''} disabled> Rescisão <small class="sub">(só no banco)</small></label>
+      <label class="c3 marcar"><input type="checkbox" ${u.aprova_rh ? 'checked' : ''} disabled> Aprova RH <small class="sub">(só no banco)</small></label>
     </div>
     <h3 style="font-size:13px;margin:10px 0 2px">Telas avulsas (somadas ao perfil, só para esta pessoa)</h3><div data-telas></div>`, async f => {
     const d = { nome: f.nome.value.trim() || null, telas_extra: marcadasEm(f) };
