@@ -61,7 +61,7 @@ async function iniciar() {
 let MINHAS_TELAS = ['*'];
 // Telas que leem salário, CPF e Pix do colaborador (as mesmas da regra colaboradores_perfil_ler no banco)
 const TELAS_DADOS_RH = ['colaboradores', 'escala_config', 'lancamentos', 'consumo_interno', 'adiantamento', 'holerites', 'holerites_contador',
-  'decimo', 'ferias', 'experiencia', 'rescisao', 'eventos_folha', 'custo_pessoal'];
+  'decimo', 'ferias', 'experiencia', 'rescisao', 'eventos_folha', 'custo_pessoal', 'vale_transporte'];
 // Rescisão e Auditoria: só com a marca acesso_rescisao (Alexandre e Fernanda), acima de qualquer perfil
 const podeAbrir = id => ['inicio', 'pendencias'].includes(id) || (['rescisao', 'auditoria'].includes(id) ? window.ACESSO_RESCISAO !== false : MINHAS_TELAS.includes('*') || MINHAS_TELAS.includes(id));
 // Pendências e sino: só o que a pessoa pode abrir (lido pelas abas)

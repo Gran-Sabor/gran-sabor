@@ -121,11 +121,27 @@ const FOLHA = (() => {
     let n = 0; for (let d = p.ini; d <= p.ult; d++) if (ESC.dia(c, isoDia(comp, d)).tipo === 'turno') n++;
     return n;
   }
-  // Vale-transporte (510): 6% do salário dos dias pagos, limitado ao custo do vale nos dias trabalhados. Uma conta só (folha, rescisão, custos).
-  function descontoVT(c, comp, salDias, ate) {
-    if (!(c.optanteVT || c.vt > 0) || !(salDias > 0)) return 0;
+  // Vale-transporte do mês de uso lançado na tela RH › Vale-transporte (recusado pelo gestor não vale)
+  function registroVT(c, comp) {
+    return typeof VT_MES === 'undefined' ? null : VT_MES.find(x => x.comp === comp && x.colab === c.id && x.status !== 'recusado') || null;
+  }
+  // Regra do desconto (510): 6% do salário dos dias pagos, limitado ao custo do vale (valor/dia × dias). Mesma conta na tela do VT.
+  function regraVT(c, salDias, valorDia, dias) {
+    if (!(salDias > 0)) return 0;
     const seis = c.salario / 30 * salDias * 0.06;
-    return r2(c.vt > 0 ? Math.min(seis, c.vt * diasTrabalhados(c, comp, ate)) : seis);
+    return r2(valorDia > 0 ? Math.min(seis, valorDia * dias) : seis);
+  }
+  // Desconto na folha (510). Com o vale lançado na tela do VT, manda o que está lá (não recebe = 0; sem desconto ou valor
+  // digitado, com justificativa). Sem o lançamento, a regra pelo cadastro. Uma conta só (folha, rescisão, custos, tela do VT).
+  function descontoVT(c, comp, salDias, ate) {
+    const r = registroVT(c, comp);
+    if (r) {
+      if (r.status === 'nao_recebe' || r.descontoTipo === 'isento') return 0;
+      if (r.descontoTipo === 'valor') return r2(Number(r.desconto) || 0);
+      return regraVT(c, salDias, Number(r.valorDia) || 0, ate ? Math.min(Number(r.dias) || 0, diasTrabalhados(c, comp, ate)) : Number(r.dias) || 0);
+    }
+    if (!(c.optanteVT || c.vt > 0)) return 0;
+    return regraVT(c, salDias, c.vt, c.vt > 0 ? diasTrabalhados(c, comp, ate) : 0);
   }
   const HORAS = [C.he50, C.he100, C.noturno];
 
@@ -227,7 +243,8 @@ const FOLHA = (() => {
     inss:         [/inss|previd/i, '4.05', 'INSS', '4.02'],
     ferias:       [/f[eé]rias/i, '4.07', 'Férias', '4.04'],
     decimo:       [/13|d[eé]cimo/i, '4.08', '13º salário', '4.04'],
-    irrf:         [/darf|federa|irrf|imposto de renda/i, '2.04', 'Tributos federais (DARF)', '2.01']
+    irrf:         [/darf|federa|irrf|imposto de renda/i, '2.04', 'Tributos federais (DARF)', '2.01'],
+    vt:           [/vale.?transporte/i, '4.03', 'Vale-transporte', '4.03']
   };
   // Evento do contador de cada tipo de conta (5.8): evento REVISADO com categoria manda; sem isso, a regra acima.
   const EVENTO_DA_CONTA = { salario: '001', adiantamento: '600', inss: '770', irrf: '780', ferias: '120', decimo: '111' };
@@ -389,5 +406,5 @@ const FOLHA = (() => {
   /* A escala (turno do dia, folgas, faltas) fica em escala.js */
   const somaDias = (iso, n) => { const d = new Date(iso + 'T12:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 
-  return { codigosEventos, fotoHolerite, recibo, imprimirRecibos, periodoNoMes, diasFeriasNoMes, diasTrabalhados, descontoVT, CAT, categoriaFolha, r2, PARAM, evento, calendario, diaUtilAte, diaAdiantamento, conta, real, criarContas, apagarContas, ajustarConta, adiantamentoPago, valorPago, inss, irrf, valorHora, valorLancamento, holerite, folha, adiantamentoDe, avos13, decimo, periodosFerias, calculoFerias, somaDias, diasNoMes };
+  return { codigosEventos, fotoHolerite, recibo, imprimirRecibos, periodoNoMes, diasFeriasNoMes, diasTrabalhados, descontoVT, registroVT, regraVT, CAT, categoriaFolha, r2, PARAM, evento, calendario, diaUtilAte, diaAdiantamento, conta, real, criarContas, apagarContas, ajustarConta, adiantamentoPago, valorPago, inss, irrf, valorHora, valorLancamento, holerite, folha, adiantamentoDe, avos13, decimo, periodosFerias, calculoFerias, somaDias, diasNoMes };
 })();
