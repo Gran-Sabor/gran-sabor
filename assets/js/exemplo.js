@@ -488,6 +488,9 @@ const FECHAMENTOS_FOLHA = dadoComum('FECHAMENTOS_FOLHA', () => []);
 const FOLHA_NO_BANCO = !!dadoComum('FOLHA_BANCO', () => false);
 
 /* ---------- 13º e férias ---------- */
+// Vale-transporte por pessoa e mês de uso (tela RH › Vale-transporte): { comp, colab, unidade, status: lancado|aguardando|recusado|nao_recebe,
+//   valorDia, dias, valor, justValorDia, motivo, descontoTipo: regra|valor|isento, desconto, descontoJust, vencimento, conta, gestorEm, gestorObs }
+const VT_MES = dadoComum('VT_MES', () => []);
 const PAGAMENTOS_13 = dadoComum('PAGAMENTOS_13', () => []);   // { colab, ano, parcela: 1|2, bruto, inss, irrf, liquido, pagoEm }
 const FERIAS = dadoComum('FERIAS', () => RH_DO_BANCO ? [] : [
   { id: 'f1', colab: 'c0202', aquisitivo: '2025-02-01', inicio: diasDaqui(-6), dias: 30, abono: false, pagoEm: diasDaqui(-8) },
