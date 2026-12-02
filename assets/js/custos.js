@@ -23,15 +23,27 @@ const CUSTO = (() => {
     return Array.from({ length: n }, (_, i) => `${comp}-${String(i + 1).padStart(2, '0')}`); };
 
   /* Dias do mês pela escala: trabalhados, previstos e cada tipo de ausência */
-  function diasEscala(c, comp) {
+  // ate (aaaa-mm-dd, opcional): conta só até esse dia (o realizado do mês corrente)
+  function diasEscala(c, comp, ate) {
     const t = { trabalhados: 0, faltas: 0, atestados: 0, abonadas: 0, ferias: 0, folgas: 0 };
     if (typeof ESC === 'undefined') return t;
     const p = FOLHA.periodoNoMes(c, comp); if (!p) return t;          // só os dias dentro do contrato (admissão até a saída) (5.9)
-    diasDoMes(comp).slice(p.ini - 1, p.ult).forEach(d => { const r = ESC.dia(c, d);
+    diasDoMes(comp).slice(p.ini - 1, p.ult).filter(d => !ate || d <= ate).forEach(d => { const r = ESC.dia(c, d);
       if (r.tipo === 'turno') t.trabalhados++; else if (r.tipo === 'falta') t.faltas++;
       else if (r.tipo === 'atestado') t.atestados++; else if (r.tipo === 'abonada') t.abonadas++;
       else if (r.tipo === 'ferias') t.ferias++; else if (r.tipo === 'folga') t.folgas++; });
     return t;
+  }
+
+  /* Dias trabalhados no mês (indicador): escala − faltas lançadas à mão. Mesma conta do custo por colaborador.
+     null = fora do contrato no mês. ate = até que dia contar (realizado). */
+  function dias(c, comp, ate) {
+    if (!FOLHA.periodoNoMes(c, comp)) return null;
+    const ds = diasEscala(c, comp, ate);
+    const faltasLanc = LANCAMENTOS.filter(l => l.comp === comp && l.colab === c.id && l.evento === COD_FOLHA.faltas).reduce((a, l) => a + Number(l.qtd || 0), 0);
+    const trabalhados = Math.max(0, ds.trabalhados - faltasLanc), faltas = ds.faltas + faltasLanc, pagas = ds.atestados + ds.abonadas;
+    return { c, trabalhados, faltas, atestados: ds.atestados, abonadas: ds.abonadas, ferias: ds.ferias, folgas: ds.folgas, previstos: trabalhados + faltas + pagas,
+      absenteismo: trabalhados + faltas + pagas ? (faltas + pagas) / (trabalhados + faltas + pagas) * 100 : 0 };
   }
 
   /* Custo de UM colaborador numa competência (AAAA-MM). null = fora do contrato no mês. */
@@ -100,5 +112,5 @@ const CUSTO = (() => {
     return Array.from({ length: n }, (_, i) => { const d = new Date(a, m - 1 - (n - 1 - i), 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; });
   }
 
-  return { REGIME, NOME_REGIME, PATRONAL, FGTS, regimeDe, diasEscala, mes, competencia, somar, meses };
+  return { REGIME, NOME_REGIME, PATRONAL, FGTS, regimeDe, diasEscala, dias, mes, competencia, somar, meses };
 })();

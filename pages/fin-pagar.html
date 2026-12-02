@@ -37,11 +37,11 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=23"></script>
+<script src="../assets/js/menu.js?v=24"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=19"></script>
-<script src="../assets/js/cadastro.js?v=9"></script>
+<script src="../assets/js/cadastro.js?v=10"></script>
 <script src="../assets/js/financeiro.js?v=5"></script>
 <script>
 /* Contas a pagar. Com o banco: lista da tabela contas_pagar (a mesma para todas as abas, ao vivo).
@@ -155,7 +155,7 @@ function baixar(c) {
       <label class="c4">Valor pago agora *<input name="valor" class="campo" inputmode="decimal" value="${numero(c.valor, 2)}"${parcialOk ? '' : ' readonly title="Conta gerada pela folha: paga-se o valor inteiro"'}></label>
       <label class="c4">Desconto obtido (R$)<input name="desc" class="campo" inputmode="decimal" value="0,00"></label>
       <label class="c4">Juros / multa (R$)<input name="juros" class="campo" inputmode="decimal" value="0,00" title="Entra numa conta separada, na categoria Juros bancários"></label>
-      <label class="c4">Forma<select name="forma" class="campo"><option>Pix</option><option>Boleto</option><option>Transferência</option><option>Dinheiro</option><option>Cartão</option><option>Débito automático</option></select></label>
+      <label class="c4">Forma<select name="forma" class="campo">${[...new Set([c.forma, 'Pix', 'Boleto', 'Transferência', 'Dinheiro', 'Cartão', 'Débito automático', 'FGTS', 'Guia', 'DARF'].filter(Boolean))].map(x => `<option${x === c.forma ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
       <label class="c6">Conta de saída *<select name="conta" class="campo">${REAL
         ? (kSaida.length > 1 ? '<option value="">Escolha a conta…</option>' : '') + kSaida.map(k => `<option value="${k.id}">${esc(k.apelido)}</option>`).join('')
         : EMPRESAS.map(e => `<option${e.id === c.empresa ? ' selected' : ''}>Banco · ${esc(e.nome)}</option>`).join('')}</select></label>

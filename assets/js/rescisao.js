@@ -183,7 +183,36 @@ const RESC = (() => {
   }
 
   // Registrar: relê o colaborador, refaz a conta e confere com o que a pessoa viu; depois grava tudo de uma vez
-  async function registrar(foto, op, obs = '') {
+  // Todas as contas a pagar de uma rescisão (líquido ou parcelas, FGTS, INSS, IRRF), na ordem do vencimento
+  const ehDa = (ch, id) => !!ch && (ch === `rescisao:${id}` || ch.startsWith(`rescisao-parc:${id}:`) || ['fgts', 'inss', 'irrf'].some(t => ch === `rescisao-${t}:${id}`));
+  function contas(r) {
+    const ls = REAL ? cb().lista('contas_pagar').filter(x => ehDa(x.chave_importacao, r.id) || [r.conta_pagar_id, r.conta_fgts_id].includes(x.id))
+        .map(x => ({ id: x.id, valor: Number(x.valor), pagoEm: x.pago_em, vencimento: x.vencimento, forma: x.forma || '', documento: x.documento || '', chave: x.chave_importacao || '' }))
+      : CONTAS_PAGAR.filter(x => ehDa(x.chave, r.id) || [r.conta_pagar_id, r.conta_fgts_id].includes(x.id))
+        .map(x => ({ id: x.id, valor: x.valor, pagoEm: x.pagoEm, vencimento: x.vencimento, forma: x.forma || '', documento: x.documento || '', chave: x.chave || '' }));
+    return ls.sort((a, b) => a.vencimento.localeCompare(b.vencimento));
+  }
+  // Parcelas do líquido (à vista = uma). Soma = líquido da conta de hoje.
+  const liquidoDe = r => contas(r).filter(x => x.chave === `rescisao:${r.id}` || x.chave.startsWith(`rescisao-parc:${r.id}:`) || (!x.chave && x.id === r.conta_pagar_id));
+  const FORMAS = ['Pix', 'Boleto', 'FGTS'];
+  // Divide o líquido em n parcelas mensais a partir do prazo (centavos na última)
+  function sugerirParcelas(liquido, n, primeiro, forma = 'Pix') {
+    const base = Math.floor(liquido / n * 100) / 100;
+    return Array.from({ length: n }, (_, i) => {
+      const d = new Date(primeiro + 'T12:00'), dia = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + i); d.setDate(Math.min(dia, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+      return { vencimento: d.toISOString().slice(0, 10), valor: i === n - 1 ? FOLHA.r2(liquido - base * (n - 1)) : base, forma };
+    });
+  }
+  function conferirParcelas(ps, liquido) {
+    if (!ps.length) return 'Informe ao menos uma parcela.';
+    if (ps.length > 24) return 'No máximo 24 parcelas.';
+    if (ps.some(p => !p.vencimento || !(p.valor > 0) || !FORMAS.includes(p.forma))) return 'Cada parcela precisa de vencimento, valor maior que zero e forma (Pix, Boleto ou FGTS).';
+    const soma = FOLHA.r2(ps.reduce((a, p) => a + p.valor, 0));
+    if (Math.abs(soma - liquido) > 0.009) return `As parcelas somam ${reais(soma)} e o líquido é ${reais(liquido)}: ajuste os valores.`;
+    return '';
+  }
+
+  async function registrar(foto, op, obs = '', parcelas = null) {
     const c = COLABORADORES.find(x => x.id === foto.c.id);
     const mudou = mudouDesde(foto.c, c, ['salario', 'admissao', 'situacao', 'dependentes', 'unidade', 'atualizado_em'], 'O cadastro do colaborador');
     if (mudou) return mudou;
@@ -193,6 +222,8 @@ const RESC = (() => {
     if (agora.liquido !== foto.liquido || agora.guiaFgts !== foto.guiaFgts)
       return `Os valores mudaram enquanto a janela estava aberta (líquido ${reais(foto.liquido)} → ${reais(agora.liquido)}). Nada foi gravado: confira e registre de novo.`;
     const fav = `Rescisão · ${c.nome}`;
+    const ps = parcelas && parcelas.length ? parcelas : [{ vencimento: agora.prazo, valor: agora.liquido, forma: '' }];
+    if (agora.liquido > 0 && parcelas && parcelas.length) { const e = conferirParcelas(ps, agora.liquido); if (e) return e; }
     if (REAL) {
       const cats = cb().lista('categorias_financeiras').filter(x => x.tipo === 'despesa' && x.ativo);
       const cat = cats.find(x => x.codigo === '4.10') || cats.find(x => /rescis/i.test(x.nome)) || cats.find(x => /sal[aá]rio|folha/i.test(x.nome)) || cats.find(x => /pessoal|folha/i.test(x.grupo)) || null;
@@ -204,19 +235,25 @@ const RESC = (() => {
       const { error } = await banco().rpc('registrar_rescisao', { p_colaborador: c.id, p_visto_em: c.atualizado_em, p_tipo: op.tipo, p_aviso: agora.op.aviso,
         p_data_aviso: op.dataAviso, p_data_saida: op.saida, p_saldo_fgts: agora.fgtsEstimado ? null : agora.saldoFgts, p_obs: obs.slice(0, 500),
         p_liquido: agora.liquido, p_guia_fgts: agora.guiaFgts, p_categoria: cat?.id || null, p_favorecido: fav, p_vencimento: agora.prazo,
-        p_inss: vInss, p_irrf: vIrrf, p_cat_fgts: catFgts?.id || null, p_cat_inss: catInss?.id || null, p_cat_irrf: catIrrf?.id || null });
+        p_inss: vInss, p_irrf: vIrrf, p_cat_fgts: catFgts?.id || null, p_cat_inss: catInss?.id || null, p_cat_irrf: catIrrf?.id || null,
+        p_parcelas: parcelas && parcelas.length ? ps.map(p => ({ vencimento: p.vencimento, valor: FOLHA.r2(p.valor), forma: p.forma })) : null });
       await cb().gravou('rescisoes', 'contas_pagar', 'colaboradores');
       if (error) return error.code === '23505' ? 'Alguém registrou a rescisão deste colaborador agora em outra tela.' : error.message;
       return '';
     }
     const id = 'rs' + Date.now(), un = c.unidade, base = { fornecedor: null, categoria: '4.01', unidade: un, empresa: UNIDADE_EMPRESA[un], centro: null, vencimento: agora.prazo, pagoEm: null, valorPago: null, forma: '', origem: 'folha' };
-    const cp = agora.liquido > 0 ? 'cr' + Date.now() : null, cf = agora.guiaFgts > 0 ? 'cg' + Date.now() : null;
-    if (cp) CONTAS_PAGAR.push({ ...base, id: cp, favorecido: fav, documento: 'Rescisão (TRCT)', valor: agora.liquido, obs: 'Líquido da rescisão. Gerado pela tela Rescisão.' });
-    if (cf) CONTAS_PAGAR.push({ ...base, id: cf, categoria: FOLHA.CAT.fgts[3], favorecido: 'FGTS rescisório', documento: 'Guia FGTS · rescisão', valor: agora.guiaFgts, obs: 'FGTS do mês, do aviso e do 13º + multa. ' + fav });
+    const cf = agora.guiaFgts > 0 ? 'cg' + Date.now() : null;
+    let cp = null;
+    if (agora.liquido > 0) ps.slice().sort((a, b) => a.vencimento.localeCompare(b.vencimento)).forEach((p, i, l) => {
+      const idc = 'cr' + Date.now() + '_' + i; if (!i) cp = idc;
+      CONTAS_PAGAR.push({ ...base, id: idc, favorecido: fav, documento: l.length > 1 ? `Rescisão (TRCT) ${i + 1}/${l.length}` : 'Rescisão (TRCT)', valor: FOLHA.r2(p.valor), vencimento: p.vencimento, forma: p.forma,
+        obs: l.length > 1 ? `Rescisão parcelada, parcela ${i + 1} de ${l.length} (${p.forma}). Gerado pela tela Rescisão.` : 'Líquido da rescisão. Gerado pela tela Rescisão.',
+        chave: l.length > 1 ? `rescisao-parc:${id}:${i + 1}` : `rescisao:${id}` }); });
+    if (cf) CONTAS_PAGAR.push({ ...base, id: cf, categoria: FOLHA.CAT.fgts[3], favorecido: 'FGTS rescisório', documento: 'Guia FGTS · rescisão', valor: agora.guiaFgts, forma: 'FGTS', obs: 'FGTS do mês, do aviso e do 13º + multa. ' + fav, chave: `rescisao-fgts:${id}` });
     const guia = (() => { const d = new Date(op.saida + 'T12:00'); d.setMonth(d.getMonth() + 1, 20); return d.toISOString().slice(0, 10); })();
     const vI = FOLHA.r2(agora.inss + agora.inss13), vR = FOLHA.r2(agora.irrf + agora.irrf13);
-    if (vI > 0) CONTAS_PAGAR.push({ ...base, id: 'ci' + Date.now(), categoria: FOLHA.CAT.inss[3], favorecido: 'Receita Federal (INSS)', documento: 'INSS · rescisão', valor: vI, vencimento: guia, obs: fav, chave: 'rescisao-inss:' + id });
-    if (vR > 0) CONTAS_PAGAR.push({ ...base, id: 'cd' + Date.now(), categoria: FOLHA.CAT.irrf[3], favorecido: 'Receita Federal (IRRF)', documento: 'IRRF · rescisão (DARF)', valor: vR, vencimento: guia, obs: fav, chave: 'rescisao-irrf:' + id });
+    if (vI > 0) CONTAS_PAGAR.push({ ...base, id: 'ci' + Date.now(), categoria: FOLHA.CAT.inss[3], favorecido: 'Receita Federal (INSS)', documento: 'INSS · rescisão', forma: 'Guia', valor: vI, vencimento: guia, obs: fav, chave: 'rescisao-inss:' + id });
+    if (vR > 0) CONTAS_PAGAR.push({ ...base, id: 'cd' + Date.now(), categoria: FOLHA.CAT.irrf[3], favorecido: 'Receita Federal (IRRF)', documento: 'IRRF · rescisão (DARF)', forma: 'DARF', valor: vR, vencimento: guia, obs: fav, chave: 'rescisao-irrf:' + id });
     memoria().push({ id, colaborador_id: c.id, tipo: op.tipo, aviso: agora.op.aviso, data_aviso: op.dataAviso, data_saida: op.saida,
       saldo_fgts: agora.fgtsEstimado ? null : agora.saldoFgts, conta_pagar_id: cp, conta_fgts_id: cf, obs, criado_em: new Date().toISOString(), atualizado_em: new Date().toISOString() });
     Object.assign(c, { situacao: 'desligado', demissao: op.saida, ativo: false, atualizado_em: new Date().toISOString() });
@@ -226,14 +263,14 @@ const RESC = (() => {
   async function desfazer(foto) {
     const r = lista().find(x => x.id === foto.id);
     if (!r || r.atualizado_em !== foto.atualizado_em) return 'Esta rescisão mudou em outra tela. Nada foi desfeito: confira.';
-    if ([r.conta_pagar_id, r.conta_fgts_id].some(id => conta(id)?.pagoEm)) return 'Uma das contas desta rescisão já foi paga. Não dá para desfazer: a diferença vira acerto.';
+    if (contas(r).some(x => x.pagoEm)) return 'Uma das contas desta rescisão já foi paga. Não dá para desfazer: a diferença vira acerto.';
     if (REAL) {
       const { error } = await banco().rpc('desfazer_rescisao', { p_id: r.id, p_visto_em: r.atualizado_em });
       await cb().gravou('rescisoes', 'contas_pagar', 'colaboradores');
       return error ? error.message : '';
     }
     for (let i = CONTAS_PAGAR.length - 1; i >= 0; i--) { const x = CONTAS_PAGAR[i];
-      if ([r.conta_pagar_id, r.conta_fgts_id].includes(x.id) || [`rescisao-inss:${r.id}`, `rescisao-irrf:${r.id}`].includes(x.chave)) CONTAS_PAGAR.splice(i, 1); }
+      if ([r.conta_pagar_id, r.conta_fgts_id].includes(x.id) || ehDa(x.chave, r.id)) CONTAS_PAGAR.splice(i, 1); }
     const c = COLABORADORES.find(x => x.id === r.colaborador_id);
     if (c) Object.assign(c, { situacao: 'ativo', demissao: '', ativo: true, atualizado_em: new Date().toISOString() });
     memoria().splice(memoria().indexOf(r), 1);
@@ -241,5 +278,5 @@ const RESC = (() => {
     return '';
   }
 
-  return { REAL, TIPOS, AVISOS, avisosDo, avisoDias, calcular, tempoCasa, emExperiencia, lista, garantir, opDe, conta, registrar, desfazer, somaDias };
+  return { REAL, TIPOS, AVISOS, avisosDo, avisoDias, calcular, tempoCasa, emExperiencia, lista, garantir, opDe, conta, contas, liquidoDe, FORMAS, sugerirParcelas, conferirParcelas, registrar, desfazer, somaDias };
 })();
