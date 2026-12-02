@@ -11,8 +11,6 @@
 <div class="tela">
   <div class="tela-cab"><h1>Contas a pagar</h1><span class="sub">Por vencimento · cada conta tem empresa, unidade, centro de custo e categoria</span>
     <div class="dir"><span class="etiqueta exemplo" id="etqExemplo" title="Dados fictícios: nada é gravado">exemplo</span>
-      <button type="button" class="btn oculto" id="btnImportar" title="Planilha do fluxo de caixa (uma aba por loja): pagamentos e recebimentos">Importar fluxo de caixa</button>
-      <input type="file" id="arqImportar" accept=".xlsx,.xls" class="oculto">
       <button type="button" class="btn" id="btnExportar">Exportar</button>
       <button type="button" class="btn btn-pri" id="btnNovo">+ Nova conta</button></div></div>
   <div id="filtros"></div>
@@ -42,7 +40,7 @@
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/cadastro.js?v=11"></script>
-<script src="../assets/js/financeiro.js?v=5"></script>
+<script src="../assets/js/financeiro.js?v=6"></script>
 <script>
 /* Contas a pagar. Com o banco: lista da tabela contas_pagar (a mesma para todas as abas, ao vivo).
    Sem o banco: dados de exemplo. A tela nunca guarda cópia: a lista é refeita da origem a cada desenho. */
@@ -110,7 +108,7 @@ function desenhar() {
 
   const v = filtradas(todas), mostra = v.slice(0, LIMITE);
   $('contagem').textContent = `${numero(v.length)} conta(s) · ${reais(v.reduce((a, c) => a + (c.pagoEm ? c.valorPago : c.valor), 0))}`;
-  const vazio = lendo ? 'Lendo o banco…' : REAL && !todas.length ? 'Nenhuma conta no banco ainda. Clique em <b>Importar fluxo de caixa</b> ou em <b>+ Nova conta</b>.' : 'Nenhuma conta com esses filtros.';
+  const vazio = lendo ? 'Lendo o banco…' : REAL && !todas.length ? 'Nenhuma conta no banco ainda. Clique em <b>+ Nova conta</b>.' : 'Nenhuma conta com esses filtros.';
   $('tab').innerHTML = `<thead><tr><th>Vencimento</th><th>Favorecido · documento</th><th>Categoria</th><th>Empresa · unidade</th><th class="num">Valor</th><th>Situação</th><th></th></tr></thead>
   <tbody>${mostra.map(c => `<tr data-id="${c.id}" tabindex="0">
     <td class="mono">${dataBR(c.vencimento + 'T12:00')}</td><td>${nomeFav(c)}<small class="sub"> ${esc(c.documento)}</small></td>
@@ -361,25 +359,9 @@ function nova(c) {
 const lerRateio = f => [...f.querySelectorAll('#rtLinhas tr')].map(tr => ({ unidade: tr.querySelector('[data-rt=unidade]').value,
   categoria: tr.querySelector('[data-rt=categoria]').value, valor: FIN.centavos(n(tr.querySelector('[data-rt=valor]').value)) }));
 
-/* Contas que saem do formulário "Nova conta": única, parcelada (divide o valor; a última leva os centavos)
-   ou repete todo mês (valor cheio). Vencimento avança mês a mês (dia 31 vira o último dia do mês).
-   Competência: a do formulário (já vem igual ao mês do vencimento) e avança junto com o vencimento;
-   só a parcelada pode ficar toda num mês ("Todas no mês da competência", compra parcelada). */
-function plano(f) {
-  const t = f.tipo.value, q = t === 'unica' ? 1 : Math.min(60, Math.max(1, Math.floor(+f.qtd.value) || 1));
-  const valor = FIN.centavos(n(f.valor.value)) || 0, venc = f.vencimento.value;
-  if (!venc) return [];
-  const comp0 = (f.competencia?.value || venc.slice(0, 7)) + '-01', junto = t === 'parcelada' && f.compModo?.value === 'compra';
-  const parc = FIN.centavos(valor / q), out = [];
-  for (let i = 0; i < q; i++) {
-    const competencia = junto ? comp0 : FIN.somaMeses(comp0, i);
-    out.push({ vencimento: FIN.somaMeses(venc, i), competencia,
-      valor: t === 'repete' ? valor : (i === q - 1 ? FIN.centavos(valor - parc * (q - 1)) : parc),
-      // repete: o documento leva o mês de referência (água 12/2026); parcelada: 1/12, 2/12…
-      sufixo: t === 'parcelada' ? ` ${i + 1}/${q}` : t === 'repete' ? ` ${competencia.slice(5, 7)}/${competencia.slice(0, 4)}` : '' });
-  }
-  return out;
-}
+// Contas que saem do formulário "Nova conta": regra única em FIN.plano (a mesma de Contas a receber)
+const plano = f => FIN.plano({ tipo: f.tipo.value, qtd: f.qtd.value, valor: n(f.valor.value), vencimento: f.vencimento.value,
+  competencia: f.competencia?.value, compModo: f.compModo?.value });
 
 const acharConta = id => contas().find(x => x.id === id);
 $('btnNovo').onclick = () => nova();
@@ -389,8 +371,6 @@ $('tab').addEventListener('click', e => { const tr = e.target.closest('tr[data-i
 $('tab').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.closest('tr[data-id]')?.click(); });
 $('btnExportar').onclick = () => exportarCSV('contas-a-pagar', ['Vencimento', 'Favorecido', 'Documento', 'Categoria', REAL ? 'Grupo' : 'Centro de custo', 'Empresa', 'Unidade', 'Valor', 'Situação', 'Pago em', 'Valor pago'],
   filtradas().map(c => [dataBR(c.vencimento + 'T12:00'), c.favorecido, c.documento, nomeCat(c.categoria), REAL ? grupoCat(c.categoria) : nomeCentro(c.centro), nomeEmpresa(c.empresa), nomeUnidade(c.unidade), numero(c.valor, 2), situacao(c), c.pagoEm ? dataBR(c.pagoEm + 'T12:00') : '', c.valorPago != null ? numero(c.valorPago, 2) : '']));
-$('btnImportar').onclick = () => $('arqImportar').click();
-$('arqImportar').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) FIN.importarFluxo(f, msg => { $('avisoBanco').innerHTML = `<div class="aviso">${msg} Veja a aba <b>Pagas</b> (o período começa no mês atual: mude as datas para ver o ano).</div>`; desenhar(); }); };
 // Conta nova vinda do XML, baixa feita em outra aba ou por outra pessoa (banco ao vivo): a lista se atualiza sozinha
 vigiarDados(['contas_pagar', 'categorias', 'categorias_financeiras', 'contas_bancarias', 'unidades', 'centros', 'fornecedores', 'extrato_lancamentos', 'estornos_baixa'], desenhar);
 ['fCat', 'fOrigem'].forEach(id => $(id).onchange = desenhar); $('fFav').oninput = desenhar;
@@ -399,7 +379,7 @@ vigiarDados(['contas_pagar', 'categorias', 'categorias_financeiras', 'contas_ban
   REAL = await FIN.usar();
   if (REAL) {
     janela.nota = 'Grava no banco';
-    $('etqExemplo').classList.add('oculto'); $('btnImportar').classList.remove('oculto');
+    $('etqExemplo').classList.add('oculto');
     $('kpis').innerHTML = '<div class="kpi"><div class="kpi-tit">Lendo o banco…</div></div>';
     lendo = true;
     try { await FIN.garantir('contas_pagar', 'extrato_lancamentos', 'estornos_baixa'); }
