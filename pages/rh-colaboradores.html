@@ -15,10 +15,10 @@
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
-<script src="../assets/js/folha.js?v=8"></script>
+<script src="../assets/js/folha.js?v=9"></script>
 <script src="../assets/js/escala.js?v=6"></script>
 <script src="../assets/js/cadastro.js?v=13"></script>
-<script src="../assets/js/prazos-rh.js?v=5"></script>
+<script src="../assets/js/prazos-rh.js?v=6"></script>
 <script>
 /* Colaboradores: a empresa (CNPJ) que registra vem da unidade. Salário, VT e dependentes alimentam direto a folha,
    o adiantamento, o 13º, as férias e a escala. Com o banco, grava na tabela colaboradores e todas as abas veem na hora.
@@ -36,9 +36,18 @@ const linhaBanco = d => ({ nome: d.nome, matricula: d.matricula, cpf: d.cpf || n
   salario: d.salario, vt: d.vt || 0, optante_vt: !!d.optanteVT, dependentes: d.dependentes || 0, turno: d.turno, situacao: d.situacao, pix: d.pix || '',
   // matrícula no contador e CNPJ de quem registra: só depois que a migração dos holerites do contador chegou ao banco
   ...(COM_CONTADOR() ? { matricula_contador: d.matriculaContador || null, empresa_cnpj: String(d.empresaCnpj || '').replace(/\D/g, '') || null } : {}),
+  ...(COM_RATEIO() ? { rateio: d.rateio ? d.rateio.map(x => ({ unidade_id: ESC.unId(x.unidade), pct: x.pct })) : null } : {}),
   ...(COM_FOLHA() ? { filhos_salario_familia: d.filhosSF || 0, cargo_confianca: !!d.cargoConfianca, quebra_caixa: d.quebraCaixa || 0 } : {}),
   ...(COM_ENTRADA() ? { data_entrada: d.dataEntrada || null } : {}),
   ...(COM_CAMPOS_RH() ? { pis: String(d.pis || '').replace(/\D/g, '') || null, cbo: String(d.cbo || '').trim() || null, nascimento: d.nascimento || null, banco: (d.banco || '').trim() } : {}) });
+// Rateio entre unidades (pedido da Fernanda, 02/12/2026): quem trabalha para as três lojas tem a divisão em % no cadastro.
+// A conta a pagar do salário continua uma só (um pagamento); ela nasce rateada e os relatórios mostram a parte de cada loja.
+const COM_RATEIO = () => !REAL || COLABORADORES.some(c => c.temRateio);
+const UN_RATEIO = () => UNIDADES.filter(u => u.id !== 'todas');
+// o formulário mostra um campo de % por unidade (rat_loja1...), montado a partir de c.rateio
+const camposRateio = () => COLABORADORES.forEach(c => UN_RATEIO().forEach(u => { const x = (c.rateio || []).find(p => p.unidade === u.id); c['rat_' + u.id] = x ? x.pct : null; }));
+camposRateio();
+const textoRateio = c => (c.rateio || []).map(p => `${nomeUnidade(p.unidade)} ${numero(p.pct, 2)}%`).join(' · ');
 // Data de entrada (02/12/2026): só depois que a migração chegou ao banco
 const COM_ENTRADA = () => !REAL || COLABORADORES.some(c => c.temEntrada);
 const br = iso => iso ? dataBR(String(iso).slice(0, 10) + 'T12:00') : '—';
@@ -80,7 +89,8 @@ montarCadastro({
          { nome: 'Desligados', filtro: l => l.situacao === 'desligado' }, { nome: 'Todos', filtro: () => true }],
   colunas: [
     { campo: 'matricula', titulo: 'Matr.', fmt: v => `<span class="mono">${esc(v)}</span>` },
-    { campo: 'nome', titulo: 'Nome', fmt: v => `<b>${esc(v)}</b>` },
+    { campo: 'nome', titulo: 'Nome', fmt: (v, l) => `<b>${esc(v)}</b>${l.rateio ? ` <span class="etiqueta" title="Rateio: ${esc(textoRateio(l))}">rateio</span>` : ''}`,
+      busca: l => l.nome + (l.rateio ? ' rateio rateado ' + textoRateio(l) : ''), csv: l => l.nome + (l.rateio ? ` (rateio ${textoRateio(l)})` : '') },
     { campo: 'cargo', titulo: 'Cargo', fmt: v => esc(nomeCargo(v)), busca: l => nomeCargo(l.cargo) + ' ' + (l.matriculaContador || '') + ' ' + (l.empresaCnpj || '') },
     { campo: 'admissao', titulo: 'Registro', fmt: (v, l) => (l.semAdmissao ? '<span class="etiqueta pendente">não informado</span>' : `${dataBR(v + 'T12:00')} <small class="sub">${tempoCasa(v)}</small>`)
         + (l.dataEntrada && l.dataEntrada !== l.admissao ? `<br><small class="sub">entrada ${br(l.dataEntrada)}</small>` : '') + (l.demissao ? `<br><small class="sub">saída ${br(l.demissao)}</small>` : ''),
@@ -136,6 +146,7 @@ montarCadastro({
     // Desligar só pela Rescisão; férias só pela tela Férias (5.12). Aqui: ativo ou afastado.
     { campo: 'situacao', titulo: 'Situação', tipo: 'select', opcoes: item => item.situacao === 'desligado' ? [['desligado', 'desligado (pela Rescisão)']]
       : [['ativo', 'ativo'], ['afastado', 'afastado'], ...(item.situacao === 'ferias' ? [['ferias', 'em férias (antigo)']] : [])], larg: 'c4', secao: 'Benefícios' },
+    ...(COM_RATEIO() ? UN_RATEIO().map(u => ({ campo: 'rat_' + u.id, titulo: `${u.nome} (%)`, tipo: 'dinheiro', larg: 'c3', dica: 'em branco = 0', secao: 'Rateio entre unidades · só para quem trabalha para mais de uma' })) : []),
     ...(COM_CONTADOR() ? [
       { campo: 'empresaCnpj', titulo: 'CNPJ da empresa que registra', tipo: 'doc', larg: 'c6', max: 18, dica: 'vem do holerite do contador', secao: 'Contador' },
       { campo: 'matriculaContador', titulo: 'Matrícula no contador', larg: 'c4', max: 10, dica: 'ex.: 000092', secao: 'Contador' }] : [])
@@ -166,6 +177,14 @@ montarCadastro({
     if (d.cbo && !/^\d{4}-?\d{2}$/.test(String(d.cbo).trim())) return 'CBO no formato 0000-00 (ou deixe em branco).';
     if (item.situacao !== 'desligado' && d.situacao === 'desligado') return 'Para desligar, use a tela Rescisão.';
     if (item.situacao === 'desligado' && d.situacao !== 'desligado') return 'Para religar, desfaça a rescisão na tela Rescisão.';
+    if (COM_RATEIO()) {
+      const ps = UN_RATEIO().map(u => ({ unidade: u.id, pct: Math.round((d['rat_' + u.id] || 0) * 100) / 100 })).filter(p => p.pct);
+      if (ps.some(p => p.pct < 0)) return 'Rateio: percentual não pode ser negativo.';
+      if (ps.length === 1) return 'Rateio: informe pelo menos duas unidades (ou deixe todas em branco se a pessoa não é rateada).';
+      const soma = ps.reduce((a, p) => a + p.pct, 0);
+      if (ps.length && Math.abs(soma - 100) > 0.01) return `Rateio: os percentuais precisam somar 100% (somam ${numero(soma, 2)}%). Ex.: 33,34 + 33,33 + 33,33.`;
+      d.rateio = ps.length ? ps : null;
+    }
     if (d.vt > 0) d.optanteVT = true;   // 5.6: informou o valor por dia = optante (era a causa do VT que não descontava)
     d.empresa = (d.empresaCnpj && Object.values(UNIDADE_EMPRESA).includes(String(d.empresaCnpj).replace(/\D/g, '').slice(0, 8))) ? String(d.empresaCnpj).replace(/\D/g, '').slice(0, 8) : UNIDADE_EMPRESA[d.unidade]; d.ativo = d.situacao !== 'desligado'; d.matricula = d.matricula || item.matricula; d.dependentes = d.dependentes || 0; d.vt = d.vt || 0; d.filhosSF = d.filhosSF || 0; d.quebraCaixa = d.quebraCaixa || 0;
     return '';
@@ -185,7 +204,7 @@ montarCadastro({
     return e ? 'O cadastro foi gravado, mas a jornada não: ' + e : '';
   } : null,
   depoisSalvar: REAL ? null : (d, id) => salvarJornada(id, d),
-  rodapeForm: () => 'A empresa da folha é a do CNPJ que registra (sem ele, a da unidade). Desligar: tela Rescisão. Mudou o salário? Holerite, adiantamento, 13º e férias recalculam sozinhos. Jornada e folga valem para a Escala (o mesmo dado da Configuração da escala). Experiência: 45 + 45 dias contados da data de registro.'
+  rodapeForm: () => 'A empresa da folha é a do CNPJ que registra (sem ele, a da unidade). Desligar: tela Rescisão. Mudou o salário? Holerite, adiantamento, 13º e férias recalculam sozinhos. Rateio: a conta a pagar continua uma só (um pagamento), dividida entre as lojas nos relatórios. Jornada e folga valem para a Escala (o mesmo dado da Configuração da escala). Experiência: 45 + 45 dias contados da data de registro.'
 });
 /* ---------- Jornada e folga: moram em escala_padrao (a mesma da Configuração da escala) ---------- */
 let fotoPadrao = null;
@@ -225,7 +244,7 @@ function caixaPrazos(c) {
     <div class="form-nota">Experiência: 45 + 45 dias contados da data de registro. Decida em <a href="#" data-abrir="experiencia">Contrato de experiência</a>; programe em <a href="#" data-abrir="ferias">Férias</a>.</div>`, 'Entendi', () => '');
 })();
 
-if (REAL) vigiarDados(['colaboradores'], () => COLABORADORES.forEach(c => c.admissaoInformada = c.semAdmissao ? '' : c.admissao));
+if (REAL) vigiarDados(['colaboradores', 'unidades', 'ferias', 'escala_turnos', 'feriados'], () => { COLABORADORES.forEach(c => c.admissaoInformada = c.semAdmissao ? '' : c.admissao); camposRateio(); });
 if (REAL) janela.nota = 'Grava no banco';
 
 /* ---------- Importar planilha (folha do mês, planilha do contador...) ---------- */

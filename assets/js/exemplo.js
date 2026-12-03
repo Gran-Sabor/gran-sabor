@@ -453,7 +453,9 @@ const COLABORADORES = dadoComum('COLABORADORES', () => RH_DO_BANCO ? [] : [
   ['0503', 'Sabrina Lopes Vieira',  'comprador',   'escritorio', '2022-05-09', 3150, 10.6, 1, 'C', 'ativo']
 ].map(([matricula, nome, cargo, unidade, admissao, salario, vt, dependentes, turno, situacao]) => ({
   id: 'c' + matricula, matricula, nome, cargo, unidade, empresa: UNIDADE_EMPRESA[unidade], admissao, salario, vt, optanteVT: vt > 0, dependentes, turno, situacao,
-  jornada: '44h semanais', pix: '', ativo: situacao !== 'desligado' })));
+  jornada: '44h semanais', pix: '', ativo: situacao !== 'desligado',
+  // exemplo de quem trabalha para as três lojas: rateio no cadastro (a conta do salário nasce dividida)
+  rateio: matricula === '0502' ? [{ unidade: 'loja1', pct: 33.34 }, { unidade: 'loja2', pct: 33.33 }, { unidade: 'loja3', pct: 33.33 }] : null })));
 const colab = id => COLABORADORES.find(c => c.id === id) || { nome: id, salario: 0 };
 
 /* ---------- Lançamentos do mês (horas extras, faltas, consumo...) ---------- */

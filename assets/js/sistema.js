@@ -184,7 +184,9 @@ async function carregarProdutos() {
 // sem CNPJ no cadastro, vale a empresa da unidade onde trabalha.
 const empresaDoColaborador = (r, cod) => { const raiz = (r.empresa_cnpj || '').slice(0, 8);
   return raiz && Object.values(UNIDADE_EMPRESA).includes(raiz) ? raiz : UNIDADE_EMPRESA[cod] || ''; };
-const colaboradorDoBanco = (r, cod) => ({ id: r.id, matricula: r.matricula, nome: r.nome, cpf: r.cpf || '', cargo: r.cargo, unidade: cod,
+// Rateio entre unidades (cadastro): [{ unidade (código), pct }]; null = tudo na unidade da pessoa
+const rateioDoBanco = (r, codDe) => Array.isArray(r.rateio) && r.rateio.length ? r.rateio.map(x => ({ unidade: codDe[x.unidade_id] || '', pct: Number(x.pct) || 0 })).filter(x => x.unidade) : null;
+const colaboradorDoBanco = (r, cod, codDe = {}) => ({ rateio: rateioDoBanco(r, codDe), temRateio: 'rateio' in r, id: r.id, matricula: r.matricula, nome: r.nome, cpf: r.cpf || '', cargo: r.cargo, unidade: cod,
   empresa: empresaDoColaborador(r, cod), empresaDaUnidade: UNIDADE_EMPRESA[cod] || '', pis: r.pis || '', cbo: r.cbo || '', nascimento: r.nascimento || '', banco: r.banco || '', admissao: r.admissao || '2000-01-01', semAdmissao: !r.admissao, dataEntrada: r.data_entrada || '', temEntrada: 'data_entrada' in r, aniversario: r.aniversario || '',
   demissao: r.demissao || '', salario: Number(r.salario || 0), vt: Number(r.vt || 0), optanteVT: !!r.optante_vt, dependentes: r.dependentes || 0,
   turno: r.turno, situacao: r.situacao, pix: r.pix || '', matriculaContador: r.matricula_contador || '', empresaCnpj: r.empresa_cnpj || '', temContador: 'matricula_contador' in r, filhosSF: r.filhos_salario_familia || 0, cargoConfianca: !!r.cargo_confianca, quebraCaixa: Number(r.quebra_caixa || 0), temFolhaContador: 'cargo_confianca' in r, temCamposRH: 'pis' in r, jornada: '44h semanais', ativo: r.situacao !== 'desligado', atualizado_em: r.atualizado_em, doBanco: true });
@@ -198,7 +200,7 @@ function montarRH() {
   const g = raizDados();
   const L = t => dadosBanco.lista(t);
   const cod = Object.fromEntries(L('unidades').map(u => [u.id, u.codigo]));
-  const cs = L('colaboradores').map(r => colaboradorDoBanco(r, cod[r.unidade_id]));
+  const cs = L('colaboradores').map(r => colaboradorDoBanco(r, cod[r.unidade_id], cod));
   (g.COLABORADORES ||= []).splice(0, g.COLABORADORES.length, ...cs);
   const tur = g.TURNOS || (g.TURNOS = {}); Object.keys(tur).forEach(k => delete tur[k]);
   L('escala_turnos').filter(t => t.ativo).forEach(t => tur[t.codigo] = [t.nome, `${t.entrada.slice(0, 5)}–${t.saida.slice(0, 5)}`]);

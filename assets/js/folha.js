@@ -190,6 +190,20 @@ const FOLHA = (() => {
     const bruto = r2(soma('provento')), descontos = r2(soma('desconto'));
     return { colab: c, comp, itens, dias, diasFerias, salDias, bruto, descontos, liquido: r2(bruto - descontos), fgts: r2(baseFgts * 0.08), baseInss, baseFgts, baseIr, inss: vInss, irrf: r2(vIr), adiantamento: r2(adi) };
   }
+  /* ---------- Rateio do colaborador entre unidades (cadastro: c.rateio = [{ unidade, pct }]) ----------
+     A conta a pagar continua uma só (um pagamento, o total vai para o fluxo); ela leva o rateio e os relatórios
+     (DRE, CMV, Contas a pagar por loja) mostram só a parte de cada unidade. */
+  // Partes do valor de uma pessoa: [{ unidade, valor }]; sem rateio, tudo na unidade dela. A última parte leva os centavos.
+  function partesColab(c, valor) {
+    const rt = c && Array.isArray(c.rateio) && c.rateio.length ? c.rateio : null;
+    if (!rt) return [{ unidade: c.unidade, valor: r2(valor) }];
+    const soma = rt.reduce((a, x) => a + (Number(x.pct) || 0), 0) || 100; let acum = 0;
+    return rt.map((x, i) => { const v = i === rt.length - 1 ? r2(valor - acum) : r2(valor * (Number(x.pct) || 0) / soma); acum = r2(acum + v); return { unidade: x.unidade, valor: v }; });
+  }
+  const somarPartes = (alvo, ps) => { ps.forEach(p => alvo[p.unidade] = r2((alvo[p.unidade] || 0) + p.valor)); return alvo; };
+  // Partes de várias pessoas juntas (conta da unidade): { unidade: valor }
+  const partesPessoas = pessoas => pessoas.reduce((a, x) => somarPartes(a, partesColab(x.c, x.valor || 0)), {});
+
   /* Folha inteira de uma competência, com totais por empresa (os 3 CNPJs sempre separados) */
   function folha(comp, filtro = () => true) {
     // Desligado entra só nos meses em que ainda tinha contrato (até a demissão); depois some (5.9)
@@ -199,10 +213,14 @@ const FOLHA = (() => {
     const somar = (t, h) => { t.bruto += h.bruto; t.descontos += h.descontos; t.liquido += h.liquido; t.inss += h.inss || 0; t.fgts += h.fgts; t.irrf += h.irrf || 0; t.pessoas++; };
     EMPRESAS.forEach(e => porEmpresa[e.id] = zero());
     // Por unidade (4.11): o custo de cada loja/central/escritório fica na unidade de cada pessoa, não na do primeiro da lista
+    // partesUn[unidade][liquido|inss|fgts|irrf] = { unidade de custo: valor } (rateio do cadastro): a conta da unidade nasce rateada
+    const partesUn = {};
     hs.forEach(h => { const t = porEmpresa[h.colab.empresa]; if (!t) return; somar(t, h);
-      const u = porUnidade[h.colab.unidade] ||= { ...zero(), empresa: h.colab.empresa }; somar(u, h); });
+      const u = porUnidade[h.colab.unidade] ||= { ...zero(), empresa: h.colab.empresa }; somar(u, h);
+      const pu = partesUn[h.colab.unidade] ||= {};
+      ['liquido', 'inss', 'fgts', 'irrf'].forEach(k => somarPartes(pu[k] ||= {}, partesColab(h.colab, h[k] || 0))); });
     [...Object.values(porEmpresa), ...Object.values(porUnidade)].forEach(t => Object.keys(t).forEach(k => { if (k !== 'empresa') t[k] = r2(t[k]); }));
-    return { comp, holerites: hs, porEmpresa, porUnidade };
+    return { comp, holerites: hs, porEmpresa, porUnidade, partesUn };
   }
 
   /* ---------- Contas a pagar da folha (adiantamento, salários, INSS, FGTS) ----------
@@ -212,8 +230,10 @@ const FOLHA = (() => {
     if (!id) return null;
     if (real()) { const x = cb().lista('contas_pagar').find(y => y.id === id);
       if (!x) return null; const un = (cb().lista('unidades').find(u => u.id === x.unidade_id) || {}).codigo;
-      return { id, valor: Number(x.valor), pagoEm: x.pago_em, documento: x.documento, unidade: un, empresa: UNIDADE_EMPRESA[un], atualizado_em: x.atualizado_em }; }
-    const x = CONTAS_PAGAR.find(y => y.id === id); return x ? { ...x } : null;
+      // conta rateada: unidade_id = a maior parte; a unidade da folha que gerou a conta fica na chave (folha:comp:unidade:tipo)
+      const daChave = /^folha:[^:]+:([^:]+):/.exec(x.chave_importacao || '');
+      return { id, valor: Number(x.valor), pagoEm: x.pago_em, documento: x.documento, unidade: un, unidadeFolha: daChave ? daChave[1] : un, empresa: UNIDADE_EMPRESA[un], atualizado_em: x.atualizado_em }; }
+    const x = CONTAS_PAGAR.find(y => y.id === id); return x ? { ...x, unidadeFolha: x.unidade } : null;
   }
   /* Adiantamento pago = o registro diz que foi pago OU a conta dele foi paga no contas a pagar (uma fonte só) */
   function adiantamentoPago(a) { return a.pagoEm || (conta(a.conta) || {}).pagoEm || null; }
@@ -231,7 +251,9 @@ const FOLHA = (() => {
   }
   const valorPago = a => r2(a.valor + (a.arred || 0));
 
-  /* Gera contas a pagar da folha. itens: [{ chave, tipo: 'salario'|'inss'|'fgts', favorecido, documento, unidade, valor, vencimento, obs }]
+  /* Gera contas a pagar da folha. itens: [{ chave, tipo: 'salario'|'inss'|'fgts', favorecido, documento, unidade, valor, vencimento, obs, partes? }]
+     partes = { unidade: valor } (rateio do cadastro do colaborador, de partesPessoas/partesColab): com mais de uma unidade,
+     a conta nasce com rateio (mesma categoria; soma = valor da conta, a maior parte leva os centavos).
      chave fixa (ex.: adiantamento:2026-11:emp1): gerar duas vezes, em dois computadores, não duplica.
      Devolve { ids } ou { erro }. Categoria financeira obrigatória: sem ela, nada é gerado. */
   // Categoria de cada conta da folha (revisão 4.2: "triangulação" evento → conta → categoria). Código do plano da DRE
@@ -255,12 +277,29 @@ const FOLHA = (() => {
     return cats.find(k => k.codigo === cod && re.test(k.nome)) || cats.find(k => re.test(k.nome)) || null;
   }
   const banco = () => (typeof db !== 'undefined' ? db : null);
+  // { unidade: valor } → [{ unidade, valor }] somando exatamente o valor da conta; uma unidade só (ou nenhuma parte) = sem rateio
+  function rateioConta(x) {
+    const m = {}; Object.entries(x.partes || {}).forEach(([k, v]) => { const u = k && k !== 'undefined' && k !== 'null' ? k : x.unidade; m[u] = (m[u] || 0) + (Number(v) || 0); });   // pessoa sem unidade: na da conta
+    const ps = Object.entries(m).filter(([, v]) => Math.abs(v) >= 0.005).map(([unidade, valor]) => ({ unidade, valor: r2(valor) }));
+    if (ps.length < 2 || ps.some(p => p.valor <= 0)) return null;
+    const soma = ps.reduce((a, p) => a + p.valor, 0), alvo = r2(x.valor);
+    const out = ps.map(p => ({ unidade: p.unidade, valor: r2(p.valor * alvo / soma) })).sort((a, b) => b.valor - a.valor);
+    out[0].valor = r2(alvo - out.slice(1).reduce((a, p) => a + p.valor, 0));
+    return out;
+  }
+  // Rateio pronto para gravar em contas_pagar.rateio (ids do banco), para quem insere a conta direto (recibo de férias)
+  function rateioBanco(partes, valor, categoriaId, unidade) {
+    const rt = rateioConta({ partes, valor, unidade }); if (!rt || !real()) return null;
+    const us = cb().lista('unidades'), id = c => (us.find(u => u.codigo === c) || {}).id;
+    return rt.every(p => id(p.unidade)) ? rt.map(p => ({ unidade_id: id(p.unidade), categoria_id: categoriaId, valor: p.valor })) : null;
+  }
   async function criarContas(itens) {
     itens = itens.filter(x => x.valor >= 0.01);
     if (!itens.length) return { ids: [] };
     if (!real()) {
-      const ids = itens.map(x => { const id = 'cp' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const ids = itens.map(x => { const id = 'cp' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), rt = rateioConta(x);
         CONTAS_PAGAR.push({ id, favorecido: x.favorecido, documento: x.documento, unidade: x.unidade, empresa: UNIDADE_EMPRESA[x.unidade],
+          rateio: rt ? rt.map(p => ({ unidade: p.unidade, categoria: CAT[x.tipo][3], valor: p.valor })) : null,
           centro: (CENTROS.find(c => c.unidade === x.unidade) || {}).id, categoria: CAT[x.tipo][3], valor: r2(x.valor), vencimento: x.vencimento, pagoEm: null, origem: 'folha', obs: x.obs || '', chave: x.chave });
         return id; });
       return { ids };
@@ -274,7 +313,11 @@ const FOLHA = (() => {
       if (!cat) return { erro: `Cadastre antes a categoria financeira "${CAT[x.tipo][1]} ${CAT[x.tipo][2]}" em Cadastros › Categoria financeira: todo pagamento precisa de categoria.` };
       const un = cb().lista('unidades').find(u => u.codigo === x.unidade);
       if (!un) return { erro: `Unidade ${x.unidade} não encontrada no banco.` };
-      linhas.push({ id: crypto.randomUUID(), unidade_id: un.id, categoria_id: cat.id, favorecido: x.favorecido.slice(0, 120), documento: x.documento.slice(0, 60),
+      const rt = rateioConta(x), unDe = c => cb().lista('unidades').find(u => u.codigo === c);
+      if (rt && rt.some(p => !unDe(p.unidade))) return { erro: 'Uma unidade do rateio do colaborador não existe mais no banco. Confira o cadastro dele.' };
+      // conta rateada: unidade da conta = a maior parte (regra do rateio de contas a pagar)
+      linhas.push({ id: crypto.randomUUID(), unidade_id: rt ? unDe(rt[0].unidade).id : un.id, categoria_id: cat.id,
+        rateio: rt ? rt.map(p => ({ unidade_id: unDe(p.unidade).id, categoria_id: cat.id, valor: p.valor })) : null, favorecido: x.favorecido.slice(0, 120), documento: x.documento.slice(0, 60),
         valor: r2(x.valor), vencimento: x.vencimento, obs: (x.obs || '').slice(0, 500), origem: 'folha', chave_importacao: x.chave });
     }
     const { error } = await banco().from('contas_pagar').insert(linhas);
@@ -406,5 +449,5 @@ const FOLHA = (() => {
   /* A escala (turno do dia, folgas, faltas) fica em escala.js */
   const somaDias = (iso, n) => { const d = new Date(iso + 'T12:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 
-  return { codigosEventos, fotoHolerite, recibo, imprimirRecibos, periodoNoMes, diasFeriasNoMes, diasTrabalhados, descontoVT, registroVT, regraVT, CAT, categoriaFolha, r2, PARAM, evento, calendario, diaUtilAte, diaAdiantamento, conta, real, criarContas, apagarContas, ajustarConta, adiantamentoPago, valorPago, inss, irrf, valorHora, valorLancamento, holerite, folha, adiantamentoDe, avos13, decimo, periodosFerias, calculoFerias, somaDias, diasNoMes };
+  return { codigosEventos, fotoHolerite, recibo, imprimirRecibos, periodoNoMes, diasFeriasNoMes, diasTrabalhados, descontoVT, registroVT, regraVT, CAT, categoriaFolha, r2, PARAM, evento, calendario, diaUtilAte, diaAdiantamento, conta, real, criarContas, partesColab, partesPessoas, rateioBanco, apagarContas, ajustarConta, adiantamentoPago, valorPago, inss, irrf, valorHora, valorLancamento, holerite, folha, adiantamentoDe, avos13, decimo, periodosFerias, calculoFerias, somaDias, diasNoMes };
 })();
