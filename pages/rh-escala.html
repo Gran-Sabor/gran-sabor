@@ -38,7 +38,7 @@
 </head>
 <body>
 <div class="tela">
-  <div class="tela-cab"><h1>Escala</h1><span class="sub">Quem trabalha em cada dia · clique no dia para trocar turno, dar folga ou marcar falta</span>
+  <div class="tela-cab"><h1>Escala</h1><span class="sub">Quem trabalha em cada dia · clique no dia para trocar turno, dar folga ou marcar falta · embaixo do nome: horário, almoço e folga fixa</span>
     <div class="dir"><span class="etiqueta exemplo oculto" id="etqExemplo" title="Dados fictícios: nada é gravado">exemplo</span>
       <span class="comp-nav"><button type="button" class="btn btn-ico" id="semAnt" aria-label="Semanas anteriores">‹</button><b id="perTxt"></b><button type="button" class="btn btn-ico" id="semProx" aria-label="Próximas semanas">›</button></span>
       <button type="button" class="btn" id="btnHoje">Hoje</button>
@@ -54,13 +54,13 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=27"></script>
+<script src="../assets/js/menu.js?v=28"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/folha.js?v=8"></script>
-<script src="../assets/js/escala.js?v=4"></script>
-<script src="../assets/js/cadastro.js?v=12"></script>
+<script src="../assets/js/escala.js?v=6"></script>
+<script src="../assets/js/cadastro.js?v=13"></script>
 <script>
 /* Escala: tudo sai de escala.js (a mesma regra que a folha usa para descontar falta).
    - Colaboradores vêm do cadastro (Colaboradores); turnos, funcionamento das unidades e folgas, da Configuração.
@@ -129,7 +129,7 @@ function desenhar() {
       <span class="dir sub">${us.length} pessoa(s)${flIds.length ? ` + ${flIds.length} freela` : ''} <button type="button" class="btn btn-mini" data-novofl="${u.id}">+ Freelancer</button></span></div>
       <div class="rolagem"><table class="tabela esc"><thead><tr><th>Colaborador</th>${ds.map(d => `<th class="${th(d)}" title="${esc(FERIADOS[d] || '')}">${d.slice(8)}<small>${ESC.SEM[ESC.dow(d)]}</small></th>`).join('')}</tr></thead><tbody>
       ${us.map(c => { const al = ESC.alertas(c, inicio, DIAS);
-        return `<tr><td class="nome"><b>${esc(curto(c.nome))}</b> <small class="sub">${esc(nomeCargo(c))}</small>${al.length ? ` <span class="etiqueta perigo" title="${esc(al.join(' · '))}">!</span>` : ''}${!ESC.padraoDe(c.id) ? ' <span class="etiqueta pendente" title="Sem padrão de folgas: defina na Configuração">sem padrão</span>' : ''}</td>
+        return `<tr><td class="nome"><b>${esc(curto(c.nome))}</b> <small class="sub">${esc(nomeCargo(c))}</small><br><small class="sub jornada" title="Jornada e folga (Configuração da escala ou cadastro do colaborador)">${esc(ESC.jornada(c).texto)}</small>${al.length ? ` <span class="etiqueta perigo" title="${esc(al.join(' · '))}">!</span>` : ''}${!ESC.padraoDe(c.id) ? ' <span class="etiqueta pendente" title="Sem padrão de folgas: defina na Configuração">sem padrão</span>' : ''}</td>
         ${ds.map(d => `<td class="${th(d)}">${chip(c, d)}</td>`).join('')}</tr>`; }).join('')}
       ${flIds.map(id => `<tr class="freela"><td class="nome"><b>★ ${esc(curto(ESC.freelancer(id).nome))}</b> <small class="sub">freelancer</small></td>${ds.map(d => `<td class="${th(d)}">${fu.filter(x => x.freelancer_id === id && x.data === d).map(x =>
         `<span class="turno t-fl" data-fd="${x.id}" role="button" tabindex="0" title="${esc(`${ESC.hm(x.entrada)}–${ESC.hm(x.saida)} · ${ESC.MOTIVOS[x.motivo]}${x.cobre_colaborador_id ? ' · cobre ' + colab(x.cobre_colaborador_id).nome : ''} · ${reais(x.valor)} · ${ESC.SITUACOES[x.situacao]}`)}">★${ESC.hm(x.entrada).slice(0, 2)}</span>`).join('')}</td>`).join('')}</tr>`).join('')}</tbody>

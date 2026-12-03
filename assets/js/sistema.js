@@ -185,7 +185,7 @@ async function carregarProdutos() {
 const empresaDoColaborador = (r, cod) => { const raiz = (r.empresa_cnpj || '').slice(0, 8);
   return raiz && Object.values(UNIDADE_EMPRESA).includes(raiz) ? raiz : UNIDADE_EMPRESA[cod] || ''; };
 const colaboradorDoBanco = (r, cod) => ({ id: r.id, matricula: r.matricula, nome: r.nome, cpf: r.cpf || '', cargo: r.cargo, unidade: cod,
-  empresa: empresaDoColaborador(r, cod), empresaDaUnidade: UNIDADE_EMPRESA[cod] || '', pis: r.pis || '', cbo: r.cbo || '', nascimento: r.nascimento || '', banco: r.banco || '', admissao: r.admissao || '2000-01-01', semAdmissao: !r.admissao, aniversario: r.aniversario || '',
+  empresa: empresaDoColaborador(r, cod), empresaDaUnidade: UNIDADE_EMPRESA[cod] || '', pis: r.pis || '', cbo: r.cbo || '', nascimento: r.nascimento || '', banco: r.banco || '', admissao: r.admissao || '2000-01-01', semAdmissao: !r.admissao, dataEntrada: r.data_entrada || '', temEntrada: 'data_entrada' in r, aniversario: r.aniversario || '',
   demissao: r.demissao || '', salario: Number(r.salario || 0), vt: Number(r.vt || 0), optanteVT: !!r.optante_vt, dependentes: r.dependentes || 0,
   turno: r.turno, situacao: r.situacao, pix: r.pix || '', matriculaContador: r.matricula_contador || '', empresaCnpj: r.empresa_cnpj || '', temContador: 'matricula_contador' in r, filhosSF: r.filhos_salario_familia || 0, cargoConfianca: !!r.cargo_confianca, quebraCaixa: Number(r.quebra_caixa || 0), temFolhaContador: 'cargo_confianca' in r, temCamposRH: 'pis' in r, jornada: '44h semanais', ativo: r.situacao !== 'desligado', atualizado_em: r.atualizado_em, doBanco: true });
 // Onde moram os dados comuns das abas (o mesmo lugar que tela.js · dadoComum usa)
