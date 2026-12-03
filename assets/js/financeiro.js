@@ -124,25 +124,110 @@ const FIN = (() => {
     const ultimo = new Date(alvo.getFullYear(), alvo.getMonth() + 1, 0).getDate();
     return iso(alvo.getFullYear(), alvo.getMonth() + 1, Math.min(d, ultimo));
   }
+  // Soma dias a uma data AAAA-MM-DD (sem fuso: conta em UTC) e dia da semana (0 = domingo)
+  const somaDias = (dataIso, n) => { const [a, m, d] = dataIso.split('-').map(Number); return new Date(Date.UTC(a, m - 1, d + n)).toISOString().slice(0, 10); };
+  const diaDaSemana = dataIso => { const [a, m, d] = dataIso.split('-').map(Number); return new Date(Date.UTC(a, m - 1, d)).getUTCDay(); };
+  const DIAS_SEMANA = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+  const MAX_PLANO = 120;
   /* Contas que saem do formulário "Nova conta" (a pagar e a receber, regra num lugar só): única, parcelada
-     (divide o valor; a última leva os centavos) ou repete todo mês (valor cheio). Vencimento avança mês a mês
-     (dia 31 vira o último dia do mês). Competência: a do formulário (já vem igual ao mês do vencimento) e avança
-     junto; só a parcelada pode ficar toda num mês (compModo 'compra'). */
-  function plano({ tipo, qtd, valor, vencimento, competencia, compModo }) {
-    const q = tipo === 'unica' ? 1 : Math.min(60, Math.max(1, Math.floor(+qtd) || 1));
+     (divide o valor; a última leva os centavos) ou repete (valor cheio em cada uma).
+     Frequência (parcelada e repete): todo mês (dia 31 vira o último dia do mês), quinzenal (a cada 14 dias) ou
+     semanal; nas duas últimas o 1º vencimento vai para o dia da semana escolhido (ex.: toda segunda).
+     Termina depois de N vezes ou numa data (último vencimento até ela). No máximo 120 contas por vez.
+     Competência: a do formulário (já vem igual ao mês do vencimento) e acompanha o mês de cada vencimento;
+     só a parcelada pode ficar toda num mês (compModo 'compra'). */
+  function plano({ tipo, qtd, valor, vencimento, competencia, compModo, freq = 'mensal', diaSemana, fim = 'qtd', ate }) {
     valor = centavos(valor) || 0;
     if (!vencimento) return [];
-    const comp0 = (competencia || vencimento.slice(0, 7)) + '-01', junto = tipo === 'parcelada' && compModo === 'compra';
-    const parc = centavos(valor / q), out = [];
-    for (let i = 0; i < q; i++) {
-      const comp = junto ? comp0 : somaMeses(comp0, i);
-      out.push({ vencimento: somaMeses(vencimento, i), competencia: comp,
+    const mensal = tipo === 'unica' || !freq || freq === 'mensal';
+    let d0 = vencimento;
+    if (!mensal && diaSemana !== '' && diaSemana != null) d0 = somaDias(d0, ((+diaSemana - diaDaSemana(d0)) % 7 + 7) % 7);
+    const prox = i => mensal ? somaMeses(d0, i) : somaDias(d0, i * (freq === 'semanal' ? 7 : 14));
+    const datas = [];
+    if (tipo === 'unica') datas.push(d0);
+    else if (fim === 'data') { if (ate) for (let i = 0; i < MAX_PLANO && prox(i) <= ate; i++) datas.push(prox(i)); }
+    else { const q = Math.min(MAX_PLANO, Math.max(1, Math.floor(+qtd) || 1)); for (let i = 0; i < q; i++) datas.push(prox(i)); }
+    const q = datas.length, comp0 = (competencia || vencimento.slice(0, 7)) + '-01', junto = tipo === 'parcelada' && compModo === 'compra';
+    // quantos meses a competência está antes/depois do mês do 1º vencimento (normalmente zero)
+    const desloc = (+comp0.slice(0, 4) - +vencimento.slice(0, 4)) * 12 + (+comp0.slice(5, 7) - +vencimento.slice(5, 7));
+    const parc = q ? centavos(valor / q) : 0, out = [];
+    datas.forEach((venc, i) => {
+      const comp = junto ? comp0 : mensal ? somaMeses(comp0, i) : somaMeses(venc.slice(0, 7) + '-01', desloc);
+      out.push({ vencimento: venc, competencia: comp,
         valor: tipo === 'repete' ? valor : (i === q - 1 ? centavos(valor - parc * (q - 1)) : parc),
-        // repete: o documento leva o mês de referência (água 12/2026); parcelada: 1/12, 2/12…
-        sufixo: tipo === 'parcelada' ? ` ${i + 1}/${q}` : tipo === 'repete' ? ` ${comp.slice(5, 7)}/${comp.slice(0, 4)}` : '' });
-    }
+        // parcelada: 1/12, 2/12…; repete todo mês: o mês de referência (água 12/2026); semanal/quinzenal: a data (07/12/2026)
+        sufixo: tipo === 'parcelada' ? ` ${i + 1}/${q}` : tipo !== 'repete' ? '' : mensal ? ` ${comp.slice(5, 7)}/${comp.slice(0, 4)}` : ` ${venc.slice(8, 10)}/${venc.slice(5, 7)}/${venc.slice(0, 4)}` });
+    });
+    out.cortou = tipo !== 'unica' && fim === 'data' && q === MAX_PLANO && prox(q) <= ate;
     return out;
   }
+
+  /* ---------- Formulário de repetição (o mesmo em Contas a pagar e a receber) ---------- */
+  // Campos: tipo, frequência, dia da semana, termina (N vezes | data), quantidade, até
+  const camposRepeticao = ({ repete = 'valor cheio' } = {}) => `
+      <label class="c4">Tipo<select name="tipo" class="campo"><option value="unica">Conta única</option><option value="parcelada">Parcelada (divide o valor)</option><option value="repete">Repete (${repete})</option></select></label>
+      <label class="c4" data-so="multi">Frequência<select name="freq" class="campo"><option value="mensal">Todo mês</option><option value="semanal">Toda semana</option><option value="quinzenal">A cada 15 dias (quinzenal)</option></select></label>
+      <label class="c4" data-rep="dia">Dia da semana<select name="diaSemana" class="campo">${DIAS_SEMANA.map((d, i) => `<option value="${i}">${d[0].toUpperCase() + d.slice(1)}</option>`).join('')}</select></label>
+      <label class="c4" data-so="multi">Termina<select name="fim" class="campo"><option value="qtd">Depois de N vezes</option><option value="data">Numa data</option></select></label>
+      <label class="c4" data-rep="qtd">Quantidade<input name="qtd" type="number" min="2" max="${MAX_PLANO}" class="campo" value="12"></label>
+      <label class="c4" data-rep="data" title="O último vencimento será nesta data ou antes dela">Até (último vencimento)<input name="ate" type="date" class="campo"></label>`;
+  const lerRepeticao = f => ({ tipo: f.tipo.value, qtd: f.qtd.value, freq: f.freq.value, diaSemana: f.diaSemana.value, fim: f.fim.value, ate: f.ate.value });
+  // Mostra só os campos que valem para o tipo escolhido; dia da semana acompanha o 1º vencimento até a pessoa mudar
+  function ligarRepeticao(v, f) {
+    let diaMexido = false;
+    ['input', 'change'].forEach(ev => f.diaSemana.addEventListener(ev, () => { diaMexido = true; }));
+    const mostrar = () => {
+      const t = f.tipo.value, multi = t !== 'unica', sem = multi && f.freq.value !== 'mensal';
+      if (!diaMexido && f.vencimento.value) f.diaSemana.value = String(diaDaSemana(f.vencimento.value));
+      const ver = { multi, dia: sem, qtd: multi && f.fim.value === 'qtd', data: multi && f.fim.value === 'data' };
+      v.querySelectorAll('[data-so]').forEach(el => { el.style.display = (el.dataset.so === 'multi' ? multi : el.dataset.so === t) ? '' : 'none'; });
+      v.querySelectorAll('[data-rep]').forEach(el => { el.style.display = ver[el.dataset.rep] ? '' : 'none'; });
+    };
+    f.addEventListener('input', mostrar); f.addEventListener('change', mostrar); mostrar();
+  }
+  // Conferência antes de gravar: devolve o texto do erro ou ''
+  function erroPlano(f, ps) {
+    if (!f.vencimento.value) return 'Informe o vencimento.';
+    if (f.tipo.value === 'unica') return '';
+    if (f.fim.value === 'data' && !f.ate.value) return 'Escolha até quando repete (data do último vencimento).';
+    if (!ps.length) return 'A data final é antes do 1º vencimento: nenhuma conta seria lançada.';
+    if (ps.cortou) return `Dá mais de ${MAX_PLANO} vencimentos até essa data. Escolha uma data mais perto (depois lance outra série).`;
+    return '';
+  }
+  // Texto da prévia: "N conta(s), total R$ …: 07/12/2026 · R$ 250,00 | …"
+  function textoPrevia(ps, comComp = true) {
+    if (ps.length < 2) return '';
+    const mostra = ps.length > 6 ? [...ps.slice(0, 3), null, ...ps.slice(-2)] : ps;
+    return `<b>${ps.length} conta(s), total ${reais(ps.reduce((s, p) => s + p.valor, 0))}:</b> `
+      + mostra.map(p => p ? `${dataBR(p.vencimento + 'T12:00')}${comComp ? ' · comp. ' + p.competencia.slice(5, 7) + '/' + p.competencia.slice(0, 4) : ''} · ${reais(p.valor)}` : '…').join(' &nbsp;|&nbsp; ');
+  }
+
+  /* ---------- Série (contas lançadas juntas por "parcelada" ou "repete") ---------- */
+  // Cada conta da série leva chave_importacao 'serie|<id>|<n>'. Saldo de pagamento parcial ('...|saldo|n') não conta.
+  const novaSerie = () => 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const chaveSerie = (id, i) => `serie|${id}|${i + 1}`;
+  const idSerie = chave => { const m = /^serie\|([^|]+)\|(\d+)$/.exec(chave || ''); return m ? { id: m[1], n: +m[2] } : null; };
+  // Contas da mesma série a partir desta (inclusive) que ainda estão em aberto e não canceladas.
+  // linhas: registros com chave/vencimento/baixa (do banco ou do exemplo); pago = nome do campo da baixa
+  function serieAbertas(linhas, c, { chave = 'chave_importacao', pago = 'pago_em' } = {}) {
+    const s = idSerie(c[chave]); if (!s) return null;
+    const todas = linhas.filter(x => idSerie(x[chave])?.id === s.id);
+    const abertas = todas.filter(x => !x[pago] && !x.cancelado_em && x.vencimento >= c.vencimento).sort((a, b) => a.vencimento.localeCompare(b.vencimento));
+    return { id: s.id, n: s.n, total: todas.length, abertas };
+  }
+  // Cancela várias contas (nada se exclui), cada uma com conferência pela foto (atualizado_em) e só se ainda em aberto
+  async function cancelarVarias(tabela, linhas, motivo, pago = 'pago_em') {
+    const agora = new Date().toISOString(); let ok = 0, mudou = 0;
+    for (const r of linhas) {
+      const { data, error } = await db.from(tabela).update({ cancelado_em: agora, motivo_cancelamento: motivo })
+        .eq('id', r.id).eq('atualizado_em', r.atualizado_em).is(pago, null).select('id');
+      if (error) throw new Error(error.message);
+      if (data.length) ok++; else mudou++;
+    }
+    await gravou(tabela);
+    return { ok, mudou };
+  }
+
   // Partes de uma conta a pagar (rateio entre categorias e unidades). Sem rateio: uma parte só, com a categoria e a unidade da conta.
   // total = o valor que se quer dividir (valor, valor pago...): cada parte leva a sua proporção; a última leva os centavos.
   function partes(r, total) {
@@ -162,7 +247,8 @@ const FIN = (() => {
   }
 
   return {
-    somaMeses, saldoConta, partes, plano,
+    somaMeses, somaDias, diaDaSemana, DIAS_SEMANA, saldoConta, partes, plano,
+    camposRepeticao, lerRepeticao, ligarRepeticao, erroPlano, textoPrevia, novaSerie, chaveSerie, idSerie, serieAbertas, cancelarVarias,
     usar, garantir, gravou, L, unidades, unidade, unidadePorCodigo, codUnidade, empresaDaUnidade,
     categorias, categoria, nomeCategoria, carregarXlsx, contas, conta, nomeConta, empresaDaConta,
     num, centavos, dataBRIso, lerExtrato, conferirSaldo
