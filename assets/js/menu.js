@@ -25,7 +25,7 @@ const MENU = [
     { id: 'movimentos',     nome: 'Movimentações' },
     { id: 'transferencias', nome: 'Transferências entre unidades', arquivo: 'pages/est-transferencias.html' },
     { id: 'perdas',         nome: 'Perdas e consumo interno' },
-    { id: 'inventario',     nome: 'Inventário' }
+    { id: 'inventario',     nome: 'Inventário', arquivo: 'pages/est-inventario.html' }
   ]},
   { grupo: 'Compras', icone: 'compras', itens: [
     { id: 'pedidos_compra', nome: 'Pedidos de compra' },

@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inventário</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/estilo.css?v=12">
+<style>
+  .prev td { vertical-align: middle; }
+  .prev tr.conferir td { background: var(--alerta-suave); }
+  .prev tr.erro td { background: var(--perigo-suave); }
+  .prev .campo-mini { width: 100%; min-width: 0; }
+  .prev .qtd { width: 84px; text-align: right; }
+  .prev small { display: block; color: var(--texto-3); }
+  .resumo-prev { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+</style>
+</head>
+<body>
+<div class="tela">
+  <div class="tela-cab"><h1>Inventário</h1><span class="sub">Contagem de estoque por unidade · o saldo do sistema passa a ser o contado</span>
+    <div class="dir"><span class="etiqueta exemplo" title="Sem banco: a prévia funciona, nada é gravado">exemplo</span>
+      <button type="button" class="btn" id="btnModelo" title="Planilha com todos os insumos ativos para preencher a contagem">Baixar modelo</button>
+      <button type="button" class="btn btn-pri" data-abrir="posicao">Posição de estoque</button></div></div>
+  <div id="filtros"></div>
+  <div id="avisoInv"></div>
+  <section class="kpis" id="kpis"></section>
+  <div class="grade-2 largo">
+    <section class="cartao"><div class="cartao-cab"><h2>Inventários lançados</h2><span class="dir sub" id="contagem"></span></div>
+      <div class="rolagem"><table class="tabela clicavel" id="tab"></table></div></section>
+    <section class="cartao"><div class="cartao-cab"><h2>Importar contagem</h2></div>
+      <label class="soltar" id="soltar"><input type="file" id="arquivo" accept=".xlsx,.xls,.csv,text/csv" hidden>
+        <b>Arraste a planilha da contagem aqui</b><span>ou clique para escolher (.xlsx ou .csv)</span></label>
+      <div class="form-nota" style="padding:0 12px 10px">Colunas: <b>Seção</b>, <b>Código</b> (opcional), <b>Item</b>, <b>Unidade</b>, <b>Quantidade</b> e <b>Observação</b>.
+        O item é ligado ao insumo pelo código ou pelo nome; o que não existe aparece para cadastrar na mesma ação (categoria sugerida pela seção).
+        Antes de gravar, a prévia mostra tudo. Em branco ou "–" conta como zero; "15+3" soma; "500 g" vira 0,5 kg.</div>
+    </section>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="../assets/js/config.js?v=2"></script>
+<script src="../assets/js/banco.js?v=1"></script>
+<script src="../assets/js/menu.js?v=27"></script>
+<script src="../assets/js/icones.js?v=1"></script>
+<script src="../assets/js/tela.js?v=7"></script>
+<script src="../assets/js/exemplo.js?v=20"></script>
+<script src="../assets/js/cadastro.js?v=12"></script>
+<script>
+/* =====================================================================
+   Inventário (contagem de estoque por unidade)
+   A planilha da contagem entra inteira numa ação só, dentro do banco (lancar_inventario: tudo ou nada):
+   cadastra o insumo que falta (código automático), põe o saldo do local igual ao contado e grava a
+   diferença em estoque_movimentos. Cancelar (cancelar_inventario) devolve os saldos de antes.
+   Ao vivo: inventarios, estoque e insumos sobem versão no banco; esta tela e a Posição de estoque
+   se redesenham sozinhas em todas as abas e computadores.
+   ===================================================================== */
+const REAL = INSUMOS_DO_BANCO && !!db;
+const DB = () => { try { return casca().dadosBanco; } catch { return null; } };
+const listaBanco = t => (REAL && DB()?.lista(t)) || [];
+const canceladosBanco = t => (REAL && DB()?.canceladas(t)) || [];
+if (REAL) { janela.nota = 'Grava no banco'; document.querySelector('.etiqueta.exemplo')?.remove();
+  DB()?.garantir('inventarios', 'categorias_produto', 'categorias_financeiras').then(() => desenhar())
+    .catch(e => aviso('O inventário ainda não está no banco (o pacote precisa ser publicado): ' + e.message)); }
+const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, placeholder: 'Data, unidade, insumo… (atalho: /)' });
+const numBR = x => { if (typeof x === 'number') return x; let t = String(x ?? '').trim().replace(/\s/g, ''); if (!t || /^[-–—_.]+$/.test(t)) return 0;
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.'); const v = Number(t); return Number.isFinite(v) ? v : NaN; };
+const dataISO = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const dBR = s => s ? s.split('-').reverse().join('/') : '';
+const qtdTxt = (v, un) => `${numero(v, un === 'kg' || un === 'l' ? 3 : (Number.isInteger(+v) ? 0 : 2))} ${un || ''}`;
+const UNS = [['kg', 'kg'], ['g', 'grama'], ['l', 'litro'], ['ml', 'ml'], ['un', 'unidade'], ['cx', 'caixa'], ['pct', 'pacote'], ['fd', 'fardo']];
+const UN_ALIAS = { kg: 'kg', kilo: 'kg', quilo: 'kg', g: 'g', gr: 'g', grama: 'g', l: 'l', lt: 'l', litro: 'l', ml: 'ml', un: 'un', uni: 'un', und: 'un', unid: 'un', unidade: 'un',
+  m: 'un', cx: 'cx', ct: 'cx', caixa: 'cx', pct: 'pct', pcte: 'pct', pacote: 'pct', fd: 'fd', fardo: 'fd' };
+const locaisContagem = () => UNIDADES.filter(u => u.id !== 'todas' && LOCAIS_ESTOQUE.includes(u.id) || (u.tipo && u.tipo !== 'escritorio' && u.id !== 'todas'))
+  .filter((u, i, a) => a.findIndex(x => x.id === u.id) === i);
+const chaveNome = s => normalizar(s).replace(/[^a-z0-9]+/g, ' ').trim();
+
+/* ---------- Inventários (do banco) ---------- */
+const inventarios = () => listaBanco('inventarios').map(r => ({ id: r.id, ...r.dados, criado_em: r.criado_em, cancelado: false }));
+const cancelados = () => canceladosBanco('inventarios').map(r => ({ id: r.id, ...r.dados, criado_em: r.criado_em, cancelado: true, motivo: r.motivo_cancelamento }));
+const valorDif = inv => (inv.itens || []).reduce((a, it) => a + (it.dif || 0) * (it.custo || 0), 0);
+function visiveis() {
+  return [...inventarios(), ...cancelados()].filter(i => noFiltro(filtro, { empresa: UNIDADE_EMPRESA[i.unidade], unidade: i.unidade })
+    && casaBusca([dBR(i.data), nomeUnidade(i.unidade), nomeEmpresa(UNIDADE_EMPRESA[i.unidade]), i.obs, i.arquivo, ...(i.itens || []).map(x => x.nome + ' ' + x.codigo)].join(' '), filtro.busca))
+    .sort((a, b) => (a.cancelado - b.cancelado) || b.data.localeCompare(a.data) || b.criado_em.localeCompare(a.criado_em));
+}
+function desenhar() {
+  const v = visiveis(), ativos = v.filter(i => !i.cancelado), ult = ativos[0];
+  $('kpis').innerHTML = [
+    ['Inventários', ativos.length, v.length - ativos.length ? `${v.length - ativos.length} cancelado(s)` : 'lançados'],
+    ['Último', ult ? dBR(ult.data) : '—', ult ? nomeUnidade(ult.unidade) : 'nenhum ainda'],
+    ['Itens contados', ult ? (ult.itens || []).length : 0, ult ? `${(ult.itens || []).filter(x => x.qtd > 0).length} com saldo` : '—'],
+    ['Diferença em valor', ult ? reais(valorDif(ult)) : '—', 'pelo custo médio de hoje']
+  ].map(([t, val, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${val}</div><div class="kpi-ctx">${esc(String(c))}</div></div>`).join('');
+  $('contagem').textContent = `${v.length} inventário(s) · clique para ver ou cancelar`;
+  $('tab').innerHTML = `<thead><tr><th>Data</th><th>Unidade</th><th class="num">Itens</th><th class="num">Com saldo</th><th class="num">Insumos novos</th><th class="num">Diferença</th><th>Situação</th></tr></thead><tbody>${
+    v.map(i => `<tr data-id="${esc(i.id)}" tabindex="0"><td class="mono">${dBR(i.data)}</td><td>${etqEmpresa(UNIDADE_EMPRESA[i.unidade])} <b>${esc(nomeUnidade(i.unidade))}</b></td>
+      <td class="num">${(i.itens || []).length}</td><td class="num">${(i.itens || []).filter(x => x.qtd > 0).length}</td><td class="num">${i.novos || 0}</td>
+      <td class="num">${reais(valorDif(i))}</td><td>${i.cancelado ? '<span class="etiqueta perigo">cancelado</span>' : '<span class="etiqueta completa">lançado</span>'}</td></tr>`).join('')
+    || `<tr><td colspan="7" class="vazio">${REAL ? 'Nenhum inventário lançado. Importe a planilha da contagem ao lado.' : 'Modo demonstração: importe uma planilha para ver a prévia (nada é gravado).'}</td></tr>`}</tbody>`;
+}
+
+/* ---------- Detalhe e cancelamento ---------- */
+function detalhe(inv) {
+  const its = inv.itens || [];
+  const corpo = `<div class="resumo-prev">${etqEmpresa(UNIDADE_EMPRESA[inv.unidade])} <span class="etiqueta">${esc(nomeUnidade(inv.unidade))}</span>
+      <span class="etiqueta">contagem de ${dBR(inv.data)}</span><span class="etiqueta">${its.length} itens</span>${inv.novos ? `<span class="etiqueta destaque">${inv.novos} insumo(s) cadastrado(s) pela contagem</span>` : ''}
+      ${inv.cancelado ? `<span class="etiqueta perigo">cancelado: ${esc(inv.motivo || '')}</span>` : ''}</div>
+    ${inv.obs ? `<div class="form-nota">${esc(inv.obs)}</div>` : ''}
+    <input class="campo" type="search" id="buscaDet" placeholder="Buscar item…" style="margin:6px 0">
+    <div class="rolagem" style="max-height:55vh"><table class="tabela" id="tabDet"></table></div>
+    ${inv.cancelado ? '' : `<label class="c12" style="display:block;margin-top:8px">Motivo do cancelamento (só se for cancelar)<input class="campo" name="motivo" maxlength="300" placeholder="Ex.: contagem lançada na unidade errada"></label>
+      <div class="form-nota">Cancelar devolve o saldo de cada item ao que era antes desta contagem. Os insumos cadastrados por ela continuam no cadastro.</div>`}`;
+  janela(`Inventário · ${nomeUnidade(inv.unidade)} · ${dBR(inv.data)}`, corpo, inv.cancelado ? 'Fechar' : 'Cancelar inventário', async f => {
+    if (inv.cancelado) return;
+    const motivo = f.motivo.value.trim();
+    if (motivo.length < 5) return 'Para cancelar, escreva o motivo (o inventário continua lançado se você só quer fechar: use Cancelar no rodapé).';
+    if (!REAL) return 'Modo demonstração: nada é gravado.';
+    if (!inventarios().some(i => i.id === inv.id)) { desenhar(); return 'Este inventário acabou de ser cancelado em outra tela.'; }
+    const { error } = await db.rpc('cancelar_inventario', { p_id: inv.id, p_motivo: motivo });
+    if (error) { await DB()?.gravou('inventarios'); return error.message; }
+    await DB()?.gravou('inventarios', 'estoque');
+    aviso(`Inventário de ${dBR(inv.data)} (${nomeUnidade(inv.unidade)}) cancelado: os saldos voltaram ao que eram.`); desenhar();
+  }, v => {
+    v.querySelector('.janela').style.width = 'min(980px, 100%)';
+    const pinta = () => { const q = v.querySelector('#buscaDet').value;
+      v.querySelector('#tabDet').innerHTML = `<thead><tr><th>Seção</th><th>Insumo</th><th class="num">Antes</th><th class="num">Contado</th><th class="num">Diferença</th><th class="num">Valor</th></tr></thead><tbody>${
+        its.filter(x => casaBusca([x.nome, x.codigo, x.secao, x.item].join(' '), q)).map(x => `<tr><td class="sub">${esc(x.secao || '')}</td>
+          <td><b>${esc(x.nome)}</b> <small class="sub mono">${esc(x.codigo)}</small>${x.novo ? ' <span class="etiqueta destaque">novo</span>' : ''}${x.obs ? `<small class="sub" style="display:block">${esc(x.obs)}</small>` : ''}</td>
+          <td class="num">${qtdTxt(x.antes, x.un)}</td><td class="num"><b>${qtdTxt(x.qtd, x.un)}</b></td>
+          <td class="num ${x.dif < 0 ? 'desce' : x.dif > 0 ? 'sobe' : ''}">${x.dif > 0 ? '+' : ''}${qtdTxt(x.dif, x.un)}</td><td class="num">${reais(x.dif * x.custo)}</td></tr>`).join('')}</tbody>`; };
+    v.querySelector('#buscaDet').oninput = pinta; pinta();
+    if (inv.cancelado) v.querySelector('.janela-rodape [data-fechar]').remove();
+  });
+}
+
+/* ---------- Leitura da planilha ---------- */
+const CDN_XLSX = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+const carregarXlsx = () => window.XLSX ? Promise.resolve() : new Promise((ok, falha) => {
+  const s = document.createElement('script'); s.src = CDN_XLSX; s.onload = ok; s.onerror = () => falha(new Error('não foi possível abrir o leitor de planilhas (sem internet?)')); document.head.appendChild(s); });
+function lerCSV(txt) {
+  txt = txt.replace(/^﻿/, '');
+  const sep = (txt.split(/\r?\n/)[0].match(/;/g) || []).length >= (txt.split(/\r?\n/)[0].match(/,/g) || []).length ? ';' : ',';
+  const linhas = []; let l = [], c = '', aspas = false;
+  for (let i = 0; i < txt.length; i++) { const ch = txt[i];
+    if (aspas) { if (ch === '"') { if (txt[i + 1] === '"') { c += '"'; i++; } else aspas = false; } else c += ch; }
+    else if (ch === '"') aspas = true; else if (ch === sep) { l.push(c); c = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && txt[i + 1] === '\n') i++; l.push(c); linhas.push(l); l = []; c = ''; }
+    else c += ch; }
+  if (c || l.length) { l.push(c); linhas.push(l); }
+  return linhas;
+}
+async function lerPlanilha(arq) {
+  let linhas;
+  if (/\.csv$/i.test(arq.name)) linhas = lerCSV(await arq.text());
+  else { await carregarXlsx(); const wb = XLSX.read(await arq.arrayBuffer(), { type: 'array' });
+    linhas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }); }
+  const ch = t => normalizar(t).trim();
+  const iCab = linhas.findIndex(l => l.some(c => ['item', 'produto', 'produtos', 'insumo'].includes(ch(c))) && l.some(c => /^(quantidade|qtd|estoque|contado|contagem)/.test(ch(c))));
+  if (iCab < 0) throw new Error('não achei as colunas "Item" e "Quantidade" na primeira aba');
+  const cab = linhas[iCab].map(ch), col = (...n) => cab.findIndex(c => n.some(x => c === x || c.startsWith(x)));
+  const c = { secao: col('secao', 'grupo', 'categoria'), cod: col('codigo'), item: col('item', 'produto', 'insumo'), un: col('unidade', 'un', 'medida'),
+    qtd: col('quantidade', 'qtd', 'estoque', 'contado', 'contagem'), obs: col('observacao', 'obs') };
+  const t = (l, i) => i < 0 ? '' : String(l[i] ?? '').trim();
+  return linhas.slice(iCab + 1).map((l, k) => ({ linha: iCab + k + 2, secao: t(l, c.secao), codigo: t(l, c.cod).toUpperCase(), item: t(l, c.item).replace(/\s+/g, ' '),
+    unPlan: t(l, c.un), qtdTxt: c.qtd < 0 ? '' : l[c.qtd], obs: t(l, c.obs) })).filter(x => x.item);
+}
+
+/* ---------- Sugestão de categoria para o insumo novo (pela seção e pelo nome) ---------- */
+function sugestao(secao, item) {
+  const s = chaveNome(secao), n = chaveNome(item), r = (cat, fin) => ({ cat, fin });
+  if (/acougue|bovino|suino|frango|embutido|carne|peixe/.test(s)) {
+    if (/embutido/.test(s)) return r('Carnes', '3.11');
+    if (/suino/.test(s)) return r('Carnes', '3.10');
+    if (/frango/.test(s)) return r('Carnes', '3.12');
+    if (/peixe/.test(s)) return r('Carnes', '3.24');
+    return r('Carnes', '3.09');
+  }
+  if (/limpeza/.test(s)) return r('Limpeza', '5.25');
+  if (/descart|embalag/.test(s)) return r('Embalagens', '5.22');
+  if (/doce|bomboniere/.test(s)) return r('Mercearia', '3.02');
+  if (/gelo/.test(s + ' ' + n) && /bebida|gelo/.test(s)) return r('Bebidas', '3.07');
+  if (/bebida|refrigerante|cerveja|agua|destilad|suco/.test(s)) {
+    if (/^agua/.test(n)) return r('Bebidas', '3.04');
+    if (/coca|fanta|sprite|schweppes|del valle|kuat/.test(n)) return r('Bebidas', '3.06');
+    if (/heineken|eisenbahn|vodka|cachaca|saque|vinho|whisky/.test(n)) return r('Bebidas', '3.03');
+    return r('Bebidas', '3.05');
+  }
+  if (/hortifruti|legume|fruta|folha|verdura/.test(s)) {
+    if (/^alho/.test(n)) return r('Hortifrúti', '3.13');
+    if (/^batata comum|^batata$/.test(n)) return r('Hortifrúti', '3.14');
+    if (/codorna/.test(n)) return r('Hortifrúti', '3.17');
+    if (/^ovo/.test(n)) return r('Hortifrúti', '3.16');
+    return r('Hortifrúti', /folha|verdura/.test(s) ? '3.18' : '3.15');
+  }
+  if (/mercearia|genero|mercado/.test(s)) return r('Mercearia', /carvao/.test(n) ? '3.08' : '3.19');
+  return r('', '');
+}
+const catsProd = () => listaBanco('categorias_produto');
+const catsFin = () => listaBanco('categorias_financeiras').filter(c => c.ativo !== false && c.tipo !== 'receita');
+const catProdPorNome = nome => (catsProd().find(c => c.ativo !== false && c.uso !== 'venda' && normalizar(c.nome) === normalizar(nome)) || {}).id || '';
+const catFinPorCodigo = cod => (catsFin().find(c => c.codigo === cod) || {}).id || '';
+
+/* ---------- Quantidade como a loja escreve na folha ----------
+   "15+3" soma (18); "500 g" / "750 ml" viram 0,5 kg / 0,75 L quando o insumo é kg / L; "6 kg", "25K" ficam 6 e 25.
+   Embalagem escrita na célula ("2 pct", "1 cx", "1 saco", "1 rolo") fica com o número e a linha vai para conferir. */
+const UN_ESCRITA = { g: 'g', gr: 'g', grama: 'g', gramas: 'g', kg: 'kg', k: 'kg', kl: 'kg', kgs: 'kg', quilo: 'kg', ks: 'kg', ml: 'ml', l: 'l', lt: 'l', litro: 'l', litros: 'l',
+  un: 'un', und: 'un', unid: 'un', uni: 'un', pct: 'pct', pc: 'pct', pcte: 'pct', pacote: 'pct', cx: 'cx', caixa: 'cx', fd: 'fd', fardo: 'fd', saco: 'saco', rolo: 'rolo' };
+function qtdPlanilha(txt, un) {
+  if (typeof txt === 'number') return { q: txt, aviso: '' };
+  const t = String(txt ?? '').trim();
+  if (!t || /^[-–—_.]+$/.test(t)) return { q: 0, aviso: '' };
+  let q = 0, avisos = [], conv = false;
+  for (const parte of t.split('+')) {
+    const m = /^\s*([\d.,]+)\s*([a-zçã]*)\.?\s*$/i.exec(parte);
+    if (!m) return { q: NaN, aviso: '' };
+    let v = numBR(m[1]); const suf = UN_ESCRITA[normalizar(m[2])] ?? (m[2] ? m[2].toLowerCase() : '');
+    if (!Number.isFinite(v)) return { q: NaN, aviso: '' };
+    if (suf === 'g' && un === 'kg') { v /= 1000; conv = true; }
+    else if (suf === 'ml' && un === 'l') { v /= 1000; conv = true; }
+    else if (suf === 'kg' && un === 'g') { v *= 1000; conv = true; }
+    else if (suf === 'l' && un === 'ml') { v *= 1000; conv = true; }
+    else if (suf && suf !== un && !(suf === 'kg' && un === 'kg') && !(suf === 'l' && un === 'l')) avisos.push(`contado em ${m[2]}`);
+    q += v;
+  }
+  if (t.includes('+')) avisos.unshift(`somado: ${t}`);
+  else if (conv || avisos.length) avisos.unshift(`escrito: ${t}`);
+  return { q: Math.round(q * 1000) / 1000, aviso: avisos.join(', ') };
+}
+
+/* ---------- Prévia: liga cada linha a um insumo ou prepara o cadastro ---------- */
+function preparar(linhas) {
+  const porCodigo = new Map(INSUMOS.filter(i => i.ativo !== false).map(i => [String(i.codigo).toUpperCase(), i]));
+  const porNome = new Map(INSUMOS.map(i => [chaveNome(i.nome), i]));
+  return linhas.map(l => {
+    const ins = (l.codigo && porCodigo.get(l.codigo)) || porNome.get(chaveNome(l.item)) || null;
+    const unP = UN_ALIAS[chaveNome(l.unPlan)] || '', un = ins ? ins.un : (unP || 'un');
+    const lido = qtdPlanilha(l.qtdTxt, un), q = lido.q;
+    const sug = ins ? {} : sugestao(l.secao, l.item);
+    return { ...l, obs: [l.obs, lido.aviso].filter(Boolean).join(' · '), insumo: ins?.id || '', nome: ins ? ins.nome : l.item, un, unP,
+      qtd: q, branco: String(l.qtdTxt ?? '').trim() === '' || /^[-–—_.]+$/.test(String(l.qtdTxt).trim()),
+      catId: ins ? '' : catProdPorNome(sug.cat), finId: ins ? '' : catFinPorCodigo(sug.fin) };
+  });
+}
+function problemas(ls) {
+  const vistos = new Map(), erros = new Map();
+  ls.forEach((x, i) => {
+    const e = [];
+    if (!Number.isFinite(x.qtd) || x.qtd < 0) e.push('quantidade inválida');
+    if (!x.insumo) { if (!x.nome.trim()) e.push('sem nome'); if (REAL && !x.catId) e.push('escolha a categoria'); if (REAL && !x.finId) e.push('escolha a categoria financeira'); }
+    const k = x.insumo || 'n:' + chaveNome(x.nome);
+    if (vistos.has(k)) e.push(`repetido (linha ${ls[vistos.get(k)].linha})`); else vistos.set(k, i);
+    if (e.length) erros.set(i, e);
+  });
+  return erros;
+}
+
+function previa(arq, linhas) {
+  const ls = preparar(linhas);
+  const mUn = /loja\s*-?\s*([0-9])/i.exec(arq.name), mData = /(\d{2})[-_.](\d{2})[-_.](\d{4})/.exec(arq.name);
+  const ontem = new Date(); ontem.setDate(ontem.getDate() - 1);
+  const unIni = (mUn && locaisContagem().find(u => u.id === 'loja' + mUn[1])?.id) || filtro.unidade || '';
+  const dataIni = mData ? `${mData[3]}-${mData[2]}-${mData[1]}` : dataISO(ontem);
+  const optsCat = sel => `<option value="">Escolha…</option>${opcoesCategoriaProduto(catsProd(), 'venda').map(([id, n]) => `<option value="${id}"${id === sel ? ' selected' : ''}>${esc(n)}</option>`).join('')}`;
+  const optsFin = sel => `<option value="">Escolha…</option>${catsFin().map(c => `<option value="${c.id}"${c.id === sel ? ' selected' : ''}>${esc(c.codigo + ' ' + c.nome)}</option>`).join('')}`;
+  const optsUn = sel => UNS.map(([v, n]) => `<option value="${v}"${v === sel ? ' selected' : ''}>${n}</option>`).join('');
+  let soNovos = false;
+  const corpo = `<div class="form-grade">
+      <label class="c4">Unidade contada<select class="campo" name="unidade" required><option value="">Escolha…</option>${locaisContagem().map(u => `<option value="${u.id}"${u.id === unIni ? ' selected' : ''}>${esc(u.nome)}</option>`).join('')}</select></label>
+      <label class="c3">Data da contagem<input class="campo" type="date" name="data" value="${dataIni}" required></label>
+      <label class="c5">Observação<input class="campo" name="obs" maxlength="300" placeholder="Ex.: contagem do fechamento de 30/11"></label></div>
+    <div class="resumo-prev" id="resumo"></div>
+    <div class="form-nota">Arquivo: ${esc(arq.name)}. Linhas em amarelo têm observação para conferir; em vermelho falta algo. O saldo da unidade passa a ser a quantidade contada.</div>
+    <div class="rolagem" style="max-height:52vh"><table class="tabela prev" id="tabPrev"></table></div>`;
+  janela('Prévia do inventário', corpo, 'Lançar inventário', async f => {
+    const erros = problemas(ls);
+    if (erros.size) { pintar(); return `${erros.size} linha(s) com problema (em vermelho). Corrija antes de lançar.`; }
+    const unidade = f.unidade.value, data = f.data.value;
+    if (!unidade) return 'Escolha a unidade contada.';
+    if (!data) return 'Informe a data da contagem.';
+    if (data > dataISO(new Date())) return 'A data da contagem não pode ser no futuro.';
+    // relê na hora: outra tela ou computador pode ter lançado a mesma contagem
+    if (inventarios().some(i => i.unidade === unidade && i.data === data)) return `Já existe inventário de ${nomeUnidade(unidade)} em ${dBR(data)}. Para lançar de novo, cancele o anterior.`;
+    const p = { unidade, data, obs: f.obs.value.trim(), arquivo: arq.name,
+      itens: ls.map(x => ({ secao: x.secao, item: x.item, obs: x.obs, qtd: Math.round(x.qtd * 1000) / 1000,
+        ...(x.insumo ? { insumo: x.insumo } : { novo: { nome: x.nome.trim(), unidade: x.un, categoria_produto_id: x.catId, categoria_financeira_id: x.finId } }) })) };
+    if (!REAL) return 'Modo demonstração: a prévia está certa, mas nada é gravado.';
+    const { error } = await db.rpc('lancar_inventario', { p });
+    if (error) { await DB()?.gravou('inventarios', 'insumos'); return error.code === '23505' ? 'Esta contagem acabou de ser lançada em outro computador. Nada foi feito.' : error.message; }
+    await DB()?.gravou('inventarios', 'estoque', 'insumos');
+    const novos = p.itens.filter(x => x.novo).length;
+    aviso(`Inventário de ${nomeUnidade(unidade)} (${dBR(data)}) lançado: ${p.itens.length} itens${novos ? `, ${novos} insumo(s) cadastrado(s)` : ''}. A Posição de estoque já mostra os saldos.`);
+    desenhar();
+  }, v => {
+    v.querySelector('.janela').style.width = 'min(1180px, 100%)';
+    const tab = v.querySelector('#tabPrev');
+    window.pintar = pintar;
+    function pintar() {
+      const erros = problemas(ls), novos = ls.filter(x => !x.insumo).length;
+      v.querySelector('#resumo').innerHTML = `<span class="etiqueta">${ls.length} linhas</span><span class="etiqueta completa">${ls.length - novos} ligadas a insumo</span>
+        <span class="etiqueta destaque">${novos} insumo(s) novo(s) a cadastrar</span><span class="etiqueta">${ls.filter(x => x.qtd > 0).length} com quantidade</span>
+        <span class="etiqueta pendente">${ls.filter(x => x.obs).length} para conferir</span>${erros.size ? `<span class="etiqueta perigo">${erros.size} com problema</span>` : ''}
+        <button type="button" class="btn btn-mini" data-sonovos>${soNovos ? 'Mostrar todas' : 'Só os insumos novos'}</button>`;
+      let grupo = null;
+      tab.innerHTML = `<thead><tr><th>Item da planilha</th><th style="width:24%">Insumo</th><th style="width:9%">Un.</th><th style="width:17%">Categoria</th><th style="width:19%">Categoria financeira</th><th class="num" style="width:96px">Contado</th></tr></thead><tbody>${
+        ls.map((x, i) => { if (soNovos && x.insumo) return '';
+          const e = erros.get(i), cls = e ? 'erro' : x.obs ? 'conferir' : '';
+          const g = x.secao !== grupo ? (grupo = x.secao, `<tr class="grupo"><td colspan="6">${esc(x.secao || 'Sem seção')}</td></tr>`) : '';
+          const ins = INSUMOS.find(z => z.id === x.insumo);
+          return g + `<tr class="${cls}" data-i="${i}"><td>${esc(x.item)}<small>linha ${x.linha}${x.unPlan ? ' · ' + esc(x.unPlan) : ''}${x.obs ? ' · ' + esc(x.obs) : ''}${e ? ' · <b>' + esc(e.join('; ')) + '</b>' : ''}</small></td>
+            ${ins ? `<td><b>${esc(ins.nome)}</b> <small class="mono">${esc(ins.codigo)} · já cadastrado</small></td><td>${esc(ins.un)}${x.unP && x.unP !== ins.un ? `<small>planilha: ${esc(x.unPlan)}</small>` : ''}</td><td colspan="2" class="sub">${esc(ins.categoria || '')}</td>`
+              : `<td><input class="campo campo-mini" data-c="nome" maxlength="80" value="${esc(x.nome)}"><small>novo · código automático</small></td>
+                <td><select class="campo campo-mini" data-c="un">${optsUn(x.un)}</select></td>
+                <td><select class="campo campo-mini" data-c="catId">${optsCat(x.catId)}</select></td>
+                <td><select class="campo campo-mini" data-c="finId">${optsFin(x.finId)}</select></td>`}
+            <td class="num"><input class="campo campo-mini qtd" data-c="qtd" inputmode="decimal" value="${Number.isFinite(x.qtd) ? numero(x.qtd, x.qtd % 1 ? 3 : 0).replace(/(,\d*?)0+$/, '$1').replace(/,$/, '') : esc(String(x.qtdTxt))}"></td></tr>`; }).join('')}</tbody>`;
+    }
+    tab.addEventListener('change', e => { const tr = e.target.closest('tr[data-i]'), c = e.target.dataset.c; if (!tr || !c) return;
+      const x = ls[+tr.dataset.i]; x[c] = c === 'qtd' ? qtdPlanilha(e.target.value, x.un).q : e.target.value;
+      if (c === 'nome') { const ex = INSUMOS.find(z => chaveNome(z.nome) === chaveNome(x.nome)); if (ex) { x.insumo = ex.id; x.un = ex.un; } }
+      pintar(); });
+    v.querySelector('#resumo').addEventListener('click', e => { if (e.target.closest('[data-sonovos]')) { soNovos = !soNovos; pintar(); } });
+    pintar();
+  });
+}
+
+async function importar(arq) {
+  if (!arq) return;
+  try {
+    if (REAL) await DB()?.garantir('categorias_produto', 'categorias_financeiras', 'inventarios');
+    const linhas = await lerPlanilha(arq);
+    if (!linhas.length) return aviso('A planilha não tem itens.');
+    previa(arq, linhas);
+  } catch (e) { aviso('Não foi possível ler a planilha: ' + (e.message || e)); }
+}
+function aviso(txt) { $('avisoInv').innerHTML = `<div class="aviso">${esc(txt)}</div>`; clearTimeout(aviso.t); aviso.t = setTimeout(() => { $('avisoInv').innerHTML = ''; }, 15000); }
+
+$('arquivo').onchange = e => { importar(e.target.files[0]); e.target.value = ''; };
+$('soltar').addEventListener('dragover', e => { e.preventDefault(); $('soltar').classList.add('sobre'); });
+$('soltar').addEventListener('dragleave', () => $('soltar').classList.remove('sobre'));
+$('soltar').addEventListener('drop', e => { e.preventDefault(); $('soltar').classList.remove('sobre'); importar(e.dataTransfer.files[0]); });
+$('tab').onclick = e => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; const inv = [...inventarios(), ...cancelados()].find(i => i.id === tr.dataset.id); if (inv) detalhe(inv); };
+$('tab').onkeydown = e => { if (e.key === 'Enter') e.target.closest('tr[data-id]')?.click(); };
+// Modelo: todos os insumos ativos, por categoria (a contagem cega: sem o saldo do sistema)
+$('btnModelo').onclick = () => {
+  const ls = INSUMOS.filter(i => i.ativo !== false).sort((a, b) => (a.categoria || '').localeCompare(b.categoria || '', 'pt-BR') || a.nome.localeCompare(b.nome, 'pt-BR'));
+  exportarCSV('modelo-inventario', ['Seção', 'Código', 'Item', 'Unidade', 'Quantidade', 'Observação'], ls.map(i => [i.categoria || '', i.codigo, i.nome, i.un, '', '']));
+};
+// Lançado ou cancelado em outra aba ou computador, insumo novo, saldo mudado: redesenha sozinho
+vigiarDados(['inventarios', 'estoque', 'insumos', 'categorias_produto', 'categorias_financeiras'], desenhar);
+desenhar();
+</script>
+</body>
+</html>

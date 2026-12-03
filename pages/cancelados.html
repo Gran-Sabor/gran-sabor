@@ -39,7 +39,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=26"></script>
+<script src="../assets/js/menu.js?v=27"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script>
@@ -53,7 +53,7 @@ const TIPOS = [
   ['caixas', 'Caixas (PDV)', 'fechamento_cx'], ['vendas', 'Vendas (PDV)', 'vendas_dia'], ['comandas', 'Comandas (PDV)', 'vendas_dia'],
   ['fornecedores', 'Fornecedores', 'fornecedores'], ['clientes_pj', 'Clientes PJ', 'clientes'], ['centros', 'Centros de custo', 'centros_custo'],
   ['consumos_pj', 'Consumo dos convênios', 'faturamento_pj'], ['fechamentos_pj', 'Fechamentos PJ', 'faturamento_pj'], ['receber_outros', 'Cartões e repasses', 'receber'],
-  ['notas_entrada', 'Notas de entrada (XML)', 'notas_entrada'], ['transferencias', 'Transferências', 'transferencias'], ['estoque', 'Estoque', 'posicao'],
+  ['notas_entrada', 'Notas de entrada (XML)', 'notas_entrada'], ['transferencias', 'Transferências', 'transferencias'], ['estoque', 'Estoque', 'posicao'], ['inventarios', 'Inventários', 'inventario'],
   ['fichas', 'Fichas técnicas', 'ficha_tecnica'], ['pagamentos_13', '13º salário', 'decimo'], ['vt_mes', 'Vale-transporte', 'vale_transporte'], ['extrato_cartoes', 'Extrato de cartões', 'conciliacao_cartoes']
 ];
 const nomeTipo = t => (TIPOS.find(x => x[0] === t) || [, t])[1];

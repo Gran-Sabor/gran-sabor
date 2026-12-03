@@ -132,6 +132,11 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   regra `rh-aprovar` em Pendências/sino (vermelha para quem aprova). O banco barra decisão de quem não tem a marca (gatilho
   `aprovacao_rh_proteger`: gravar `gestorEm` ou tirar de `aguardando` para `lancado`). Tela nova com aprovação: entrada em `APR.FONTES`
   + `APR.VIGIAR` + gatilho `<tabela>_aprovacao` + `aprovacoes_rh` na regra de leitura da tabela.
+- Inventário (tela Estoque › Inventário, `pages/est-inventario.html`): a contagem de cada unidade entra por planilha (.xlsx/.csv: Seção, Código,
+  Item, Unidade, Quantidade, Observação; "Baixar modelo" gera com os insumos ativos). A prévia liga cada linha ao insumo (código ou nome) e o que
+  não existe é cadastrado na mesma ação (categoria e categoria financeira sugeridas pela seção, editáveis). Gravação = UMA função do banco,
+  `lancar_inventario(p)`: tabela `inventarios` (id + dados, um por unidade × data não cancelado), saldo do local = contado, diferença em
+  `estoque_movimentos` (tipo `inventario`, `inventario_id`). `cancelar_inventario(id, motivo)` devolve os saldos (só o mais novo da unidade).
 - Composição do produto (ficha técnica › produto): `produto_composicao` (mapa espelhado `PRODUTO_COMPOSICAO`, id = produto, `{ perda, comp }`).
   `produtoDoBanco` lê `comp`/`perda` por getter (mudou em outra tela, custo/CMV acompanham); edita-se no "Editar" do produto real.
 - PDV no banco: `caixas` e `vendas` (registro inteiro em `dados` jsonb, colunas de busca calculadas). `assets/js/caixas-banco.js`
