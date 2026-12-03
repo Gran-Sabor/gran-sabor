@@ -60,7 +60,8 @@ const HIST = (() => {
   };
 
   /* ---------- Leitura de uma aba ---------- */
-  function lerAba(ws) {
+  // ws: aba; de/ate: período (padrão: tudo antes do corte). Dezembro em diante entra por Contas a receber (receber-planilha.js).
+  function lerAba(ws, de = '', ate = '') {
     const ref = XLSX.utils.decode_range(ws['!ref'] || 'A1:A1');
     const cel = (r, c) => ws[XLSX.utils.encode_cell({ r, c })];
     // Datas na linha 1; data repetida ou anterior = coluna de total do mês (fica de fora). Só antes do corte.
@@ -69,7 +70,7 @@ const HIST = (() => {
       const x = cel(0, c); if (!x || typeof x.v !== 'number') continue;
       const p = XLSX.SSF.parse_date_code(x.v); if (!p || p.y < 2000) continue;
       const d = iso(p.y, p.m, p.d); if (d <= ant) continue; ant = d;
-      if (d < CORTE) dias.push([c, d]);
+      if (ate ? (d >= de && d <= ate) : d < CORTE) dias.push([c, d]);
     }
     if (!dias.length) return null;
     const rot = r => limpo(cel(r, 0)?.v);
@@ -101,15 +102,15 @@ const HIST = (() => {
     return { itens, ign, de: dias[0][1], ate: dias[dias.length - 1][1] };
   }
 
-  async function ler(arquivo) {
+  async function ler(arquivo, de = '', ate = '') {
     await FIN.carregarXlsx();
     const wb = XLSX.read(await arquivo.arrayBuffer(), { type: 'array', cellFormula: true });
     const abas = [];
     wb.SheetNames.forEach(nome => {
-      const lida = lerAba(wb.Sheets[nome]); if (!lida || !lida.itens.length) return;
+      const lida = lerAba(wb.Sheets[nome], de, ate); if (!lida || !lida.itens.length) return;
       abas.push({ nome, ...lida, consolidado: /consolid/i.test(nome) });
     });
-    if (!abas.length) throw new Error('não achei abas no formato do fluxo de caixa (datas na linha 1, "RECEBIMENTO" na linha 2) com dias antes de 01/12/2026');
+    if (!abas.length) throw new Error(`não achei abas no formato do fluxo de caixa (datas na linha 1, "RECEBIMENTO" na linha 2) com dias ${ate ? `de ${FIN.dataBRIso(de)} a ${FIN.dataBRIso(ate)}` : 'antes de 01/12/2026'}`);
     return abas;
   }
 
@@ -291,5 +292,5 @@ const HIST = (() => {
     });
   }
 
-  return { abrir, ler, montar, sugestao, CORTE };
+  return { abrir, ler, montar, sugestao, CORTE, chaveTxt, tidy };
 })();
