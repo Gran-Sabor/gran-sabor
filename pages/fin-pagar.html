@@ -227,6 +227,8 @@ function nova(c) {
   const uns = REAL ? FIN.unidades().filter(u => u.ativo !== false).map(u => ({ id: u.codigo, nome: u.nome })) : UNIDADES.filter(u => u.id !== 'todas');
   // Conta gerada por outra tela (folha, XML, freelancer…): valor, unidade e categoria só mudam na origem
   const trava = ed && c.origem && c.origem !== 'tela' && c.origem !== 'fluxo';
+  // Série (lançada junto, "parcelada" ou "repete"): mostra a posição e deixa cancelar as próximas em aberto
+  const serie = ed && !trava ? serieAbertas(c) : null;
   janela(ed ? 'Editar conta' : 'Nova conta a pagar', `${ed ? botaoHist(c) : ''}
     ${trava ? `<div class="aviso">Gerada por: <b>${esc(ORIGEM[c.origem] || c.origem)}</b>. Valor, unidade e categoria vêm de lá e só mudam na tela de origem; aqui dá para ajustar vencimento, documento e observação.</div>` : ''}
     <div class="form-grade">
@@ -241,15 +243,16 @@ function nova(c) {
       <label class="${REAL ? 'c8' : 'c4'}" data-simples>Categoria *<select name="categoria" class="campo">${REAL ? '<option value="">Escolha a categoria…</option>' : ''}${cats.map(k => `<option value="${k.id}"${k.id === c.categoria ? ' selected' : ''}>${k.codigo} ${esc(REAL ? k.grupo + ' › ' + k.nome : k.nome)}</option>`).join('')}</select></label>
       <label class="c4">${ed ? 'Vencimento' : '1º vencimento'}<input name="vencimento" type="date" class="campo" value="${c.vencimento}"></label>
       ${REAL ? `<label class="c4" title="Mês a que a despesa pertence na DRE (emissão). Já vem igual ao mês do vencimento e acompanha o vencimento; mude só quando a despesa for de outro mês.">Competência (emissão)<input name="competencia" type="month" class="campo" value="${(c.competencia || (c.vencimento || '')).slice(0, 7)}"></label>` : ''}
-      ${ed ? '' : `<label class="c4">Tipo<select name="tipo" class="campo"><option value="unica">Conta única</option><option value="parcelada">Parcelada (divide o valor)</option><option value="repete">Repete todo mês (valor cheio)</option></select></label>
-      <label class="c4" data-so="multi">Quantidade<input name="qtd" type="number" min="2" max="60" class="campo" value="12"></label>
+      ${ed ? '' : `${FIN.camposRepeticao()}
       ${REAL ? `<label class="c4" data-so="parcelada">Competência das parcelas<select name="compModo" class="campo"><option value="venc">Mês de cada vencimento</option><option value="compra">Todas no mês da competência</option></select></label>` : ''}
       <div class="c12 form-nota" id="previa"></div>`}
       ${REAL ? `<label class="c12">Observação<input name="obs" class="campo" maxlength="200" value="${esc(c.obs)}"></label>` : ''}
+      ${ed && serie ? `<div class="c12 form-nota">Faz parte de uma série lançada junto: conta nº ${serie.n}${serie.abertas.length > 1 ? `, ${serie.abertas.length} em aberto a partir desta (até ${dataBR(serie.abertas[serie.abertas.length - 1].vencimento + 'T12:00')})` : ''}.</div>` : ''}
       ${ed ? `<label class="c4 marcar"><input name="cancelar" type="checkbox"> Cancelar esta conta</label>
-      <label class="c8">Motivo do cancelamento<input name="motivo" class="campo" maxlength="300" placeholder="ex.: lançada em duplicidade"></label>` : ''}
+      <label class="c8">Motivo do cancelamento<input name="motivo" class="campo" maxlength="300" placeholder="ex.: lançada em duplicidade"></label>
+      ${serie && serie.abertas.length > 1 ? `<label class="c12 marcar" style="height:auto"><input name="cancSerie" type="checkbox" onchange="if (this.checked) this.form.cancelar.checked = true"> Cancelar também as próximas desta série que estão em aberto (${serie.abertas.length - 1} conta(s) depois desta). As já pagas ficam como estão.</label>` : ''}` : ''}
     </div><datalist id="listaForn">${FORNECEDORES.map(f => `<option value="${esc(f.nome)}">`).join('')}</datalist>
-    <div class="form-nota">A empresa vem da unidade. Parcelada divide o valor (compra no cartão, carnê). Repete todo mês copia o valor cheio, cada mês com sua competência (água, luz, aluguel, internet): quando a conta do mês chegar, abra e acerte o valor.</div>`,
+    <div class="form-nota">A empresa vem da unidade. Parcelada divide o valor (compra no cartão, carnê). Repete copia o valor cheio em cada vencimento: todo mês (água, luz, aluguel: quando a conta do mês chegar, abra e acerte o valor), toda semana ou a cada 15 dias no dia da semana escolhido (ex.: parcela de equipamento paga toda segunda), por N vezes ou até uma data. Cada vencimento vira uma conta, que se edita, paga ou cancela sozinha; na conta da série dá para cancelar as próximas de uma vez.</div>`,
     'Salvar', async f => {
       if (trava) { f.valor.value = numero(c.valor, 2); f.unidade.value = c.unidade; f.categoria.value = c.categoria; }
       // Cancelar (nada se exclui): sai das contas e relatórios e fica na tela Cancelados, com quem, quando e o motivo
@@ -260,6 +263,17 @@ function nova(c) {
           return 'Esta conta foi gerada pela folha (salários, férias, rescisão, freelancer): cancele pela tela de origem, para a folha ficar certa.';
         if (c.origem === 'xml')
           return 'Esta conta veio do XML de uma nota de entrada: cancele a NOTA em Compras › Notas de entrada. Assim o estoque, o custo médio e as outras parcelas voltam junto.';
+        // Série: esta + as próximas em aberto (relidas agora; a que foi paga ou mudou enquanto a janela estava aberta fica de fora)
+        if (f.cancSerie?.checked) {
+          if (!REAL) { const ids = new Set(serieAbertas(c).abertas.map(x => x.id)); for (let i = CONTAS_PAGAR.length - 1; i >= 0; i--) if (ids.has(CONTAS_PAGAR[i].id)) CONTAS_PAGAR.splice(i, 1); desenhar(); return avisarMudanca('contas_pagar'); }
+          const agora = serieAbertas(c), foto0 = FIN.L('contas_pagar').find(x => x.id === c.id);
+          if (!foto0 || foto0.atualizado_em !== foto.atualizado_em) { FIN.gravou('contas_pagar').then(desenhar); return 'Esta conta mudou (ou foi paga) enquanto a janela estava aberta. Nada foi cancelado: feche e confira.'; }
+          const linhas = agora.abertas.map(x => x.id === c.id ? { id: c.id, atualizado_em: foto.atualizado_em } : x);
+          try { const r = await FIN.cancelarVarias('contas_pagar', linhas, motivo); desenhar();
+            if (r.mudou) return `${r.ok} conta(s) canceladas. ${r.mudou} mudaram ou foram pagas enquanto a janela estava aberta e ficaram como estavam: confira na lista.`;
+          } catch (e) { FIN.gravou('contas_pagar').then(desenhar); return 'Não foi possível cancelar: ' + e.message; }
+          return;
+        }
         if (!REAL) { const i = CONTAS_PAGAR.findIndex(x => x.id === c.id); if (i >= 0) CONTAS_PAGAR.splice(i, 1); desenhar(); return avisarMudanca('contas_pagar'); }
         const { data, error } = await db.from('contas_pagar').update({ cancelado_em: new Date().toISOString(), motivo_cancelamento: motivo })
           .eq('id', c.id).eq('atualizado_em', foto.atualizado_em).is('pago_em', null).select('id');
@@ -287,7 +301,9 @@ function nova(c) {
         const dados = { favorecido: f.favorecido.value.trim(), documento: f.documento.value.trim(), unidade: f.unidade.value, empresa: UNIDADE_EMPRESA[f.unidade.value], centro: f.centro.value, categoria: f.categoria.value };
         if (ed) { const mudou = mudouDesde(foto, CONTAS_PAGAR.find(x => x.id === c.id), ['valor', 'vencimento', 'pagoEm', 'favorecido'], 'Esta conta'); if (mudou) return mudou;
           Object.assign(c, dados, { valor, vencimento: f.vencimento.value, rateio: partesDe(valor) }); desenhar(); return avisarMudanca('contas_pagar'); }
-        plano(f).forEach((p, i) => CONTAS_PAGAR.push({ ...dados, id: 'n' + Date.now() + i, valor: p.valor, vencimento: p.vencimento, documento: dados.documento + p.sufixo, rateio: partesDe(p.valor) }));
+        const ps = plano(f), erro = FIN.erroPlano(f, ps); if (erro) return erro;
+        const sid = ps.length > 1 ? FIN.novaSerie() : null;
+        ps.forEach((p, i) => CONTAS_PAGAR.push({ ...dados, id: 'n' + Date.now() + i, valor: p.valor, vencimento: p.vencimento, documento: dados.documento + p.sufixo, rateio: partesDe(p.valor), chave: sid ? FIN.chaveSerie(sid, i) : null }));
         desenhar(); return avisarMudanca('contas_pagar');
       }
       const dados = { favorecido: f.favorecido.value.trim(), documento: f.documento.value.trim(), unidade_id: FIN.unidadePorCodigo(f.unidade.value).id,
@@ -302,8 +318,11 @@ function nova(c) {
         if (!data.length) { FIN.gravou('contas_pagar').then(desenhar); return 'Esta conta mudou (ou foi paga) enquanto a janela estava aberta. Nada foi feito: feche e confira.'; }
         await FIN.gravou('contas_pagar'); desenhar(); return;
       }
-      if (!f.vencimento.value) return 'Informe o vencimento.';
-      const linhas = plano(f).map(p => ({ ...dados, rateio: paraBanco(partesDe(p.valor)), competencia: p.competencia, valor: p.valor, vencimento: p.vencimento, documento: dados.documento + p.sufixo }));
+      const ps = plano(f), erro = FIN.erroPlano(f, ps); if (erro) return erro;
+      // Mais de um vencimento = série: cada conta leva 'serie|id|n' (dá para cancelar as próximas de uma vez)
+      const sid = ps.length > 1 ? FIN.novaSerie() : null;
+      const linhas = ps.map((p, i) => ({ ...dados, rateio: paraBanco(partesDe(p.valor)), competencia: p.competencia, valor: p.valor, vencimento: p.vencimento,
+        documento: (dados.documento + p.sufixo).trim().slice(0, 60), chave_importacao: sid ? FIN.chaveSerie(sid, i) : null }));
       const { error } = await db.from('contas_pagar').insert(linhas);
       if (error) return 'Não foi possível gravar: ' + error.message;
       await FIN.gravou('contas_pagar'); desenhar();
@@ -317,13 +336,9 @@ function nova(c) {
         f.vencimento.addEventListener('input', () => { if (segue && mes()) f.competencia.value = mes(); });
       }
       if (!ed) {
-        const prever = () => {
-          const t = f.tipo.value;
-          v.querySelectorAll('[data-so]').forEach(el => { el.style.display = (el.dataset.so === 'multi' ? t !== 'unica' : el.dataset.so === t) ? '' : 'none'; });
-          const ps = plano(f), mostra = ps.length > 6 ? [...ps.slice(0, 3), null, ...ps.slice(-2)] : ps;
-          $('previa').innerHTML = !f.vencimento.value || ps.length < 2 ? '' : `<b>${ps.length} conta(s), total ${reais(ps.reduce((s, p) => s + p.valor, 0))}:</b> `
-            + mostra.map(p => p ? `${dataBR(p.vencimento + 'T12:00')}${REAL ? ' · comp. ' + p.competencia.slice(5, 7) + '/' + p.competencia.slice(0, 4) : ''} · ${reais(p.valor)}` : '…').join(' &nbsp;|&nbsp; ');
-        };
+        FIN.ligarRepeticao(v, f);
+        const prever = () => { const ps = plano(f), erro = f.vencimento.value && f.tipo.value !== 'unica' ? FIN.erroPlano(f, ps) : '';
+          $('previa').innerHTML = erro ? `<span style="color:var(--perigo)">${esc(erro)}</span>` : FIN.textoPrevia(ps, REAL); };
         f.addEventListener('input', prever); f.addEventListener('change', prever); prever();
       }
       if (!trava) {
@@ -360,8 +375,11 @@ const lerRateio = f => [...f.querySelectorAll('#rtLinhas tr')].map(tr => ({ unid
   categoria: tr.querySelector('[data-rt=categoria]').value, valor: FIN.centavos(n(tr.querySelector('[data-rt=valor]').value)) }));
 
 // Contas que saem do formulário "Nova conta": regra única em FIN.plano (a mesma de Contas a receber)
-const plano = f => FIN.plano({ tipo: f.tipo.value, qtd: f.qtd.value, valor: n(f.valor.value), vencimento: f.vencimento.value,
+const plano = f => FIN.plano({ ...FIN.lerRepeticao(f), valor: n(f.valor.value), vencimento: f.vencimento.value,
   competencia: f.competencia?.value, compModo: f.compModo?.value });
+// Série da conta (lançadas juntas): no banco pela chave 'serie|id|n'; no exemplo pela mesma chave na lista da tela
+const serieAbertas = c => REAL ? FIN.serieAbertas(FIN.L('contas_pagar'), { chave_importacao: c.chave, vencimento: c.vencimento })
+  : FIN.serieAbertas(CONTAS_PAGAR, c, { chave: 'chave', pago: 'pagoEm' });
 
 const acharConta = id => contas().find(x => x.id === id);
 $('btnNovo').onclick = () => nova();
