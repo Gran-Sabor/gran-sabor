@@ -93,6 +93,12 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   pista × churrasco separados; a prévia deixa trocar). Somas/subtotais e colunas de total do mês não entram. Fica fora do saldo, do fluxo e da
   Conciliação; entra no Resultado e no CMV. O histórico de uma loja se cancela de uma vez (`marcar_cancelamento` aceita pago de origem
   `fluxo` sem conta). A partir de 01/12/2026 só lançamentos do sistema.
+  Dezembro em diante, até o PDV funcionar (regra do Alexandre, 02/12/2026): contas a receber é uma coisa, fluxo de caixa é outra. A mesma planilha
+  entra em Contas a receber pelo botão "Importar planilha (recebido do dia)" (`assets/js/receber-planilha.js`, RPLAN; lê com `HIST.ler(arq, de, ate)`):
+  só o bloco RECEBIMENTO, de 01/12 até hoje, cada célula = título EM ABERTO (vencimento = dia, 1.01, "Consumidor final", forma = linha, origem `fluxo`,
+  chave `plan|loja|dia|r|forma`, sem conta). Reimportar não duplica; em aberto com valor novo é ajustado; baixado com valor diferente só aparece na prévia.
+  A baixa de contas a receber E a pagar em aberto é na Conciliação, pela linha do extrato (`baixar` em fin-conciliacao: data, conta e valor do extrato;
+  a pagar pelo `pagar_conta`, excesso = juros; a receber até o valor do título). Aba "Títulos não baixados" lista o vencido sem baixa com "Achar no extrato".
   Tela no mapa da Drogarema (folha-drogarema/fluxo_caixa.html): Diário (dias do mês) | Mensal 12 meses nas colunas; Entradas e Pagamentos
   por grupo › categoria (clique no grupo abre), Saldo por conta bancária e saldo real + previsto. Toda célula e indicador é rastreável
   (`RASTRO`/`compor`: abre saldo inicial + títulos e confere com o valor da célula). Em aberto em dia sem banco vai para o próximo dia útil. Conciliação só liga conta paga/recebida NA MESMA conta bancária.

@@ -12,7 +12,8 @@
   <div class="tela-cab"><h1>Contas a receber</h1><span class="sub">Convênios PJ (consumo → fechamento → nota → boleto), cartões e repasses de delivery</span>
     <div class="dir"><span class="etiqueta exemplo" id="etqExemplo" title="Dados fictícios: nada é gravado">exemplo</span>
       <button type="button" class="btn" id="btnExportar">Exportar</button>
-      <button type="button" class="btn btn-pri oculto" id="btnNovo" title="Lançar à mão uma conta a receber (única, parcelada ou que repete todo mês)">+ Nova conta a receber</button></div></div>
+      <button type="button" class="btn btn-pri oculto" id="btnNovo" title="Lançar à mão uma conta a receber (única, parcelada ou que repete todo mês)">+ Nova conta a receber</button>
+      <button type="button" class="btn oculto" id="btnPlan" title="Recebido do dia por loja, pela planilha Fluxo de Caixa (dezembro em diante). Cada célula vira conta a receber em aberto; a baixa é na Conciliação, pelo extrato">Importar planilha (recebido do dia)</button></div></div>
   <div id="filtros"></div>
   <div id="avisoBanco"></div>
   <div class="abas-tela" id="abas"><button type="button" data-aba="rec" class="oculto">Recebimentos</button><button type="button" data-aba="pj" class="ativa">Faturamento PJ <small class="sub">exemplo</small></button><button type="button" data-aba="titulos">Títulos a receber <small class="sub">exemplo</small></button></div>
@@ -47,6 +48,8 @@
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/cadastro.js?v=11"></script>
 <script src="../assets/js/financeiro.js?v=6"></script>
+<script src="../assets/js/historico.js?v=2"></script>
+<script src="../assets/js/receber-planilha.js?v=1"></script>
 <script>
 const hoje = hojeISO();
 let REAL = false, lendo = false;
@@ -393,6 +396,7 @@ function novaRec(c) {
 const planoRec = f => FIN.plano({ tipo: f.tipo.value, qtd: f.qtd.value, valor: FIN.num(f.valor.value), vencimento: f.vencimento.value, competencia: f.competencia.value, compModo: f.compModo.value });
 $('tabRec').addEventListener('click', e => { const tr = e.target.closest('tr[data-r]'); if (!tr) return; const r = FIN.L('contas_receber').find(x => x.id === tr.dataset.r); if (r) editarRec(recDaLinha(r)); });
 $('tabRec').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.closest('tr[data-r]')?.click(); });
+$('btnPlan').onclick = () => RPLAN.abrir(msg => { $('avisoBanco').innerHTML = `<div class="aviso">${esc(msg)}</div>`; });
 $('btnNovo').onclick = () => { if (aba !== 'rec') $('abas').querySelector('[data-aba="rec"]').click(); novaRec(); };
 
 (async () => {
@@ -405,7 +409,7 @@ $('btnNovo').onclick = () => { if (aba !== 'rec') $('abas').querySelector('[data
       janela.nota = 'Exemplo: nada é gravado';
       $('etqExemplo').title = 'Faturamento PJ e títulos ainda são exemplo; Recebimentos vêm do banco';
     }
-    $('btnNovo').classList.remove('oculto');
+    $('btnNovo').classList.remove('oculto'); $('btnPlan').classList.remove('oculto');
     const b = $('abas').querySelector('[data-aba="rec"]'); b.classList.remove('oculto'); b.click();
     $('kpis').innerHTML = '<div class="kpi"><div class="kpi-tit">Lendo o banco…</div></div>';
     lendo = true;
