@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dias trabalhados</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/estilo.css?v=12">
+<style>
+  tr.subtotal td { font-weight: 600; background: var(--fundo); }
+  .emp-quadro { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin: 8px 0; }
+  .emp-quadro .cartao { padding: 8px 10px; }
+  .emp-quadro b.n { font-size: 20px; display: block; }
+</style>
+</head>
+<body>
+<div class="tela">
+  <div class="tela-cab"><h1>Dias trabalhados no mês</h1><span class="sub">Pela escala (menos as faltas lançadas) · separado pelas 3 empresas · calculado na hora</span>
+    <div class="dir"><span class="etiqueta exemplo oculto" id="etqExemplo" title="Dados fictícios: nada é gravado">exemplo</span>
+      <span class="comp-nav"><button type="button" class="btn btn-ico" id="compAnt" aria-label="Mês anterior">‹</button><b id="compTxt"></b><button type="button" class="btn btn-ico" id="compProx" aria-label="Próximo mês">›</button></span>
+      <button type="button" class="btn" data-abrir="escala">Escala</button>
+      <button type="button" class="btn" id="btnExportar">Exportar</button></div></div>
+  <div id="filtros"></div>
+  <section class="kpis" id="kpis"></section>
+  <div class="emp-quadro" id="quadro"></div>
+  <section class="cartao"><div class="cartao-cab"><h2>Por colaborador</h2><span class="dir sub" id="contagem"></span></div>
+    <div class="rolagem"><table class="tabela" id="tab"></table></div></section>
+  <div class="form-nota">Trabalhado = dia de turno na escala (padrão de folgas + trocas do dia), dentro do contrato (registro até a saída), menos as faltas lançadas à mão em Lançamentos.
+    No mês corrente, "até hoje" é o realizado e "no mês" inclui os dias que ainda vão acontecer pela escala. A mesma conta do Custo por colaborador.</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="../assets/js/config.js?v=2"></script>
+<script src="../assets/js/banco.js?v=1"></script>
+<script src="../assets/js/menu.js?v=28"></script>
+<script src="../assets/js/icones.js?v=1"></script>
+<script src="../assets/js/tela.js?v=7"></script>
+<script src="../assets/js/exemplo.js?v=20"></script>
+<script src="../assets/js/folha.js?v=9"></script>
+<script src="../assets/js/escala.js?v=6"></script>
+<script src="../assets/js/custos.js?v=6"></script>
+<script src="../assets/js/cadastro.js?v=13"></script>
+<script>
+/* Indicador: nada é digitado nem guardado. Sai da escala (escala.js) e dos lançamentos pela conta única
+   CUSTO.dias (custos.js). Mudou a escala, uma falta, um lançamento ou o cadastro em outra tela? Redesenha. */
+let comp = COMPETENCIA_ATUAL;
+$('etqExemplo').classList.toggle('oculto', ESC.REAL);
+const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, placeholder: 'Colaborador, matrícula, cargo… (atalho: /)' });
+const nomeCargo = c => CARGOS[c.cargo] || c.cargo || '';
+const naTela = c => noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) && casaBusca([c.nome, c.matricula, nomeCargo(c)].join(' '), filtro.busca);
+const kpi = (t, v, c) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${v}</div><div class="kpi-ctx">${c || ''}</div></div>`;
+const ultimoDia = c => { const [a, m] = c.split('-').map(Number); return `${c}-${String(new Date(a, m, 0).getDate()).padStart(2, '0')}`; };
+
+function dados() {
+  const hoje = hojeISO(), corrente = hoje.slice(0, 7) === comp, futuro = comp > hoje.slice(0, 7);
+  const ate = corrente ? hoje : futuro ? `${comp}-00` : null;
+  return COLABORADORES.filter(c => naTela(c) && !(c.demissao && c.demissao < comp + '-01')).map(c => {
+    const mes = CUSTO.dias(c, comp); if (!mes) return null;
+    const real = ate ? CUSTO.dias(c, comp, ate) : mes;
+    return { c, mes, real };
+  }).filter(Boolean);
+}
+const soma = (ls, k, q = 'real') => ls.reduce((a, x) => a + (x[q][k] || 0), 0);
+
+function desenhar() {
+  $('compTxt').textContent = nomeComp(comp);
+  const ls = dados(), corrente = hojeISO().slice(0, 7) === comp;
+  const trab = soma(ls, 'trabalhados'), prev = soma(ls, 'previstos'), aus = soma(ls, 'faltas') + soma(ls, 'atestados') + soma(ls, 'abonadas');
+  $('kpis').innerHTML = [
+    kpi(corrente ? 'Dias trabalhados até hoje' : 'Dias trabalhados', numero(trab, 0), corrente ? `${numero(soma(ls, 'trabalhados', 'mes'), 0)} no mês pela escala` : `${ls.length} colaborador(es)`),
+    kpi('Média por pessoa', ls.length ? numero(trab / ls.length, 1) : '—', 'dias trabalhados ÷ pessoas no mês'),
+    kpi('Faltas', `<span class="${soma(ls, 'faltas') ? 'desce' : ''}">${numero(soma(ls, 'faltas'), 0)}</span>`, `${numero(soma(ls, 'atestados'), 0)} atestado(s) · ${numero(soma(ls, 'abonadas'), 0)} abonada(s)`),
+    kpi('Absenteísmo', prev ? numero(aus / prev * 100, 1) + '%' : '—', 'ausências ÷ dias previstos'),
+    kpi('Por empresa', '', EMPRESAS.map(e => `${esc(e.nome.replace('Empresa ', 'E'))}: ${numero(soma(ls.filter(x => x.c.empresa === e.id), 'trabalhados'), 0)}`).join(' · '))
+  ].join('');
+  // Quadro das 3 empresas, sempre separadas
+  $('quadro').innerHTML = EMPRESAS.map(e => { const l = ls.filter(x => x.c.empresa === e.id), t = soma(l, 'trabalhados');
+    return `<section class="cartao"><div class="sub">${etqEmpresa(e.id)} ${l.length} pessoa(s)</div><b class="n">${numero(t, 0)} dias</b>
+      <span class="sub">${corrente ? `${numero(soma(l, 'trabalhados', 'mes'), 0)} no mês · ` : ''}média ${l.length ? numero(t / l.length, 1) : '—'} · ${numero(soma(l, 'faltas'), 0)} falta(s)</span></section>`; }).join('');
+  $('contagem').textContent = `${ls.length} colaborador(es)`;
+  const linha = x => `<tr><td><b>${esc(x.c.nome)}</b> <small class="sub">${esc(nomeCargo(x.c))}</small></td><td class="so-largo">${esc(nomeUnidade(x.c.unidade))}</td>
+    <td class="num"><b>${x.real.trabalhados}</b></td>${corrente ? `<td class="num so-largo">${x.mes.trabalhados}</td>` : ''}<td class="num">${x.real.folgas}</td>
+    <td class="num">${x.real.faltas ? `<span class="desce">${x.real.faltas}</span>` : 0}</td><td class="num so-largo">${x.real.atestados + x.real.abonadas}</td><td class="num so-largo">${x.real.ferias}</td></tr>`;
+  const sub = (t, l) => `<tr class="subtotal"><td>${t}</td><td class="so-largo"></td><td class="num">${numero(soma(l, 'trabalhados'), 0)}</td>${corrente ? `<td class="num so-largo">${numero(soma(l, 'trabalhados', 'mes'), 0)}</td>` : ''}
+    <td class="num">${numero(soma(l, 'folgas'), 0)}</td><td class="num">${numero(soma(l, 'faltas'), 0)}</td><td class="num so-largo">${numero(soma(l, 'atestados') + soma(l, 'abonadas'), 0)}</td><td class="num so-largo">${numero(soma(l, 'ferias'), 0)}</td></tr>`;
+  const n = corrente ? 8 : 7;
+  $('tab').innerHTML = `<thead><tr><th>Colaborador</th><th class="so-largo">Unidade</th><th class="num">${corrente ? 'Trabalhados até hoje' : 'Trabalhados'}</th>${corrente ? '<th class="num so-largo">No mês (escala)</th>' : ''}
+    <th class="num">Folgas</th><th class="num">Faltas</th><th class="num so-largo">Atestado / abonada</th><th class="num so-largo">Férias</th></tr></thead><tbody>
+    ${EMPRESAS.map(e => { const l = ls.filter(x => x.c.empresa === e.id).sort((a, b) => nomeUnidade(a.c.unidade).localeCompare(nomeUnidade(b.c.unidade)) || a.c.nome.localeCompare(b.c.nome));
+      return l.length ? `<tr class="grupo"><td colspan="${n}">${esc(nomeEmpresa(e.id))} <span class="sub">${l.length}</span></td></tr>${l.map(linha).join('')}${sub('Total ' + nomeEmpresa(e.id), l)}` : ''; }).join('')
+    || `<tr><td colspan="${n}" class="vazio">Ninguém com esses filtros neste mês.</td></tr>`}
+    ${ls.length ? sub('Total geral', ls) : ''}</tbody>`;
+}
+const mudaComp = d => { const [a, m] = comp.split('-').map(Number), x = new Date(a, m - 1 + d, 1); comp = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`; desenhar(); };
+$('compAnt').onclick = () => mudaComp(-1); $('compProx').onclick = () => mudaComp(1);
+$('btnExportar').onclick = () => exportarCSV(`dias-trabalhados-${comp}`, ['Competência', 'Empresa', 'Unidade', 'Matrícula', 'Colaborador', 'Trabalhados (realizado)', 'Trabalhados no mês (escala)', 'Folgas', 'Faltas', 'Atestados', 'Abonadas', 'Férias'],
+  dados().map(x => [nomeComp(comp), nomeEmpresa(x.c.empresa), nomeUnidade(x.c.unidade), x.c.matricula, x.c.nome, x.real.trabalhados, x.mes.trabalhados, x.real.folgas, x.real.faltas, x.real.atestados, x.real.abonadas, x.real.ferias]));
+vigiarDados(['colaboradores', 'escala_dias', 'escala_padrao', 'escala_funcionamento', 'escala_turnos', 'feriados', 'lancamentos', 'ferias', 'unidades'], desenhar);
+desenhar();
+</script>
+</body>
+</html>

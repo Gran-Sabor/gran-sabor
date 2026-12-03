@@ -11,13 +11,14 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=27"></script>
+<script src="../assets/js/menu.js?v=28"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/folha.js?v=9"></script>
-<script src="../assets/js/escala.js?v=4"></script>
-<script src="../assets/js/cadastro.js?v=12"></script>
+<script src="../assets/js/escala.js?v=6"></script>
+<script src="../assets/js/cadastro.js?v=13"></script>
+<script src="../assets/js/prazos-rh.js?v=6"></script>
 <script>
 /* Colaboradores: a empresa (CNPJ) que registra vem da unidade. Salário, VT e dependentes alimentam direto a folha,
    o adiantamento, o 13º, as férias e a escala. Com o banco, grava na tabela colaboradores e todas as abas veem na hora.
@@ -37,6 +38,7 @@ const linhaBanco = d => ({ nome: d.nome, matricula: d.matricula, cpf: d.cpf || n
   ...(COM_CONTADOR() ? { matricula_contador: d.matriculaContador || null, empresa_cnpj: String(d.empresaCnpj || '').replace(/\D/g, '') || null } : {}),
   ...(COM_RATEIO() ? { rateio: d.rateio ? d.rateio.map(x => ({ unidade_id: ESC.unId(x.unidade), pct: x.pct })) : null } : {}),
   ...(COM_FOLHA() ? { filhos_salario_familia: d.filhosSF || 0, cargo_confianca: !!d.cargoConfianca, quebra_caixa: d.quebraCaixa || 0 } : {}),
+  ...(COM_ENTRADA() ? { data_entrada: d.dataEntrada || null } : {}),
   ...(COM_CAMPOS_RH() ? { pis: String(d.pis || '').replace(/\D/g, '') || null, cbo: String(d.cbo || '').trim() || null, nascimento: d.nascimento || null, banco: (d.banco || '').trim() } : {}) });
 // Rateio entre unidades (pedido da Fernanda, 02/12/2026): quem trabalha para as três lojas tem a divisão em % no cadastro.
 // A conta a pagar do salário continua uma só (um pagamento); ela nasce rateada e os relatórios mostram a parte de cada loja.
@@ -46,6 +48,26 @@ const UN_RATEIO = () => UNIDADES.filter(u => u.id !== 'todas');
 const camposRateio = () => COLABORADORES.forEach(c => UN_RATEIO().forEach(u => { const x = (c.rateio || []).find(p => p.unidade === u.id); c['rat_' + u.id] = x ? x.pct : null; }));
 camposRateio();
 const textoRateio = c => (c.rateio || []).map(p => `${nomeUnidade(p.unidade)} ${numero(p.pct, 2)}%`).join(' · ');
+// Data de entrada (02/12/2026): só depois que a migração chegou ao banco
+const COM_ENTRADA = () => !REAL || COLABORADORES.some(c => c.temEntrada);
+const br = iso => iso ? dataBR(String(iso).slice(0, 10) + 'T12:00') : '—';
+
+/* ---------- Prazos: fim da experiência (45 + 45 do REGISTRO) e férias. A conta é a de prazos-rh.js (a mesma do sino e do Início) ---------- */
+function prazosDe(c) {
+  if (c.situacao === 'desligado') return [];
+  const r = [];
+  const e = PRAZOS.experiencia(c);
+  if (e && e.prazo) r.push({ tipo: 'experiencia', nivel: e.faltam <= 3 ? 'perigo' : e.faltam <= PRAZOS.REGRAS.experienciaAntecedencia ? 'pendente' : '',
+    txt: `${e.fase === 'primeiro' && e.d2 ? '1º período da experiência' : 'Fim da experiência'} em ${br(e.prazo)}${e.faltam === 0 ? ' (hoje)' : e.faltam > 0 ? ` (${e.faltam} d)` : ''}`, curto: `exp. ${br(e.prazo).slice(0, 5)}` });
+  const f = PRAZOS.ferias(c);
+  if (f.aberto && !f.emGozo) { const d = ESC.difDias(f.comecarAte, hojeISO());
+    r.push({ tipo: 'ferias', nivel: d < 0 || d <= 30 ? 'perigo' : d <= PRAZOS.REGRAS.feriasAntecedencia ? 'pendente' : '',
+      txt: d < 0 ? `Férias vencidas (período ${br(f.aberto.aquisitivo)} a ${br(f.aberto.fimAquisitivo)}): saem em dobro` : `Férias: começar até ${br(f.comecarAte)} (${d} d) · vencem em ${br(f.aberto.limite)}`,
+      curto: d < 0 ? 'férias vencidas' : `férias até ${br(f.comecarAte).slice(0, 5)}` }); }
+  return r;
+}
+const etqPrazos = c => prazosDe(c).map(p => `<span class="etiqueta ${p.nivel}" title="${esc(p.txt)}">${esc(p.curto)}</span>`).join(' ');
+
 // PIS, CBO, nascimento e banco (5.12): só depois que a migração do grupo 5 chegou ao banco
 const COM_CAMPOS_RH = () => !REAL || COLABORADORES.some(c => c.temCamposRH);
 // O que falta no cadastro para a folha e o holerite (aviso, nunca bloqueio)
@@ -58,7 +80,7 @@ const COM_FOLHA = () => !REAL || COLABORADORES.some(c => c.temFolhaContador);
 montarCadastro({
   titulo: 'Colaboradores', sub: 'Cadastro de funcionários · a empresa da folha é a do CNPJ que registra (ou a da unidade)',
   novoRotulo: 'Novo colaborador', tituloLista: 'Colaboradores por unidade',
-  dados: COLABORADORES, tabela: 'colaboradores', depende: ['ferias', 'escala_turnos', 'unidades'],
+  dados: COLABORADORES, tabela: 'colaboradores', depende: ['ferias', 'escala_turnos', 'unidades', 'escala_padrao', 'contratos_experiencia'],
   aviso: REAL ? '' : (db ? '<div class="aviso">A tabela de colaboradores ainda não está no banco: a lista abaixo é de exemplo.</div>' : ''),
   escopo: l => ({ empresa: l.empresa, unidade: l.unidade }),
   agrupar: l => `${nomeUnidade(l.unidade)} · ${nomeEmpresa(l.empresa)}`,
@@ -70,8 +92,11 @@ montarCadastro({
     { campo: 'nome', titulo: 'Nome', fmt: (v, l) => `<b>${esc(v)}</b>${l.rateio ? ` <span class="etiqueta" title="Rateio: ${esc(textoRateio(l))}">rateio</span>` : ''}`,
       busca: l => l.nome + (l.rateio ? ' rateio rateado ' + textoRateio(l) : ''), csv: l => l.nome + (l.rateio ? ` (rateio ${textoRateio(l)})` : '') },
     { campo: 'cargo', titulo: 'Cargo', fmt: v => esc(nomeCargo(v)), busca: l => nomeCargo(l.cargo) + ' ' + (l.matriculaContador || '') + ' ' + (l.empresaCnpj || '') },
-    { campo: 'admissao', titulo: 'Admissão', fmt: (v, l) => l.semAdmissao ? '<span class="etiqueta pendente">não informada</span>' : `${dataBR(v + 'T12:00')} <small class="sub">${tempoCasa(v)}</small>`,
+    { campo: 'admissao', titulo: 'Registro', fmt: (v, l) => (l.semAdmissao ? '<span class="etiqueta pendente">não informado</span>' : `${dataBR(v + 'T12:00')} <small class="sub">${tempoCasa(v)}</small>`)
+        + (l.dataEntrada && l.dataEntrada !== l.admissao ? `<br><small class="sub">entrada ${br(l.dataEntrada)}</small>` : '') + (l.demissao ? `<br><small class="sub">saída ${br(l.demissao)}</small>` : ''),
       csv: l => l.semAdmissao ? '' : dataBR(l.admissao + 'T12:00') },
+    { campo: 'jornadaTxt', titulo: 'Jornada e folga', fmt: (v, l) => `<small>${esc(ESC.jornada(l).texto)}</small>`, busca: l => ESC.jornada(l).texto, csv: l => ESC.jornada(l).texto },
+    { campo: 'prazos', titulo: 'Prazos', fmt: (v, l) => etqPrazos(l) || '<span class="sub">—</span>', busca: l => prazosDe(l).map(p => p.txt + (p.nivel ? ' prazo' : '')).join(' '), csv: l => prazosDe(l).map(p => p.txt).join(' | ') },
     { campo: 'salario', titulo: 'Salário', num: true, fmt: v => reais(v), csv: l => numero(l.salario, 2) },
     { campo: 'turno', titulo: 'Turno', fmt: v => esc(TURNOS[v]?.[0] || v) },
     { campo: 'situacao', titulo: 'Situação', fmt: (v, l) => `<span class="etiqueta ${SIT[v]?.[1] || ''}">${SIT[v]?.[0] || v}</span>${v !== 'desligado' && faltaFolha(l).length ? ` <span class="etiqueta pendente" title="Falta para a folha: ${esc(faltaFolha(l).join(', '))}">incompleto</span>` : ''}`,
@@ -83,7 +108,8 @@ montarCadastro({
       ['Colaboradores', at.length, EMPRESAS.map(e => `${e.nome.replace('Empresa ', 'E')}: ${at.filter(c => c.empresa === e.id).length}`).join(' · ')],
       ['Folha base (salários)', reais(at.reduce((a, c) => a + c.salario, 0)), EMPRESAS.map(e => `${e.nome.replace('Empresa ', 'E')}: ${numero(at.filter(c => c.empresa === e.id).reduce((a, c) => a + c.salario, 0), 0)}`).join(' · ')],
       ['Em férias / afastados', `${at.filter(c => c.situacao === 'ferias').length} / ${at.filter(c => c.situacao === 'afastado').length}`, 'não entram na escala'],
-      ['Sem data de admissão', `<span class="${at.some(c => c.semAdmissao) ? 'desce' : ''}">${at.filter(c => c.semAdmissao).length}</span>`, 'férias e 13º precisam dela'],
+      ['Prazos a vencer', `<span class="${at.some(c => prazosDe(c).some(p => p.nivel === 'perigo')) ? 'desce' : ''}">${at.filter(c => prazosDe(c).some(p => p.nivel)).length}</span>`, 'experiência e férias · busque "prazo"'],
+      ['Sem data de registro', `<span class="${at.some(c => c.semAdmissao) ? 'desce' : ''}">${at.filter(c => c.semAdmissao).length}</span>`, 'férias e 13º precisam dela'],
       ['Cadastro incompleto', `<span class="${at.some(c => faltaFolha(c).length) ? 'desce' : ''}">${at.filter(c => faltaFolha(c).length).length}</span>`, 'CPF, PIS, CBO, Pix, CNPJ, VT · busque "incompleto"']
     ];
   },
@@ -100,9 +126,17 @@ montarCadastro({
     { campo: 'unidade', titulo: 'Unidade', tipo: 'select', opcoes: () => UNIDADES.filter(u => u.id !== 'todas').map(u => [u.id, `${u.nome} · ${nomeEmpresa(UNIDADE_EMPRESA[u.id])}`]), larg: 'c6', secao: 'Contrato' },
     { campo: 'cargo', titulo: 'Cargo', tipo: 'select', opcoes: item => [...Object.entries(CARGOS), ...(item.cargo && !CARGOS[item.cargo] ? [[item.cargo, item.cargo]] : [])], larg: 'c6', secao: 'Contrato' },
     ...(COM_CAMPOS_RH() ? [{ campo: 'cbo', titulo: 'CBO da função', larg: 'c4', max: 7, dica: 'ex.: 5134-05', secao: 'Contrato' }] : []),
-    { campo: campoAdm, titulo: 'Admissão', tipo: 'data', obrig: !REAL, larg: 'c4', secao: 'Contrato' },
+    ...(COM_ENTRADA() ? [{ campo: 'dataEntrada', titulo: 'Data de entrada', tipo: 'data', larg: 'c4', dica: 'começou a trabalhar', secao: 'Contrato' }] : []),
+    { campo: campoAdm, titulo: 'Data de registro (admissão)', tipo: 'data', obrig: !REAL, larg: 'c4', secao: 'Contrato' },
+    { campo: 'demissao', titulo: 'Data de saída (pela Rescisão)', tipo: 'data', somenteLeitura: 'sempre', larg: 'c4', secao: 'Contrato' },
     { campo: 'salario', titulo: 'Salário (R$)', tipo: 'dinheiro', obrig: true, larg: 'c4', secao: 'Contrato' },
     { campo: 'turno', titulo: 'Turno padrão', tipo: 'select', opcoes: () => Object.entries(TURNOS).filter(([k]) => k !== 'F').map(([k, [n, h]]) => [k, `${n} ${h}`]), larg: 'c4', secao: 'Contrato' },
+    { campo: 'horaEntrada', titulo: 'Entrada', tipo: 'hora', larg: 'c3', secao: 'Jornada e folga' },
+    { campo: 'almocoInicio', titulo: 'Almoço (saída)', tipo: 'hora', larg: 'c3', secao: 'Jornada e folga' },
+    { campo: 'almocoFim', titulo: 'Almoço (volta)', tipo: 'hora', larg: 'c3', secao: 'Jornada e folga' },
+    { campo: 'horaSaida', titulo: 'Saída', tipo: 'hora', larg: 'c3', secao: 'Jornada e folga' },
+    { campo: 'folgasSem', titulo: 'Folga fixa na semana', tipo: 'multi', opcoes: [1, 2, 3, 4, 5, 6].map(d => [String(d), ESC.SEM[d]]), larg: 'c8', secao: 'Jornada e folga' },
+    { campo: 'domingo', titulo: 'Domingo', tipo: 'select', opcoes: () => Object.entries(ESC.DOMINGO), larg: 'c4', secao: 'Jornada e folga' },
     { campo: 'vt', titulo: 'Vale-transporte por dia (R$)', tipo: 'dinheiro', larg: 'c4', dica: '0 = não usa', secao: 'Benefícios' },
     { campo: 'optanteVT', titulo: 'Optante do VT (desconta até 6%) · liga sozinho ao informar o valor', tipo: 'check', larg: 'c8', secao: 'Benefícios' },
     ...(COM_FOLHA() ? [
@@ -118,7 +152,20 @@ montarCadastro({
       { campo: 'matriculaContador', titulo: 'Matrícula no contador', larg: 'c4', max: 10, dica: 'ex.: 000092', secao: 'Contador' }] : [])
   ],
   novo: f => ({ unidade: f.unidade || 'loja1', cargo: 'atendente', turno: 'M', situacao: 'ativo', [campoAdm]: hojeISO(), dependentes: 0, vt: 0, optanteVT: false, ativo: true, matricula: proxMatricula() }),
+  extraItem: item => {
+    const p = item.id ? ESC.padraoDe(item.id) : null; fotoPadrao = p ? { ...p } : null;
+    return { horaEntrada: p?.entrada, horaSaida: p?.saida, almocoInicio: p?.almoco_inicio, almocoFim: p?.almoco_fim, folgasSem: (p?.folgas || []).map(String), domingo: p?.domingo || 'folga' };
+  },
+  extraForm: item => item.id ? caixaPrazos(item) : '',
   validar: (d, item) => {
+    if (!!d.horaEntrada !== !!d.horaSaida) return 'Jornada: informe entrada e saída (ou deixe as duas vazias para usar o horário do turno).';
+    if (d.horaEntrada && d.horaEntrada === d.horaSaida) return 'Entrada e saída iguais.';
+    if (!!d.almocoInicio !== !!d.almocoFim) return 'Almoço: informe a saída e a volta (ou deixe os dois vazios).';
+    if (d.almocoInicio && d.almocoInicio >= d.almocoFim) return 'A volta do almoço precisa ser depois da saída para o almoço.';
+    if (d.almocoInicio && d.horaEntrada && d.horaEntrada < d.horaSaida && (d.almocoInicio < d.horaEntrada || d.almocoFim > d.horaSaida)) return 'O almoço precisa estar entre a entrada e a saída.';
+    if ((d.folgasSem || []).length > 2) return 'No máximo 2 folgas fixas na semana (para ciclos 5x1, 12x36… use a Configuração da escala).';
+    if (d.dataEntrada && !/^\d{4}-\d{2}-\d{2}$/.test(d.dataEntrada)) return 'Data de entrada inválida.';
+    d.demissao = item.demissao || '';   // a saída só muda pela Rescisão
     if (d[campoAdm] && !/^\d{4}-\d{2}-\d{2}$/.test(d[campoAdm])) return 'Admissão inválida.';
     if (!(d.salario > 0)) return 'Informe o salário.';
     if (d.empresaCnpj && String(d.empresaCnpj).replace(/\D/g, '').length !== 14) return 'CNPJ da empresa com 14 números (ou deixe em branco).';
@@ -145,16 +192,58 @@ montarCadastro({
   gerarId: d => 'c' + d.matricula,
   salvar: REAL ? async (d, item) => {
     const linha = linhaBanco(d);
-    if (!item) { const { error } = await db.from('colaboradores').insert(linha); if (error) return error.code === '23505' ? 'Esta matrícula já existe (alguém cadastrou agora?). Feche e abra de novo.' : error.message; }
+    let id = item?.id;
+    if (!item) { const { data, error } = await db.from('colaboradores').insert(linha).select('id'); if (error) return error.code === '23505' ? 'Esta matrícula já existe (alguém cadastrou agora?). Feche e abra de novo.' : error.message; id = data[0].id; }
     else {
       const { data, error } = await db.from('colaboradores').update(linha).eq('id', item.id).eq('atualizado_em', item.atualizado_em).select('id');
       if (error) return error.message;
       if (!data.length) { await casca().dadosBanco.gravou('colaboradores'); return 'Este cadastro mudou em outra tela enquanto você editava. Nada foi gravado: confira o valor novo.'; }
     }
-    await casca().dadosBanco.gravou('colaboradores'); return '';
+    await casca().dadosBanco.gravou('colaboradores');
+    const e = await salvarJornada(id, d);
+    return e ? 'O cadastro foi gravado, mas a jornada não: ' + e : '';
   } : null,
-  rodapeForm: () => 'A empresa da folha é a do CNPJ que registra (sem ele, a da unidade). Desligar: tela Rescisão. Mudou o salário? Holerite, adiantamento, 13º e férias recalculam sozinhos. Rateio: a conta a pagar continua uma só (um pagamento), dividida entre as lojas nos relatórios. Folgas: Configuração da escala.'
+  depoisSalvar: REAL ? null : (d, id) => salvarJornada(id, d),
+  rodapeForm: () => 'A empresa da folha é a do CNPJ que registra (sem ele, a da unidade). Desligar: tela Rescisão. Mudou o salário? Holerite, adiantamento, 13º e férias recalculam sozinhos. Rateio: a conta a pagar continua uma só (um pagamento), dividida entre as lojas nos relatórios. Jornada e folga valem para a Escala (o mesmo dado da Configuração da escala). Experiência: 45 + 45 dias contados da data de registro.'
 });
+/* ---------- Jornada e folga: moram em escala_padrao (a mesma da Configuração da escala) ---------- */
+let fotoPadrao = null;
+async function salvarJornada(cId, d) {
+  const p = fotoPadrao, hm = ESC.hm;
+  const folgas = (d.folgasSem || []).map(Number).sort();
+  const igual = p && hm(p.entrada) === (d.horaEntrada || '') && hm(p.saida) === (d.horaSaida || '') && hm(p.almoco_inicio) === (d.almocoInicio || '') && hm(p.almoco_fim) === (d.almocoFim || '')
+    && (p.regime === 'ciclo' || (JSON.stringify((p.folgas || []).map(Number).sort()) === JSON.stringify(folgas) && p.domingo === d.domingo));
+  if (igual) return '';
+  if (!p && !d.horaEntrada && !d.almocoInicio && !folgas.length && d.domingo === 'folga') return '';   // nada informado: continua sem padrão
+  const proxDom = (() => { let x = hojeISO(); while (ESC.dow(x) !== 0) x = ESC.somaDias(x, 1); return x; })();
+  const dados = { colaborador_id: cId, entrada: d.horaEntrada || null, saida: d.horaSaida || null, almoco_inicio: d.almocoInicio || null, almoco_fim: d.almocoFim || null,
+    ...(p?.regime === 'ciclo' ? {} : { regime: 'semanal', folgas, domingo: d.domingo,
+      domingo_ref: ['alternado', 'dois_um'].includes(d.domingo) ? (p?.domingo_ref || proxDom) : null }) };
+  return ESC.salvar('escala_padrao', dados, p);
+}
+// Caixa de datas e prazos no formulário
+function caixaPrazos(c) {
+  const e = PRAZOS.experiencia(c), f = PRAZOS.ferias(c), ps = prazosDe(c);
+  const linhas = [
+    ['Entrada', br(c.dataEntrada)], ['Registro', c.semAdmissao ? 'não informado' : br(c.admissao)], ['Saída', c.demissao ? br(c.demissao) : '—'],
+    ['Experiência (45 + 45 do registro)', e ? `1º período até ${br(e.fim1)}${e.d2 ? ` · prorrogação até ${br(e.fim2)}` : ''} · ${e.etiqueta[0]}` : c.semAdmissao ? 'informe o registro' : 'concluída'],
+    ['Férias', f.aberto ? `período ${br(f.aberto.aquisitivo)} a ${br(f.aberto.fimAquisitivo)} · ${f.aberto.saldo} dias · começar até ${br(f.comecarAte)} · vencem ${br(f.aberto.limite)}`
+      : f.atual ? `em aquisição: período ${br(f.atual.aquisitivo)} a ${br(f.atual.fimAquisitivo)}` : '—']];
+  return `<fieldset><legend>Datas e prazos</legend>${ps.filter(p => p.nivel).map(p => `<div class="aviso ${p.nivel === 'perigo' ? 'perigo' : ''}">⚠ ${esc(p.txt)}</div>`).join('')}
+    <table class="tabela"><tbody>${linhas.map(([t, v]) => `<tr><td class="sub">${t}</td><td>${esc(v)}</td></tr>`).join('')}</tbody></table></fieldset>`;
+}
+// Popup ao abrir: prazos de experiência e férias que pedem ação (uma vez por sessão para cada conjunto)
+(function popupPrazos() {
+  const lista = COLABORADORES.filter(c => c.situacao !== 'desligado').flatMap(c => prazosDe(c).filter(p => p.nivel).map(p => ({ c, p })));
+  if (!lista.length) return;
+  const chave = 'gs-prazos-colab:' + lista.map(x => x.c.id + x.p.tipo + x.p.nivel).join('|');
+  try { if (sessionStorage.getItem(chave)) return; sessionStorage.setItem(chave, '1'); } catch {}
+  lista.sort((a, b) => (a.p.nivel === 'perigo' ? 0 : 1) - (b.p.nivel === 'perigo' ? 0 : 1));
+  janela('Prazos de contrato e férias', `<table class="tabela"><tbody>${lista.map(({ c, p }) => `<tr><td><b>${esc(c.nome)}</b> <small class="sub">${esc(nomeUnidade(c.unidade))}</small></td>
+    <td><span class="etiqueta ${p.nivel}">${p.tipo === 'ferias' ? 'férias' : 'experiência'}</span> ${esc(p.txt)}</td></tr>`).join('')}</tbody></table>
+    <div class="form-nota">Experiência: 45 + 45 dias contados da data de registro. Decida em <a href="#" data-abrir="experiencia">Contrato de experiência</a>; programe em <a href="#" data-abrir="ferias">Férias</a>.</div>`, 'Entendi', () => '');
+})();
+
 if (REAL) vigiarDados(['colaboradores', 'unidades', 'ferias', 'escala_turnos', 'feriados'], () => { COLABORADORES.forEach(c => c.admissaoInformada = c.semAdmissao ? '' : c.admissao); camposRateio(); });
 if (REAL) janela.nota = 'Grava no banco';
 
