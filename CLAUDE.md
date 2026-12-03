@@ -154,6 +154,8 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   Gestor (todas), Financeiro, Caixa, Gerente, Compras. `minhas_telas()` no banco ('*' = todas); a casca (`aplicarAcessos` em
   sistema.js) filtra MENU/TELAS a partir de `MENU_COMPLETO` e refaz ao vivo. O bloqueio de verdade é no banco: regras RESTRITIVAS
   `<tabela>_perfil_*` com `pode_alguma(telas)`. Tela nova que lê/grava uma tabela = somar o id da tela na regra dessa tabela.
+  Regra permissiva de gravação NUNCA só `usuario_ativo()`: também exige a tela (`pode_alguma`), igual à restritiva (migração
+  20261203020000; a migração para se sobrar alguma). Conferir depois de tabela nova: `select * from regras_gravacao_sem_tela()` (vazio = certo).
   Sem tela de RH, `colaboradores` vem de `colaboradores_basico` (sem salário, CPF, Pix). Rescisão segue só pela marca `acesso_rescisao`.
 - Auditoria (grupo 8): tabela `auditoria` gravada SÓ pelo gatilho `auditar()` (<tabela>_auditoria, after insert/update em todas as tabelas
   menos auditoria/dados_versao/dados_apagados): quem, quando, tabela, registro, ação (incluiu/alterou/cancelou/pagou/recebeu/estornou/inativou)
