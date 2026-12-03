@@ -80,7 +80,12 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   competência (emissão) já vem igual ao mês do vencimento, acompanha o vencimento e avança com cada parcela; só a parcelada pode ficar
   toda num mês ("Todas no mês da competência"). Rateio: `contas_pagar.rateio` jsonb [{unidade_id, categoria_id, valor}] (soma = valor; categoria/unidade da
   conta = maior parte; gatilho `conta_pagar_rateio` confere e reparte na proporção no pagamento parcial; saldo leva o rateio). Quem soma por
-  categoria ou unidade usa `FIN.partes(conta, total)` (DRE, CMV, fluxo, resumos). DRE: chave Competência | Caixa (pago_em, valor_pago) e
+  categoria ou unidade usa `FIN.partes(conta, total)` (DRE, CMV, fluxo, resumos). Com filtro de loja/empresa, conta rateada (ex.: salário de quem
+  trabalha para as três lojas) mostra só a parte daquela loja (`valorNoFiltro` em fin-pagar, "parte de R$ total"; Início igual); o pagamento é um só, pelo total.
+  Rateio do colaborador (pedido da Fernanda, 02/12/2026): `colaboradores.rateio` [{unidade_id, pct}] soma 100 (gatilho `colaborador_rateio`; cadastro em
+  RH › Colaboradores, campos % por unidade; também em `colaboradores_basico`). Conta da folha nasce rateada: `FOLHA.partesColab`/`partesPessoas` → item
+  `partes` em `FOLHA.criarContas` (holerite via `folha().partesUn`, adiantamento, 13º, VT, férias e guias; `rateioBanco` p/ insert direto). Conta à mão em
+  Contas a pagar com favorecido = colaborador rateado (`colabRateado`) grava o rateio do cadastro. A unidade da folha na conta rateada vem da chave (`unidadeFolha`). DRE: chave Competência | Caixa (pago_em, valor_pago) e
   rastreio (clique no valor da categoria → lançamentos que formam o número). Datas: `FIN.somaMeses` (dia 31 → último dia do mês). Saldo da conta bancária:
   `FIN.saldoConta(id)` = saldo inicial (com data, digitado na conferência) + recebido − pago; tela Financeiro › Fluxo de caixa
   (`pages/fin-fluxo.html`) = realizado + previsto dia a dia, alimentado SÓ por contas a pagar e a receber (regra do Alexandre, 01/12/2026: sem importação de

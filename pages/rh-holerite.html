@@ -28,13 +28,17 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=28"></script>
+<script src="../assets/js/menu.js?v=29"></script>
+<<<<<<< HEAD
 <script src="../assets/js/icones.js?v=2"></script>
+=======
+<script src="../assets/js/icones.js?v=2"></script>
+>>>>>>> origin/main
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
-<script src="../assets/js/folha.js?v=8"></script>
-<script src="../assets/js/escala.js?v=4"></script>
-<script src="../assets/js/cadastro.js?v=12"></script>
+<script src="../assets/js/folha.js?v=9"></script>
+<script src="../assets/js/escala.js?v=6"></script>
+<script src="../assets/js/cadastro.js?v=13"></script>
 <script>
 /* Regras (exemplo, o contador confirma):
    - A folha não é digitada: sai de cadastro + lançamentos + adiantamento, pela folha.js (conta única).
@@ -143,7 +147,7 @@ function fechar() {
     if (JSON.stringify(agora.porEmpresa) !== foto) { desenhar(); return 'A folha mudou enquanto esta janela estava aberta (lançamento ou cadastro). Nada foi fechado: feche e confira de novo.'; }
     if (fechamento()) return 'Esta folha acabou de ser fechada em outra tela.';
     const n = FECHAMENTOS_FOLHA.filter(x => x.comp === comp).length + 1;
-    const r = await gerarContas(agora.porUnidade, `:${n}`);
+    const r = await gerarContas(agora.porUnidade, `:${n}`, '', agora.partesUn);
     if (r.erro) { desenhar(); return r.erro; }
     FECHAMENTOS_FOLHA.push({ id: `fe${comp}-${n}`, comp, fechadaEm: hojeISO(), totais: JSON.parse(foto), totaisUn: agora.porUnidade,
       liquidos: Object.fromEntries(agora.holerites.map(h => [h.colab.id, h.liquido])), contas: r.ids,
@@ -153,12 +157,13 @@ function fechar() {
 }
 // Contas a pagar de uma folha (ou de um acerto), por unidade. chave fixa: não duplica se fechar em dois computadores.
 // porUnidade: { unidade: { empresa, liquido, inss, fgts, irrf, pessoas } }
-function gerarContas(porUnidade, chave, sufixo = '') {
+// partesUn (FOLHA.folha): rateio do cadastro de cada pessoa; a conta da unidade nasce rateada entre as lojas (um pagamento só)
+function gerarContas(porUnidade, chave, sufixo = '', partesUn = {}) {
   const itens = [];
   Object.entries(porUnidade).forEach(([un, t]) => { if (!t.pessoas) return;
     TIPOS.forEach(([nome, k, tipo]) => { const valor = t[k] || 0; if (Math.abs(valor) < 0.01) return;
       itens.push({ chave: `folha:${comp}:${un}:${tipo}${chave}`, tipo, favorecido: { salario: 'Folha de pagamento', inss: 'Receita Federal (INSS)', fgts: 'Caixa (FGTS)', irrf: 'Receita Federal (IRRF)' }[tipo],
-        documento: `${nome} ${nomeComp(comp)}${sufixo}`, unidade: un, valor, vencimento: tipo === 'salario' ? quintoDiaUtil(comp) : dia20(comp) }); }); });
+        documento: `${nome} ${nomeComp(comp)}${sufixo}`, unidade: un, valor, partes: partesUn[un]?.[k], vencimento: tipo === 'salario' ? quintoDiaUtil(comp) : dia20(comp) }); }); });
   return FOLHA.criarContas(itens);
 }
 const compSeguinte = c => { const [a, m] = c.split('-').map(Number), x = new Date(a, m, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`; };
@@ -173,7 +178,7 @@ function ajustar(fe, f, difs) {
     for (const d of difs) {
       for (const [nome, k, tipo] of TIPOS) {
         const dif = FOLHA.r2((d.agora[k] || 0) - (d.antes[k] || 0)); if (Math.abs(dif) < 0.01) continue;
-        const conta = contasDo(fe).find(c => (d.porUn ? c.unidade === d.k : c.empresa === d.k) && c.documento.startsWith(nome) && !/acerto/.test(c.documento));
+        const conta = contasDo(fe).find(c => (d.porUn ? c.unidadeFolha === d.k : c.empresa === d.k) && c.documento.startsWith(nome) && !/acerto/.test(c.documento));
         if (conta && !conta.pagoEm) { const er = await FOLHA.ajustarConta(conta.id, d.agora[k] || 0); if (er) { desenhar(); return er; } continue; }
         if (dif < 0) { if (k === 'liquido') descontar.add(d.k); continue; }   // guias pagas a mais: compensa na próxima guia (o contador)
         const un = d.porUn ? d.k : (COLABORADORES.find(c => c.empresa === d.k) || {}).unidade;

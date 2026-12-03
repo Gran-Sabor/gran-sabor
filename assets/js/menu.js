@@ -80,6 +80,7 @@ const MENU = [
   { grupo: 'Indicadores', icone: 'indicadores', itens: [
     { id: 'resultado',      nome: 'Resultado (DRE gerencial)', arquivo: 'pages/resultado.html' },
     { id: 'cmv',            nome: 'CMV por kg e por prato', arquivo: 'pages/cmv.html' },
+    { id: 'dias_trabalhados', nome: 'Dias trabalhados no mês', arquivo: 'pages/ind-dias-trabalhados.html' },
     { id: 'comparativo',    nome: 'Comparativo entre unidades' },
     { id: 'orcamento',      nome: 'Orçamento e metas' }
   ]},
