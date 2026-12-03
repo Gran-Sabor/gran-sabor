@@ -67,13 +67,13 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=27"></script>
+<script src="../assets/js/menu.js?v=28"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
-<script src="../assets/js/folha.js?v=8"></script>
-<script src="../assets/js/escala.js?v=4"></script>
-<script src="../assets/js/cadastro.js?v=12"></script>
+<script src="../assets/js/folha.js?v=9"></script>
+<script src="../assets/js/escala.js?v=6"></script>
+<script src="../assets/js/cadastro.js?v=13"></script>
 <script src="../assets/js/aprovacao.js?v=1"></script>
 <script>
 /* Vale-transporte (estrutura da tela da Drogarema):
@@ -294,6 +294,7 @@ async function sincronizarContas(regs, unidades, venc) {
       const quem = lanc.filter(r => !idsPagos.has(r.conta));
       const x = await FOLHA.criarContas([{ tipo: 'vt', favorecido: 'Vale-transporte (colaboradores)', documento: `VT ${nomeComp(comp)} · ${quem.length} pessoa(s)`,
         unidade: un, valor: faltaPagar, vencimento: venc, chave: `vt:${comp}:${un}:${ids.length + 1}`,
+        partes: FOLHA.partesPessoas(quem.map(r => ({ c: colab(r.colab), valor: Number(r.valor || 0) }))),   // rateio do cadastro (um pagamento só)
         obs: quem.map(r => `${colab(r.colab).nome} ${r.dias}d × ${reais(r.valorDia)}`).join('; ') }]);
       if (x.erro) return { erro: x.erro };
       id = x.ids[0] || null;

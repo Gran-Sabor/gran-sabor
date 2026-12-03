@@ -55,14 +55,14 @@
   </div>
 </div>
 
-<script src="../assets/js/menu.js?v=27"></script>
+<script src="../assets/js/menu.js?v=28"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/vendas.js?v=7"></script>
-<script src="../assets/js/folha.js?v=8"></script>
-<script src="../assets/js/escala.js?v=4"></script>
-<script src="../assets/js/prazos-rh.js?v=5"></script>
+<script src="../assets/js/folha.js?v=9"></script>
+<script src="../assets/js/escala.js?v=6"></script>
+<script src="../assets/js/prazos-rh.js?v=6"></script>
 <script src="../assets/js/aprovacao.js?v=1"></script>
 <script src="../assets/js/pendencias.js?v=3"></script>
 <script>
@@ -162,9 +162,13 @@ function desenharCaixas(un) {
 const bancoFin = () => { try { const d = casca().dadosBanco; return d && FOLHA.real() ? d : null; } catch { return null; } };
 const pagar7 = () => {
   const d = bancoFin(), ate = diasDaqui(7);
-  const ls = d ? d.lista('contas_pagar').filter(c => !c.pago_em && c.vencimento <= ate).map(c => ({ favorecido: c.favorecido || c.documento || '', vencimento: c.vencimento, valor: Number(c.valor),
-      unidade: (d.lista('unidades').find(u => u.id === c.unidade_id) || {}).codigo || '' }))
-    : CONTAS_PAGAR.filter(c => !c.pagoEm && c.vencimento <= ate);
+  // conta rateada entre as lojas: guarda as partes; cada loja vê só a sua parte (em "todas", o valor cheio)
+  const cod = id => (d.lista('unidades').find(u => u.id === id) || {}).codigo || '';
+  const ls = d ? d.lista('contas_pagar').filter(c => !c.pago_em && c.vencimento <= ate).map(c => { const valor = Number(c.valor), rt = Array.isArray(c.rateio) && c.rateio.length ? c.rateio : null;
+      const soma = rt ? rt.reduce((a, x) => a + Number(x.valor || 0), 0) || 1 : 1;
+      return { favorecido: c.favorecido || c.documento || '', vencimento: c.vencimento, valor, unidade: cod(c.unidade_id),
+        partes: rt ? rt.map(x => ({ unidade: cod(x.unidade_id), valor: Number(x.valor || 0) * valor / soma })) : null }; })
+    : CONTAS_PAGAR.filter(c => !c.pagoEm && c.vencimento <= ate).map(c => ({ ...c, partes: c.rateio ? c.rateio.map(x => ({ unidade: x.unidade, valor: Number(x.valor || 0) })) : null }));
   return ls.sort((a, b) => a.vencimento.localeCompare(b.vencimento));
 };
 try { bancoFin()?.garantir('contas_pagar', 'unidades').then(() => avisarMudanca('contas_pagar')).catch(() => {}); } catch {}
@@ -184,7 +188,8 @@ function desenhar(un) {
   // CMV só sobre o que tem ficha técnica; nada com ficha = "sem ficha" (6.2), nunca 0%
   const base = somar(lojasSel, 'base'), semFicha = somar(lojasSel, 'semFicha'), cmv = base > 0.005 ? somar(lojasSel, 'custo') / base * 100 : null;
   const kgFicha = lojasSel.filter(l => l.cmvKg != null), kgF = somar(kgFicha, 'kg');
-  const PAGAR = pagar7().filter(c => un === 'todas' || c.unidade === un), pagarHoje = somar(PAGAR.filter(p => p.vencimento <= hoje), 'valor');
+  const PAGAR = pagar7().map(c => un === 'todas' || !c.partes ? c : { ...c, unidade: un, parteRateio: true, valor: c.partes.filter(p => p.unidade === un).reduce((a, p) => a + p.valor, 0) })
+      .filter(c => un === 'todas' || (c.partes ? c.valor > 0.005 : c.unidade === un)), pagarHoje = somar(PAGAR.filter(p => p.vencimento <= hoje), 'valor');
 
   $('kpis').innerHTML = lojasSel.length ? [
     ['Faturamento hoje', reais(fat), `${variacao(fat, ant)}${ant ? ' vs. semana passada até esta hora' : ''}`],
@@ -225,7 +230,7 @@ function desenhar(un) {
     <span class="marcador nv-${a.nv}" style="width:8px;height:8px;border-radius:50%;flex:none"></span>
     <div><b style="font-weight:600">${esc(a.t)}</b><small>${esc(a.s)}</small></div></a>`).join('');
 
-  $('pagar').innerHTML = PAGAR.slice(0, 6).map(p => `<div class="lista-linha"><div>${esc(p.favorecido)}<small>${esc(nomeUnidade(p.unidade))} · ${p.vencimento < hoje ? '<b class="desce">vencida ' + dataBR(p.vencimento + 'T12:00') + '</b>' : p.vencimento === hoje ? '<b class="desce">vence hoje</b>' : dataBR(p.vencimento + 'T12:00')}</small></div><span class="dir">${reais(p.valor)}</span></div>`).join('')
+  $('pagar').innerHTML = PAGAR.slice(0, 6).map(p => `<div class="lista-linha"><div>${esc(p.favorecido)}<small>${esc(nomeUnidade(p.unidade))}${p.parteRateio ? ' · parte do rateio' : ''} · ${p.vencimento < hoje ? '<b class="desce">vencida ' + dataBR(p.vencimento + 'T12:00') + '</b>' : p.vencimento === hoje ? '<b class="desce">vence hoje</b>' : dataBR(p.vencimento + 'T12:00')}</small></div><span class="dir">${reais(p.valor)}</span></div>`).join('')
     + (PAGAR.length > 6 ? `<div class="lista-linha"><small>e mais ${PAGAR.length - 6} conta(s) · ${reais(somar(PAGAR.slice(6), 'valor'))}</small></div>` : '') || '<div class="vazio">Nada a pagar nos próximos 7 dias.</div>';
 
   const consPJ = CONSUMOS_PJ.filter(k => un === 'todas' || k.unidade === un), fechPJ = FECHAMENTOS_PJ.filter(f => (un === 'todas' || f.unidade === un) && f.etapa === 'boleto');

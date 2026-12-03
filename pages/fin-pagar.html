@@ -35,11 +35,11 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=27"></script>
+<script src="../assets/js/menu.js?v=28"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
-<script src="../assets/js/cadastro.js?v=12"></script>
+<script src="../assets/js/cadastro.js?v=13"></script>
 <script src="../assets/js/financeiro.js?v=6"></script>
 <script>
 /* Contas a pagar. Com o banco: lista da tabela contas_pagar (a mesma para todas as abas, ao vivo).
@@ -56,8 +56,17 @@ const daLinha = r => ({ id: r.id, favorecido: r.favorecido, documento: r.documen
 const partesConta = (c, total) => FIN.partes({ rateio: c.rateio && c.rateio.map(x => ({ unidade_id: x.unidade, categoria_id: x.categoria, valor: x.valor })), unidade_id: c.unidade, categoria_id: c.categoria, valor: c.valor }, total)
   .map(p => ({ unidade: p.unidade_id, categoria: p.categoria_id, valor: p.valor }));
 const noFiltroConta = c => !c.rateio ? noFiltro(filtro, c) : c.rateio.some(p => noFiltro(filtro, { unidade: p.unidade, empresa: UNIDADE_EMPRESA[p.unidade] }));
+// Rateio com unidade/empresa no filtro: só as partes daquela unidade contam (Sabrina, Michele... rateados entre as lojas
+// não aparecem com o valor cheio em cada loja). O pagamento continua um só, pelo valor total (é ele que vai para o fluxo).
+const parteNoFiltro = p => noFiltro(filtro, { unidade: p.unidade, empresa: UNIDADE_EMPRESA[p.unidade] });
+const valorCheio = c => c.pagoEm ? c.valorPago : c.valor;
+const partesNoFiltro = (c, total = valorCheio(c)) => partesConta(c, total).filter(parteNoFiltro);
+const valorNoFiltro = (c, total = valorCheio(c)) => !c.rateio ? total : partesNoFiltro(c, total).reduce((a, p) => a + p.valor, 0);
 const catsConta = c => c.rateio ? c.rateio.map(p => p.categoria) : [c.categoria];
 const textoRateio = c => c.rateio.map(p => `${nomeCat(p.categoria)} · ${nomeUnidade(p.unidade)}: ${reais(p.valor)}`).join('\n');
+const unidadesRateio = c => { const us = [...new Set(partesNoFiltro(c).map(p => p.unidade))];
+  return us.length === 1 ? esc(nomeUnidade(us[0])) + ' · rateio' : 'várias unidades'; };
+const empresaNoFiltro = c => { const es = c.rateio ? [...new Set(partesNoFiltro(c).map(p => UNIDADE_EMPRESA[p.unidade]))] : []; return es.length === 1 ? es[0] : c.empresa; };
 const contas = () => REAL ? FIN.L('contas_pagar').map(daLinha) : CONTAS_PAGAR;
 const nomeCat = id => REAL ? FIN.nomeCategoria(id) : (CATEGORIAS.find(c => c.id === id) || {}).nome || id;
 const grupoCat = id => REAL ? (FIN.categoria(id).grupo || '') : '';
@@ -96,7 +105,7 @@ function desenhar() {
   const todas = contas(); opcoesFiltros(todas);
   const base = todas.filter(c => noFiltroConta(c) && extra(c) && casaBusca(textoBusca(c), filtro.busca)), conc = conciliadas();
   const abertas = base.filter(c => !c.pagoEm);
-  const soma = l => l.reduce((a, c) => a + (c.pagoEm ? c.valorPago : c.valor), 0);
+  const soma = l => l.reduce((a, c) => a + valorNoFiltro(c), 0);
   const ate7 = diasDaqui(7), pagasPer = base.filter(c => c.pagoEm && noPeriodo(c));
   $('kpis').innerHTML = [
     ['Vence hoje', reais(soma(abertas.filter(c => c.vencimento === hoje))), `${abertas.filter(c => c.vencimento === hoje).length} conta(s)`],
@@ -107,15 +116,15 @@ function desenhar() {
   ].map(([t, v, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${v}</div><div class="kpi-ctx">${c}</div></div>`).join('');
 
   const v = filtradas(todas), mostra = v.slice(0, LIMITE);
-  $('contagem').textContent = `${numero(v.length)} conta(s) · ${reais(v.reduce((a, c) => a + (c.pagoEm ? c.valorPago : c.valor), 0))}`;
+  $('contagem').textContent = `${numero(v.length)} conta(s) · ${reais(soma(v))}`;
   const vazio = lendo ? 'Lendo o banco…' : REAL && !todas.length ? 'Nenhuma conta no banco ainda. Clique em <b>+ Nova conta</b>.' : 'Nenhuma conta com esses filtros.';
   $('tab').innerHTML = `<thead><tr><th>Vencimento</th><th>Favorecido · documento</th><th>Categoria</th><th>Empresa · unidade</th><th class="num">Valor</th><th>Situação</th><th></th></tr></thead>
   <tbody>${mostra.map(c => `<tr data-id="${c.id}" tabindex="0">
     <td class="mono">${dataBR(c.vencimento + 'T12:00')}</td><td>${nomeFav(c)}<small class="sub"> ${esc(c.documento)}</small></td>
     ${c.rateio ? `<td title="${esc(textoRateio(c))}">Rateio <small class="sub">· ${c.rateio.length} partes</small></td>`
       : `<td title="${REAL ? 'Grupo: ' + esc(grupoCat(c.categoria)) : 'Centro de custo: ' + esc(nomeCentro(c.centro))}">${esc(nomeCat(c.categoria))}</td>`}
-    <td>${etqEmpresa(c.empresa)} <small class="sub">${c.rateio && new Set(c.rateio.map(p => p.unidade)).size > 1 ? 'várias unidades' : esc(nomeUnidade(c.unidade))}</small></td>
-    <td class="num">${reais(c.pagoEm ? c.valorPago : c.valor)}${c.pagoEm && (c.juros || c.desconto) ? `<br><small class="sub">${c.juros ? '+ juros ' + reais(c.juros) : ''}${c.desconto ? ' − desc. ' + reais(c.desconto) : ''}</small>` : ''}</td>
+    <td>${etqEmpresa(empresaNoFiltro(c))} <small class="sub">${c.rateio ? unidadesRateio(c) : esc(nomeUnidade(c.unidade))}</small></td>
+    <td class="num">${reais(valorNoFiltro(c))}${c.rateio && Math.abs(valorNoFiltro(c) - valorCheio(c)) > 0.005 ? `<br><small class="sub" title="Parte desta unidade no rateio. O pagamento é um só, pelo total.">parte de ${reais(valorCheio(c))}</small>` : ''}${c.pagoEm && (c.juros || c.desconto) ? `<br><small class="sub">${c.juros ? '+ juros ' + reais(c.juros) : ''}${c.desconto ? ' − desc. ' + reais(c.desconto) : ''}</small>` : ''}</td>
     <td>${ETQ[situacao(c)]}${conc.has(c.id) ? ' <span class="etiqueta completa" title="Ligada a uma linha do extrato">conciliada</span>' : ''}</td>
     <td>${c.pagoEm ? `<small class="sub">${dataBR(c.pagoEm + 'T12:00')}</small>` : '<button type="button" class="btn btn-mini" data-baixar>Pagar</button>'}</td></tr>`).join('')
     || `<tr><td colspan="7" class="vazio">${vazio}</td></tr>`}
@@ -124,9 +133,9 @@ function desenhar() {
   // Resumos laterais (sempre separados por empresa) · em aberto; sem nada em aberto, mostra o pago no período
   const ref = abertas.length ? abertas : pagasPer;
   document.querySelectorAll('.titResumo').forEach(h => { h.textContent = h.dataset.t + (abertas.length ? ' · em aberto' : ' · pago no período'); });
-  const total = soma(ref) || 1;
-  // conta rateada: cada parte na sua empresa e categoria
-  const partesRef = ref.flatMap(c => partesConta(c, c.pagoEm ? c.valorPago : c.valor).map(p => ({ ...p, c })));
+  // conta rateada: cada parte na sua empresa e categoria (só as partes da unidade/empresa do filtro)
+  const partesRef = ref.flatMap(c => partesNoFiltro(c).map(p => ({ ...p, c })));
+  const total = partesRef.reduce((a, p) => a + p.valor, 0) || 1;
   $('porEmpresa').innerHTML = EMPRESAS.map(e => { const ps = partesRef.filter(p => UNIDADE_EMPRESA[p.unidade] === e.id), ls = [...new Set(ps.map(p => p.c))], val = ps.reduce((a, p) => a + p.valor, 0);
     return `<div class="lista-linha"><div>${etqEmpresa(e.id)}<small>${numero(ls.length)} conta(s)</small></div>
       <div class="barra" style="flex:1"><i style="width:${(val / total * 100).toFixed(1)}%;background:${e.cor}"></i></div><span class="dir">${reais(val)}</span></div>`; }).join('');
@@ -153,7 +162,7 @@ function baixar(c) {
       <label class="c4">Valor pago agora *<input name="valor" class="campo" inputmode="decimal" value="${numero(c.valor, 2)}"${parcialOk ? '' : ' readonly title="Conta gerada pela folha: paga-se o valor inteiro"'}></label>
       <label class="c4">Desconto obtido (R$)<input name="desc" class="campo" inputmode="decimal" value="0,00"></label>
       <label class="c4">Juros / multa (R$)<input name="juros" class="campo" inputmode="decimal" value="0,00" title="Entra numa conta separada, na categoria Juros bancários"></label>
-      <label class="c4">Forma<select name="forma" class="campo"><option>Pix</option><option>Boleto</option><option>Transferência</option><option>Dinheiro</option><option>Cartão</option><option>Débito automático</option></select></label>
+      <label class="c4">Forma<select name="forma" class="campo">${[...new Set([c.forma, 'Pix', 'Boleto', 'Transferência', 'Dinheiro', 'Cartão', 'Débito automático', 'FGTS', 'Guia', 'DARF'].filter(Boolean))].map(x => `<option${x === c.forma ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
       <label class="c6">Conta de saída *<select name="conta" class="campo">${REAL
         ? (kSaida.length > 1 ? '<option value="">Escolha a conta…</option>' : '') + kSaida.map(k => `<option value="${k.id}">${esc(k.apelido)}</option>`).join('')
         : EMPRESAS.map(e => `<option${e.id === c.empresa ? ' selected' : ''}>Banco · ${esc(e.nome)}</option>`).join('')}</select></label>
@@ -235,6 +244,7 @@ function nova(c) {
       <label class="c6">Favorecido<input name="favorecido" class="campo" list="listaForn" value="${esc(c.favorecido)}"${REAL ? '' : ' required'}></label>
       <label class="c3">Documento<input name="documento" class="campo" value="${esc(c.documento)}" placeholder="NF, boleto…"></label>
       <label class="c3">Valor (R$)<input name="valor" class="campo" inputmode="decimal" value="${c.valor ? numero(c.valor, 2) : ''}"></label>
+      ${trava ? '' : '<div class="c12 form-nota" id="notaRateio" style="display:none"></div>'}
       ${trava ? '' : `<label class="c12 marcar" style="height:auto"><input name="ratear" type="checkbox"${c.rateio ? ' checked' : ''}> Ratear entre categorias e unidades (o valor da conta é a soma das linhas)</label>
       <div class="c12" id="rateio" style="display:none"><table class="tabela"><thead><tr><th>Unidade</th><th>Categoria</th><th class="num" style="width:130px">Valor (R$)</th><th style="width:34px"></th></tr></thead><tbody id="rtLinhas"></tbody></table>
         <div class="form-nota"><button type="button" class="btn btn-mini" id="rtMais">+ Adicionar linha</button> <span id="rtTotal"></span></div></div>`}
@@ -282,7 +292,16 @@ function nova(c) {
         await FIN.gravou('contas_pagar'); desenhar(); return;
       }
       // Rateio: cada linha com unidade, categoria e valor; o valor da conta é a soma; unidade e categoria da conta = a maior parte
-      const rt = !trava && f.ratear.checked ? lerRateio(f) : null;
+      let rt = !trava && f.ratear.checked ? lerRateio(f) : null;
+      // Funcionário rateado no cadastro (RH › Colaboradores): sem rateio digitado, a conta nasce rateada pelos % do cadastro
+      const cr = !trava && !rt && colabRateado(f.favorecido.value);
+      if (cr) {
+        const v = FIN.centavos(n(f.valor.value));
+        if (!(v > 0)) return 'Informe o valor.';
+        if (!f.categoria.value) return 'Escolha a categoria: sem ela a conta não entra certo na DRE nem nos relatórios.';
+        rt = cr.rateio.map(p => ({ unidade: p.unidade, categoria: f.categoria.value, valor: FIN.centavos(v * p.pct / 100) }));
+        rt[rt.length - 1].valor = FIN.centavos(v - rt.slice(0, -1).reduce((a, x) => a + x.valor, 0));
+      }
       if (rt) {
         if (rt.length < 2) return 'O rateio precisa de pelo menos 2 linhas (para uma categoria só, desmarque "Ratear").';
         if (rt.some(x => !x.categoria)) return 'Escolha a categoria de cada linha do rateio: sem ela a conta não entra certo na DRE.';
@@ -359,6 +378,12 @@ function nova(c) {
         v.querySelector('#rtMais').onclick = () => { tbody.insertAdjacentHTML('beforeend', linha()); somar(); };
         tbody.addEventListener('click', e => { const b = e.target.closest('[data-rtfora]'); if (!b) return; b.closest('tr').remove(); somar(); });
         modo();
+        // Aviso ao digitar o favorecido: pessoa rateada no cadastro → a conta será gravada rateada (um pagamento só)
+        const nota = v.querySelector('#notaRateio');
+        const avisoRateio = () => { const cr = colabRateado(f.favorecido.value), mostra = cr && !f.ratear.checked;
+          nota.style.display = mostra ? '' : 'none';
+          nota.innerHTML = mostra ? `<b>${esc(cr.nome)}</b> é rateado no cadastro: ${esc(cr.rateio.map(p => `${nomeUnidade(p.unidade)} ${numero(p.pct, 2)}%`).join(' · '))}. A conta é uma só (um pagamento), gravada dividida entre as unidades para os relatórios.` : ''; };
+        f.favorecido.addEventListener('input', avisoRateio); f.ratear.addEventListener('change', avisoRateio); avisoRateio();
       }
       if (trava) ['valor', 'unidade', 'categoria'].forEach(k => { f[k].disabled = true; f[k].title = 'Muda só na tela de origem'; });
       if (!REAL) {
@@ -382,13 +407,24 @@ const serieAbertas = c => REAL ? FIN.serieAbertas(FIN.L('contas_pagar'), { chave
   : FIN.serieAbertas(CONTAS_PAGAR, c, { chave: 'chave', pago: 'pagoEm' });
 
 const acharConta = id => contas().find(x => x.id === id);
+// Colaborador ativo com rateio no cadastro, pelo nome do favorecido (igual; ou o cadastro é o começo do nome, ex.: "Michele" × "MICHELE AMARAL", se só um casar)
+function colabRateado(nome) {
+  const k = normalizar(nome || '').trim(); if (k.length < 3 || typeof COLABORADORES === 'undefined') return null;
+  const rs = COLABORADORES.filter(c => c.rateio && c.rateio.length > 1 && c.situacao !== 'desligado');
+  const igual = rs.find(c => normalizar(c.nome).trim() === k); if (igual) return igual;
+  const comeco = rs.filter(c => { const n2 = normalizar(c.nome).trim(); return n2 && (k.startsWith(n2 + ' ') || n2.startsWith(k + ' ')); });
+  return comeco.length === 1 ? comeco[0] : null;
+}
 $('btnNovo').onclick = () => nova();
 $('abas').onclick = e => { const b = e.target.closest('[data-aba]'); if (!b) return; aba = b.dataset.aba; $('abas').querySelectorAll('button').forEach(x => x.classList.toggle('ativa', x === b)); desenhar(); };
 $('tab').addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; const c = acharConta(tr.dataset.id); if (!c) return;
   if (e.target.closest('[data-baixar]')) baixar(c); else if (c.pagoEm) verPaga(c); else nova(c); });
 $('tab').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.closest('tr[data-id]')?.click(); });
 $('btnExportar').onclick = () => exportarCSV('contas-a-pagar', ['Vencimento', 'Favorecido', 'Documento', 'Categoria', REAL ? 'Grupo' : 'Centro de custo', 'Empresa', 'Unidade', 'Valor', 'Situação', 'Pago em', 'Valor pago'],
-  filtradas().map(c => [dataBR(c.vencimento + 'T12:00'), c.favorecido, c.documento, nomeCat(c.categoria), REAL ? grupoCat(c.categoria) : nomeCentro(c.centro), nomeEmpresa(c.empresa), nomeUnidade(c.unidade), numero(c.valor, 2), situacao(c), c.pagoEm ? dataBR(c.pagoEm + 'T12:00') : '', c.valorPago != null ? numero(c.valorPago, 2) : '']));
+  // conta rateada: uma linha por parte (unidade + categoria + valor da parte), só as partes do filtro
+  filtradas().flatMap(c => { const pagas = c.valorPago != null ? partesNoFiltro(c, c.valorPago) : [];
+    return partesNoFiltro(c, c.valor).map((p, i) => [dataBR(c.vencimento + 'T12:00'), c.favorecido, c.documento + (c.rateio ? ' (rateio)' : ''), nomeCat(p.categoria), REAL ? grupoCat(p.categoria) : nomeCentro(c.centro),
+      nomeEmpresa(UNIDADE_EMPRESA[p.unidade] || c.empresa), nomeUnidade(p.unidade), numero(p.valor, 2), situacao(c), c.pagoEm ? dataBR(c.pagoEm + 'T12:00') : '', pagas[i] ? numero(pagas[i].valor, 2) : '']); }));
 // Conta nova vinda do XML, baixa feita em outra aba ou por outra pessoa (banco ao vivo): a lista se atualiza sozinha
 vigiarDados(['contas_pagar', 'categorias', 'categorias_financeiras', 'contas_bancarias', 'unidades', 'centros', 'fornecedores', 'extrato_lancamentos', 'estornos_baixa'], desenhar);
 ['fCat', 'fOrigem'].forEach(id => $(id).onchange = desenhar); $('fFav').oninput = desenhar;

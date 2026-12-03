@@ -93,7 +93,8 @@ const ESC = (() => {
     const p = padraoDe(c.id) || { regime: 'semanal', folgas: [], domingo: 'folga', semPadrao: true };
     // horário próprio do padrão (entrada/saída) vale nos dias sem turno diferente de sábado/domingo
     const trab = () => { const tf = (d === 6 && p.turno_sabado) || (d === 0 && p.turno_domingo);
-      return { tipo: 'turno', turno: tf || c.turno, entrada: !tf && p.entrada ? p.entrada : null, saida: !tf && p.saida ? p.saida : null, unidade: c.unidade, origem: 'padrao', semPadrao: p.semPadrao }; };
+      return { tipo: 'turno', turno: tf || c.turno, entrada: !tf && p.entrada ? p.entrada : null, saida: !tf && p.saida ? p.saida : null,
+        almocoInicio: !tf && p.almoco_inicio ? p.almoco_inicio : null, almocoFim: !tf && p.almoco_fim ? p.almoco_fim : null, unidade: c.unidade, origem: 'padrao', semPadrao: p.semPadrao }; };
     const folga = { tipo: 'folga', origem: 'padrao', semPadrao: p.semPadrao };
     if (p.regime === 'ciclo' && p.ciclo_ref && p.ciclo_trabalho && p.ciclo_folga)
       return mod(difDias(iso, p.ciclo_ref), p.ciclo_trabalho + p.ciclo_folga) < p.ciclo_folga ? folga : trab();
@@ -247,7 +248,22 @@ const ESC = (() => {
     avisarMudanca('freela_diarias', 'contas_pagar'); return '';
   }
 
-  const api = { REAL, SEM, SEMANA, NOME, somaDias, difDias, dow, hm, dm, faixa, hhmm, unCod, unId, unidadesEscala,
+  /* ---------- Jornada do colaborador (entrada, almoço, saída e folgas), em texto ---------- */
+  const DOMINGO = { folga: 'folga todo domingo', trabalha: 'trabalha todo domingo', alternado: 'domingo alternado', dois_um: 'trabalha 2 domingos, folga 1' };
+  function textoFolgas(p) {
+    if (!p) return 'sem padrão (folga no domingo)';
+    if (p.regime === 'ciclo') return `ciclo ${p.ciclo_trabalho}x${p.ciclo_folga}`;
+    const fs = (p.folgas || []).map(d => SEM[d]);
+    return [fs.length ? 'folga ' + fs.join(', ') : '', DOMINGO[p.domingo] || ''].filter(Boolean).join(' · ');
+  }
+  function jornada(c) {
+    const p = padraoDe(c.id), t = turno(c.turno);
+    const ent = p?.entrada || t?.entrada, sai = p?.saida || t?.saida;
+    return { entrada: hm(ent), saida: hm(sai), almocoInicio: hm(p?.almoco_inicio), almocoFim: hm(p?.almoco_fim), proprio: !!p?.entrada, folgas: textoFolgas(p),
+      texto: [ent && sai ? `${hm(ent)}–${hm(sai)}` : '', p?.almoco_inicio ? `almoço ${hm(p.almoco_inicio)}–${hm(p.almoco_fim)}` : '', textoFolgas(p)].filter(Boolean).join(' · ') };
+  }
+
+  const api = { REAL, DOMINGO, textoFolgas, jornada, SEM, SEMANA, NOME, somaDias, difDias, dow, hm, dm, faixa, hhmm, unCod, unId, unidadesEscala,
     turnos, turno, funcionamento, padraoDe, excecao, feriados, freelancers, freelancer, diarias, valeDiaria,
     dia, padrao, trabalha, sigla, horas, horario, cobertura, textoBuracos, valeAusencia, faltasEntre, faltasNoMes, alertas,
     lista: L, salvar, apagar, avisar, salvarColaborador, novoId, garantirPagar, contaDe, gerarPagamento, aoGravar: null };

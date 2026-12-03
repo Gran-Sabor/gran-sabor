@@ -58,8 +58,10 @@ function montarCadastro(cfg) {
     item = item || (cfg.novo ? cfg.novo(filtro) : { ativo: true });
     const foto = JSON.parse(JSON.stringify(item));
     const secoes = [...new Set(cfg.campos.map(c => c.secao || ''))];
+    // Valores que moram em outra tabela mas se editam aqui (ex.: jornada do colaborador): só para mostrar no formulário
+    const vals = cfg.extraItem ? { ...item, ...cfg.extraItem(item) } : item;
     const campo = c => {
-      const v = item[c.campo];
+      const v = vals[c.campo];
       const attrs = `name="${c.campo}" class="campo"${c.max ? ` maxlength="${c.max}"` : ''}${c.dica ? ` placeholder="${esc(c.dica)}"` : ''}${c.somenteLeitura && (!novo || c.somenteLeitura === 'sempre') ? ' readonly' : ''}`;
       let el;
       if (c.tipo === 'check') return `<label class="${c.larg || 'c3'} marcar"><input type="checkbox" name="${c.campo}"${v ? ' checked' : ''}> ${esc(c.titulo)}</label>`;
@@ -69,6 +71,7 @@ function montarCadastro(cfg) {
         el = `<span class="multi" data-multi="${c.campo}">${ops.map(([k, n]) => `<label><input type="checkbox" value="${esc(k)}"${(v || []).includes(k) ? ' checked' : ''}> ${esc(n)}</label>`).join('')}</span>`; }
       else if (c.tipo === 'texto-longo') el = `<textarea ${attrs} rows="2">${esc(v)}</textarea>`;
       else if (c.tipo === 'data') el = `<input ${attrs} type="date" value="${esc(v ?? '')}">`;
+      else if (c.tipo === 'hora') el = `<input ${attrs} type="time" value="${esc(v ? String(v).slice(0, 5) : '')}">`;
       else el = `<input ${attrs} ${c.tipo === 'numero' || c.tipo === 'dinheiro' ? 'inputmode="decimal"' : ''} value="${esc(c.tipo === 'dinheiro' && v != null ? numero(v, 2) : c.tipo === 'doc' ? fmtDoc(v) : v ?? '')}">`;
       return `<label class="${c.larg || 'c4'}">${esc(c.titulo)}${c.obrig ? ' *' : ''}${el}</label>`;
     };
@@ -98,6 +101,7 @@ function montarCadastro(cfg) {
         if (c.tipo === 'check') d[c.campo] = el.checked;
         else if (c.tipo === 'numero' || c.tipo === 'dinheiro') d[c.campo] = el.value.trim() === '' ? null : Number(el.value.replace(/\./g, '').replace(',', '.'));
         else if (c.tipo === 'data') d[c.campo] = el.value || null;
+        else if (c.tipo === 'hora') d[c.campo] = el.value || null;
         else if (c.tipo === 'doc') d[c.campo] = el.value.replace(/[^0-9A-Za-z]/g, '').toUpperCase();
         else d[c.campo] = el.value.trim();
       });
@@ -114,8 +118,10 @@ function montarCadastro(cfg) {
         if (falha) { f.querySelector('#fMsg').textContent = falha; desenhar(); return; }
         fim(); desenhar(); return;
       }
-      if (novo) lista.unshift({ ...d, id: cfg.gerarId ? cfg.gerarId(d) : 'n' + Date.now() });
+      const novoId = novo ? (cfg.gerarId ? cfg.gerarId(d) : 'n' + Date.now()) : item.id;
+      if (novo) lista.unshift({ ...d, id: novoId });
       else Object.assign(lista.find(x => x.id === item.id), d);
+      if (cfg.depoisSalvar) { const e = await cfg.depoisSalvar(d, novoId, novo ? null : item); if (e) { f.querySelector('#fMsg').textContent = e; desenhar(); return; } }
       fim(); desenhar(); if (cfg.tabela) avisarMudanca(cfg.tabela);
     };
     document.addEventListener('keydown', tecla);
