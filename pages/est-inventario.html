@@ -33,7 +33,7 @@
         <b>Arraste a planilha da contagem aqui</b><span>ou clique para escolher (.xlsx ou .csv)</span></label>
       <div class="form-nota" style="padding:0 12px 10px">Colunas: <b>Seção</b>, <b>Código</b> (opcional), <b>Item</b>, <b>Unidade</b>, <b>Quantidade</b> e <b>Observação</b>.
         O item é ligado ao insumo pelo código ou pelo nome; o que não existe aparece para cadastrar na mesma ação (categoria sugerida pela seção).
-        Antes de gravar, a prévia mostra tudo. Em branco ou "–" conta como zero.</div>
+        Antes de gravar, a prévia mostra tudo. Em branco ou "–" conta como zero; "15+3" soma; "500 g" vira 0,5 kg.</div>
     </section>
   </div>
 </div>
@@ -201,15 +201,43 @@ const catsFin = () => listaBanco('categorias_financeiras').filter(c => c.ativo !
 const catProdPorNome = nome => (catsProd().find(c => c.ativo !== false && c.uso !== 'venda' && normalizar(c.nome) === normalizar(nome)) || {}).id || '';
 const catFinPorCodigo = cod => (catsFin().find(c => c.codigo === cod) || {}).id || '';
 
+/* ---------- Quantidade como a loja escreve na folha ----------
+   "15+3" soma (18); "500 g" / "750 ml" viram 0,5 kg / 0,75 L quando o insumo é kg / L; "6 kg", "25K" ficam 6 e 25.
+   Embalagem escrita na célula ("2 pct", "1 cx", "1 saco", "1 rolo") fica com o número e a linha vai para conferir. */
+const UN_ESCRITA = { g: 'g', gr: 'g', grama: 'g', gramas: 'g', kg: 'kg', k: 'kg', kl: 'kg', kgs: 'kg', quilo: 'kg', ks: 'kg', ml: 'ml', l: 'l', lt: 'l', litro: 'l', litros: 'l',
+  un: 'un', und: 'un', unid: 'un', uni: 'un', pct: 'pct', pc: 'pct', pcte: 'pct', pacote: 'pct', cx: 'cx', caixa: 'cx', fd: 'fd', fardo: 'fd', saco: 'saco', rolo: 'rolo' };
+function qtdPlanilha(txt, un) {
+  if (typeof txt === 'number') return { q: txt, aviso: '' };
+  const t = String(txt ?? '').trim();
+  if (!t || /^[-–—_.]+$/.test(t)) return { q: 0, aviso: '' };
+  let q = 0, avisos = [], conv = false;
+  for (const parte of t.split('+')) {
+    const m = /^\s*([\d.,]+)\s*([a-zçã]*)\.?\s*$/i.exec(parte);
+    if (!m) return { q: NaN, aviso: '' };
+    let v = numBR(m[1]); const suf = UN_ESCRITA[normalizar(m[2])] ?? (m[2] ? m[2].toLowerCase() : '');
+    if (!Number.isFinite(v)) return { q: NaN, aviso: '' };
+    if (suf === 'g' && un === 'kg') { v /= 1000; conv = true; }
+    else if (suf === 'ml' && un === 'l') { v /= 1000; conv = true; }
+    else if (suf === 'kg' && un === 'g') { v *= 1000; conv = true; }
+    else if (suf === 'l' && un === 'ml') { v *= 1000; conv = true; }
+    else if (suf && suf !== un && !(suf === 'kg' && un === 'kg') && !(suf === 'l' && un === 'l')) avisos.push(`contado em ${m[2]}`);
+    q += v;
+  }
+  if (t.includes('+')) avisos.unshift(`somado: ${t}`);
+  else if (conv || avisos.length) avisos.unshift(`escrito: ${t}`);
+  return { q: Math.round(q * 1000) / 1000, aviso: avisos.join(', ') };
+}
+
 /* ---------- Prévia: liga cada linha a um insumo ou prepara o cadastro ---------- */
 function preparar(linhas) {
   const porCodigo = new Map(INSUMOS.filter(i => i.ativo !== false).map(i => [String(i.codigo).toUpperCase(), i]));
   const porNome = new Map(INSUMOS.map(i => [chaveNome(i.nome), i]));
   return linhas.map(l => {
     const ins = (l.codigo && porCodigo.get(l.codigo)) || porNome.get(chaveNome(l.item)) || null;
-    const q = numBR(l.qtdTxt), unP = UN_ALIAS[chaveNome(l.unPlan)] || '';
+    const unP = UN_ALIAS[chaveNome(l.unPlan)] || '', un = ins ? ins.un : (unP || 'un');
+    const lido = qtdPlanilha(l.qtdTxt, un), q = lido.q;
     const sug = ins ? {} : sugestao(l.secao, l.item);
-    return { ...l, insumo: ins?.id || '', nome: ins ? ins.nome : l.item, un: ins ? ins.un : (unP || 'un'), unP,
+    return { ...l, obs: [l.obs, lido.aviso].filter(Boolean).join(' · '), insumo: ins?.id || '', nome: ins ? ins.nome : l.item, un, unP,
       qtd: q, branco: String(l.qtdTxt ?? '').trim() === '' || /^[-–—_.]+$/.test(String(l.qtdTxt).trim()),
       catId: ins ? '' : catProdPorNome(sug.cat), finId: ins ? '' : catFinPorCodigo(sug.fin) };
   });
@@ -288,7 +316,7 @@ function previa(arq, linhas) {
             <td class="num"><input class="campo campo-mini qtd" data-c="qtd" inputmode="decimal" value="${Number.isFinite(x.qtd) ? numero(x.qtd, x.qtd % 1 ? 3 : 0).replace(/(,\d*?)0+$/, '$1').replace(/,$/, '') : esc(String(x.qtdTxt))}"></td></tr>`; }).join('')}</tbody>`;
     }
     tab.addEventListener('change', e => { const tr = e.target.closest('tr[data-i]'), c = e.target.dataset.c; if (!tr || !c) return;
-      const x = ls[+tr.dataset.i]; x[c] = c === 'qtd' ? numBR(e.target.value) : e.target.value;
+      const x = ls[+tr.dataset.i]; x[c] = c === 'qtd' ? qtdPlanilha(e.target.value, x.un).q : e.target.value;
       if (c === 'nome') { const ex = INSUMOS.find(z => chaveNome(z.nome) === chaveNome(x.nome)); if (ex) { x.insumo = ex.id; x.un = ex.un; } }
       pintar(); });
     v.querySelector('#resumo').addEventListener('click', e => { if (e.target.closest('[data-sonovos]')) { soNovos = !soNovos; pintar(); } });
