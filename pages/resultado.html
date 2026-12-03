@@ -54,14 +54,14 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=27"></script>
+<script src="../assets/js/menu.js?v=28"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/vendas.js?v=7"></script>
 <script src="../assets/js/plano-dre.js?v=2"></script>
-<script src="../assets/js/cadastro.js?v=12"></script>
-<script src="../assets/js/financeiro.js?v=5"></script>
+<script src="../assets/js/cadastro.js?v=13"></script>
+<script src="../assets/js/financeiro.js?v=6"></script>
 <script>
 /* DRE gerencial (grupo 6.1). Nada guardado: tudo somado da origem a cada desenho.
    · Vendas brutas: as vendas do PDV (no banco, somadas por mês em vendas_resumo, com a categoria gravada em cada item);
@@ -225,7 +225,7 @@ function desenhar() {
 }
 
 // Rastreio: de onde vem o valor (cada conta, parte do rateio, venda por produto, parte rateada do escritório)
-const ORIGEM_R = { tela: 'lançada à mão', xml: 'nota de entrada (XML)', folha: 'folha, férias ou rescisão', freela: 'freelancer', fluxo: 'fluxo de caixa importado', pdv: 'PDV', pj: 'convênio PJ' };
+const ORIGEM_R = { tela: 'lançada à mão', xml: 'nota de entrada (XML)', folha: 'folha, férias ou rescisão', freela: 'freelancer', fluxo: 'histórico da planilha (até 30/11)', pdv: 'PDV', pj: 'convênio PJ' };
 function rastrear(catCod, un) {
   if (!ultimo) return;
   const itens = ultimo.ls.filter(x => x.cat.codigo === catCod && (un === '*' || x.un === un)).sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor));

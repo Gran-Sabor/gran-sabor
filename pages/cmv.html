@@ -35,13 +35,13 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=27"></script>
+<script src="../assets/js/menu.js?v=28"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/vendas.js?v=7"></script>
-<script src="../assets/js/cadastro.js?v=12"></script>
-<script src="../assets/js/financeiro.js?v=5"></script>
+<script src="../assets/js/cadastro.js?v=13"></script>
+<script src="../assets/js/financeiro.js?v=6"></script>
 <script>
 /* CMV (grupo 6.1). Vendas somadas no banco (vendas_resumo: ano inteiro, não só 40 dias) ou, sem banco, as vendas de exemplo.
    Custo: o gravado em cada item na venda (6.5). Ao vivo: venda, ficha, insumo, produto ou parâmetro alterado refaz a tela. */
@@ -72,7 +72,7 @@ function compras() {
         r.push({ valor: p.valor, cat: k, un, nome: c.favorecido || '', doc: c.documento || '', data: c.vencimento, comp: c.competencia, origem: c.origem, pago: !!c.pago_em, rateada: !!(c.rateio && c.rateio.length) }); }); });
   return r;
 }
-const ORIGEM_R = { tela: 'lançada à mão', xml: 'nota de entrada (XML)', fluxo: 'fluxo de caixa importado', folha: 'folha', freela: 'freelancer', pdv: 'PDV', pj: 'convênio PJ' };
+const ORIGEM_R = { tela: 'lançada à mão', xml: 'nota de entrada (XML)', fluxo: 'histórico da planilha (até 30/11)', folha: 'folha', freela: 'freelancer', pdv: 'PDV', pj: 'convênio PJ' };
 // Rastreio do "CMV pelas compras": cada conta (ou parte do rateio) que forma o número
 function rastrearCompras() {
   const ls = compras().sort((a, b) => b.valor - a.valor), tot = ls.reduce((a, x) => a + x.valor, 0);

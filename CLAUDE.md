@@ -76,14 +76,32 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   Títulos do PDV (`receber_outros`) e convênio PJ (`fechamentos_pj`, a partir do boleto) viram linhas de `contas_receber` pelo gatilho
   `titulo_para_receber` (chave `titulo|id` / `pj|id`; recebe-se e estorna-se NO TÍTULO, com `valorRecebido`, `conta`, `motivoEstorno`);
   recebido a menos vira conta paga de taxa (`...|taxa`, 9.03/9.02/9.08). Conta gerada por outra tela (xml, folha, pdv, pj) não muda
-  valor/unidade/categoria em Contas a pagar. Nova conta (`plano` em fin-pagar): única, parcelada (divide o valor) ou repete todo mês (valor cheio, documento com o mês 12/2026);
+  valor/unidade/categoria em Contas a pagar. Nova conta (a pagar em fin-pagar e a receber em fin-receber, "+ Nova conta a receber", categoria de receita obrigatória; parcelas pelo `FIN.plano`): única, parcelada (divide o valor) ou repete todo mês (valor cheio, documento com o mês 12/2026);
   competência (emissão) já vem igual ao mês do vencimento, acompanha o vencimento e avança com cada parcela; só a parcelada pode ficar
   toda num mês ("Todas no mês da competência"). Rateio: `contas_pagar.rateio` jsonb [{unidade_id, categoria_id, valor}] (soma = valor; categoria/unidade da
   conta = maior parte; gatilho `conta_pagar_rateio` confere e reparte na proporção no pagamento parcial; saldo leva o rateio). Quem soma por
   categoria ou unidade usa `FIN.partes(conta, total)` (DRE, CMV, fluxo, resumos). DRE: chave Competência | Caixa (pago_em, valor_pago) e
   rastreio (clique no valor da categoria → lançamentos que formam o número). Datas: `FIN.somaMeses` (dia 31 → último dia do mês). Saldo da conta bancária:
   `FIN.saldoConta(id)` = saldo inicial (com data, digitado na conferência) + recebido − pago; tela Financeiro › Fluxo de caixa
-  (`pages/fin-fluxo.html`) = realizado + previsto dia a dia. Conciliação só liga conta paga/recebida NA MESMA conta bancária.
+  (`pages/fin-fluxo.html`) = realizado + previsto dia a dia, alimentado SÓ por contas a pagar e a receber (regra do Alexandre, 01/12/2026: sem importação de
+  planilha, sem lançamento direto). Realizado pela data de LIQUIDAÇÃO (a mesma do extrato; diferente = etiqueta "data diferente" na Conciliação e pendência
+  `fin-data-liq`); título vencido e não liquidado fica no dia do vencimento, em vermelho, pesando no saldo daquele dia (obriga liquidar ou mudar o vencimento).
+  Histórico até 30/11/2026 (regra do Alexandre, 02/12/2026): a planilha "Fluxo de Caixa" da consultoria entra UMA vez pelo botão
+  "Histórico até 30/11" do Fluxo de caixa (`assets/js/historico.js`, HIST): cada célula digitada antes de 01/12/2026 vira um título já
+  liquidado (origem `fluxo`, chave `hist|loja|dia|...`, SEM conta bancária), recebimento na 1.01 (cliente "Consumidor final", forma = linha;
+  Fiado é venda no dia em que entrou), pagamento com fornecedor genérico e a categoria da linha (`MAPA em historico.js`; CMV uma categoria por linha,
+  pista × churrasco separados; a prévia deixa trocar). Somas/subtotais e colunas de total do mês não entram. Fica fora do saldo, do fluxo e da
+  Conciliação; entra no Resultado e no CMV. O histórico de uma loja se cancela de uma vez (`marcar_cancelamento` aceita pago de origem
+  `fluxo` sem conta). A partir de 01/12/2026 só lançamentos do sistema.
+  Dezembro em diante, até o PDV funcionar (regra do Alexandre, 02/12/2026): contas a receber é uma coisa, fluxo de caixa é outra. A mesma planilha
+  entra em Contas a receber pelo botão "Importar planilha (recebido do dia)" (`assets/js/receber-planilha.js`, RPLAN; lê com `HIST.ler(arq, de, ate)`):
+  só o bloco RECEBIMENTO, de 01/12 até hoje, cada célula = título EM ABERTO (vencimento = dia, 1.01, "Consumidor final", forma = linha, origem `fluxo`,
+  chave `plan|loja|dia|r|forma`, sem conta). Reimportar não duplica; em aberto com valor novo é ajustado; baixado com valor diferente só aparece na prévia.
+  A baixa de contas a receber E a pagar em aberto é na Conciliação, pela linha do extrato (`baixar` em fin-conciliacao: data, conta e valor do extrato;
+  a pagar pelo `pagar_conta`, excesso = juros; a receber até o valor do título). Aba "Títulos não baixados" lista o vencido sem baixa com "Achar no extrato".
+  Tela no mapa da Drogarema (folha-drogarema/fluxo_caixa.html): Diário (dias do mês) | Mensal 12 meses nas colunas; Entradas e Pagamentos
+  por grupo › categoria (clique no grupo abre), Saldo por conta bancária e saldo real + previsto. Toda célula e indicador é rastreável
+  (`RASTRO`/`compor`: abre saldo inicial + títulos e confere com o valor da célula). Em aberto em dia sem banco vai para o próximo dia útil. Conciliação só liga conta paga/recebida NA MESMA conta bancária.
 - Folha → financeiro por UNIDADE (revisão 4.11): salários, INSS, FGTS e IRRF (DARF) do holerite (`folha().porUnidade`), adiantamento
   (`adiantamento:comp:unidade`, categoria 4.02) e 13º (`13:ano:parcela:unidade:tipo`: 13º 4.08, FGTS 8% da parcela, INSS e IRRF na 2ª).
   Categoria pela tabela `FOLHA.CAT` (tipo → código do plano + nome) em `FOLHA.categoriaFolha`. Depois de pago, diferença vira acerto:
@@ -114,6 +132,11 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   regra `rh-aprovar` em Pendências/sino (vermelha para quem aprova). O banco barra decisão de quem não tem a marca (gatilho
   `aprovacao_rh_proteger`: gravar `gestorEm` ou tirar de `aguardando` para `lancado`). Tela nova com aprovação: entrada em `APR.FONTES`
   + `APR.VIGIAR` + gatilho `<tabela>_aprovacao` + `aprovacoes_rh` na regra de leitura da tabela.
+- Inventário (tela Estoque › Inventário, `pages/est-inventario.html`): a contagem de cada unidade entra por planilha (.xlsx/.csv: Seção, Código,
+  Item, Unidade, Quantidade, Observação; "Baixar modelo" gera com os insumos ativos). A prévia liga cada linha ao insumo (código ou nome) e o que
+  não existe é cadastrado na mesma ação (categoria e categoria financeira sugeridas pela seção, editáveis). Gravação = UMA função do banco,
+  `lancar_inventario(p)`: tabela `inventarios` (id + dados, um por unidade × data não cancelado), saldo do local = contado, diferença em
+  `estoque_movimentos` (tipo `inventario`, `inventario_id`). `cancelar_inventario(id, motivo)` devolve os saldos (só o mais novo da unidade).
 - Composição do produto (ficha técnica › produto): `produto_composicao` (mapa espelhado `PRODUTO_COMPOSICAO`, id = produto, `{ perda, comp }`).
   `produtoDoBanco` lê `comp`/`perda` por getter (mudou em outra tela, custo/CMV acompanham); edita-se no "Editar" do produto real.
 - PDV no banco: `caixas` e `vendas` (registro inteiro em `dados` jsonb, colunas de busca calculadas). `assets/js/caixas-banco.js`

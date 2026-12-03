@@ -11,9 +11,9 @@
 <div class="tela">
   <div class="tela-cab"><h1>Contas a receber</h1><span class="sub">Convênios PJ (consumo → fechamento → nota → boleto), cartões e repasses de delivery</span>
     <div class="dir"><span class="etiqueta exemplo" id="etqExemplo" title="Dados fictícios: nada é gravado">exemplo</span>
-      <button type="button" class="btn oculto" id="btnImportar" title="Planilha do fluxo de caixa (uma aba por loja): recebimentos e pagamentos">Importar fluxo de caixa</button>
-      <input type="file" id="arqImportar" accept=".xlsx,.xls" class="oculto">
-      <button type="button" class="btn" id="btnExportar">Exportar</button></div></div>
+      <button type="button" class="btn" id="btnExportar">Exportar</button>
+      <button type="button" class="btn btn-pri oculto" id="btnNovo" title="Lançar à mão uma conta a receber (única, parcelada ou que repete todo mês)">+ Nova conta a receber</button>
+      <button type="button" class="btn oculto" id="btnPlan" title="Recebido do dia por loja, pela planilha Fluxo de Caixa (dezembro em diante). Cada célula vira conta a receber em aberto; a baixa é na Conciliação, pelo extrato">Importar planilha (recebido do dia)</button></div></div>
   <div id="filtros"></div>
   <div id="avisoBanco"></div>
   <div class="abas-tela" id="abas"><button type="button" data-aba="rec" class="oculto">Recebimentos</button><button type="button" data-aba="pj" class="ativa">Faturamento PJ <small class="sub">exemplo</small></button><button type="button" data-aba="titulos">Títulos a receber <small class="sub">exemplo</small></button></div>
@@ -42,12 +42,14 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=27"></script>
+<script src="../assets/js/menu.js?v=28"></script>
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
-<script src="../assets/js/cadastro.js?v=12"></script>
-<script src="../assets/js/financeiro.js?v=5"></script>
+<script src="../assets/js/cadastro.js?v=13"></script>
+<script src="../assets/js/financeiro.js?v=6"></script>
+<script src="../assets/js/historico.js?v=2"></script>
+<script src="../assets/js/receber-planilha.js?v=1"></script>
 <script>
 const hoje = hojeISO();
 let REAL = false, lendo = false;
@@ -219,11 +221,11 @@ vigiarDados(['consumos_pj', 'fechamentos_pj', 'receber_outros', 'clientes_pj', '
 const LIMITE_REC = 400;
 const recDaLinha = r => ({ id: r.id, unidade: FIN.codUnidade(r.unidade_id), empresa: FIN.empresaDaUnidade(r.unidade_id), forma: r.forma, cliente: r.cliente, documento: r.documento,
   vendido: r.valor_vendido == null ? null : Number(r.valor_vendido), valor: Number(r.valor), vencimento: r.vencimento, recebidoEm: r.recebido_em,
-  recebido: r.valor_recebido == null ? null : Number(r.valor_recebido), conta: r.conta_bancaria_id, origem: r.origem, obs: r.obs, competencia: r.competencia, atualizado_em: r.atualizado_em });
+  recebido: r.valor_recebido == null ? null : Number(r.valor_recebido), conta: r.conta_bancaria_id, origem: r.origem, obs: r.obs, competencia: r.competencia, categoria: r.categoria_id, atualizado_em: r.atualizado_em });
 const conciliadosRec = () => new Set(FIN.L('extrato_lancamentos').filter(x => x.conta_receber_id).map(x => x.conta_receber_id));
 const dataRec = r => r.recebidoEm || r.vencimento;
 const noPeriodoRec = r => (!filtro.de || dataRec(r) >= filtro.de || (!r.recebidoEm && r.vencimento < hoje)) && (!filtro.ate || dataRec(r) <= filtro.ate);
-const buscaRec = r => [r.forma, r.cliente, r.documento, FIN.nomeConta(r.conta), nomeUnidade(r.unidade), nomeEmpresa(r.empresa), numero(r.valor, 2), dataBR(dataRec(r) + 'T12:00')].join(' ');
+const buscaRec = r => [r.forma, r.cliente, r.documento, FIN.nomeCategoria(r.categoria), FIN.nomeConta(r.conta), nomeUnidade(r.unidade), nomeEmpresa(r.empresa), numero(r.valor, 2), dataBR(dataRec(r) + 'T12:00')].join(' ');
 function recebimentos() {
   return FIN.L('contas_receber').map(recDaLinha).filter(r => noFiltro(filtro, r) && noPeriodoRec(r) && casaBusca(buscaRec(r), filtro.busca))
     .sort((a, b) => dataRec(b).localeCompare(dataRec(a)) || a.unidade.localeCompare(b.unidade) || a.forma.localeCompare(b.forma));
@@ -241,10 +243,10 @@ function desenharRec() {
     ['Conciliado no extrato', `${numero(rec.filter(r => conc.has(r.id)).length)} de ${numero(rec.length)}`, 'ligado a uma linha do extrato']
   ].map(([t, x, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${x}</div><div class="kpi-ctx">${c}</div></div>`).join('');
   $('contagemRec').textContent = `${numero(v.length)} lançamento(s) · ${reais(s(rec, 'recebido') + s(abertos, 'valor'))}`;
-  const vazio = lendo ? 'Lendo o banco…' : !FIN.L('contas_receber').length ? 'Nada no banco ainda. Clique em <b>Importar fluxo de caixa</b>.' : 'Nada com esses filtros (o período começa no mês atual).';
+  const vazio = lendo ? 'Lendo o banco…' : !FIN.L('contas_receber').length ? 'Nada no banco ainda. Clique em <b>+ Nova conta a receber</b>.' : 'Nada com esses filtros (o período começa no mês atual).';
   $('tabRec').innerHTML = `<thead><tr><th>Data</th><th>Forma · origem</th><th>Empresa · unidade</th><th class="num">Vendido</th><th class="num">Recebido</th><th>Situação</th></tr></thead><tbody>${
     v.slice(0, LIMITE_REC).map(r => `<tr data-r="${r.id}" tabindex="0"><td class="mono">${dataBR(dataRec(r) + 'T12:00')}</td>
-      <td><b>${esc(r.forma || '—')}</b><small class="sub"> ${esc(r.cliente || r.documento)}</small></td>
+      <td><b>${esc(r.forma || '—')}</b><small class="sub"> ${esc([r.cliente, r.documento].filter(Boolean).join(' · '))}</small><br><small class="sub">${esc(FIN.nomeCategoria(r.categoria) || 'sem categoria')}</small></td>
       <td>${etqEmpresa(r.empresa)} <small class="sub">${esc(nomeUnidade(r.unidade))}</small></td>
       <td class="num">${r.vendido == null ? '<span class="sub" title="O fluxo de caixa não traz o valor vendido">—</span>' : reais(r.vendido)}</td>
       <td class="num">${r.recebidoEm ? reais(r.recebido) : `<span class="sub">${reais(r.valor)}</span>`}</td>
@@ -277,6 +279,7 @@ function editarRec(r) {
       ${REAL && !r.recebidoEm ? `<label class="c4" title="Mês a que a receita pertence na DRE. Vazio: o mês do vencimento">Competência<input name="competencia" type="month" class="campo" value="${(r.competencia || '').slice(0, 7)}"></label>` : ''}
       <label class="${REAL && !r.recebidoEm ? 'c8' : 'c12'}">Observação<input name="obs" class="campo" maxlength="200" value="${esc(r.obs)}"></label>
     </div><div class="form-nota">${doTitulo ? 'Este lançamento vem de um título (PDV ou convênio): receba ou estorne pela aba Títulos a receber / Faturamento PJ. ' : ''}${r.origem === 'fluxo' ? 'Veio do fluxo de caixa: o valor recebido é o da planilha. ' : ''}A diferença entre vendido e recebido (taxa de cartão, vale, fiado) aparece nos indicadores.</div>
+    ${!r.recebidoEm && r.origem === 'tela' ? `<div class="form-nota">Lançada à mão: <button type="button" class="btn btn-mini" id="btEditarRec">Editar ou cancelar</button></div>` : ''}
     ${r.recebidoEm && !doTitulo ? `<div class="form-nota">Recebido por engano? <button type="button" class="btn btn-mini" id="btEstornarRec">Estornar recebimento</button></div>` : ''}`,
   r.recebidoEm ? 'Salvar' : 'Receber', async f => {
     const t = f.vendido.value.trim(), vendido = t === '' ? null : FIN.centavos(FIN.num(t));
@@ -291,6 +294,7 @@ function editarRec(r) {
     await FIN.gravou('contas_receber'); desenhar();
   });
   w?.querySelector('#btEstornarRec')?.addEventListener('click', () => { w.remove(); estornarRec(r); });
+  w?.querySelector('#btEditarRec')?.addEventListener('click', () => { w.remove(); novaRec(r); });
 }
 function estornarRec(r) {
   if (conciliadosRec().has(r.id)) return janela('Não dá para estornar', '<p>Este recebimento já está conciliado no extrato. Desfaça a conciliação antes de estornar.</p>', 'Entendi', () => {});
@@ -305,10 +309,95 @@ function estornarRec(r) {
     if (error) return 'Não foi possível estornar: ' + error.message;
   });
 }
+/* ---------- Nova conta a receber (lançada à mão) e edição ----------
+   Mesma regra de Contas a pagar: única, parcelada (divide o valor) ou repete todo mês (valor cheio), pelo FIN.plano.
+   Competência já vem igual ao mês do vencimento e acompanha o vencimento. Categoria de RECEITA obrigatória (DRE).
+   A empresa vem da unidade. Grava em contas_receber (origem 'tela'): Recebimentos, Fluxo de caixa, DRE e Conciliação
+   leem a mesma tabela e se atualizam sozinhos (Realtime). Nada se exclui: conta errada se cancela, com motivo. */
+const FORMAS_REC = ['Pix', 'Boleto', 'Transferência', 'Dinheiro', 'Cartão de débito', 'Cartão de crédito', 'Vale-refeição', 'Cheque', 'Outros'];
+function novaRec(c) {
+  const ed = !!c, foto = ed ? { ...c } : null;
+  if (ed && (c.recebidoEm || c.origem !== 'tela')) return janela('Não dá para editar', '<p>Só a conta lançada à mão e ainda em aberto se edita aqui. Recebida: estorne antes. Gerada por outra tela (fluxo, PDV, convênio): mude na origem.</p>', 'Entendi', () => {});
+  const unPadrao = filtro.unidade || (FIN.unidades().find(u => u.ativo !== false) || {}).codigo;
+  c = c || { unidade: unPadrao, vencimento: diasDaqui(7), forma: 'Pix', categoria: '' };
+  const cats = FIN.categorias().filter(k => k.tipo === 'receita' && (k.ativo || k.id === c.categoria)).sort((a, b) => a.codigo.localeCompare(b.codigo, 'pt-BR', { numeric: true }));
+  const uns = FIN.unidades().filter(u => u.ativo !== false || u.codigo === c.unidade);
+  const formas = FORMAS_REC.includes(c.forma) || !c.forma ? FORMAS_REC : [c.forma, ...FORMAS_REC];
+  const nota = janela.nota; janela.nota = 'Grava no banco'; setTimeout(() => { janela.nota = nota; });
+  janela(ed ? 'Editar conta a receber' : 'Nova conta a receber', `
+    <div class="form-grade">
+      <label class="c6">Cliente / pagador *<input name="cliente" class="campo" list="listaCli" maxlength="120" value="${esc(c.cliente)}" placeholder="quem vai pagar"></label>
+      <label class="c3">Documento<input name="documento" class="campo" maxlength="50" value="${esc(c.documento)}" placeholder="NF, contrato…"></label>
+      <label class="c3">Valor (R$) *<input name="valor" class="campo" inputmode="decimal" value="${c.valor ? numero(c.valor, 2) : ''}"></label>
+      <label class="c4">Unidade *<select name="unidade" class="campo">${uns.map(u => `<option value="${u.codigo}"${u.codigo === c.unidade ? ' selected' : ''}>${esc(u.nome)} · ${esc(nomeEmpresa(UNIDADE_EMPRESA[u.codigo]))}</option>`).join('')}</select></label>
+      <label class="c8">Categoria *<select name="categoria" class="campo"><option value="">Escolha a categoria de receita…</option>${cats.map(k => `<option value="${k.id}"${k.id === c.categoria ? ' selected' : ''}>${k.codigo} ${esc(k.grupo + ' › ' + k.nome)}</option>`).join('')}</select></label>
+      <label class="c4">Forma<select name="forma" class="campo">${formas.map(x => `<option${x === c.forma ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
+      <label class="c4">${ed ? 'Vencimento' : '1º vencimento'} *<input name="vencimento" type="date" class="campo" value="${c.vencimento}"></label>
+      <label class="c4" title="Mês a que a receita pertence na DRE (emissão). Já vem igual ao mês do vencimento e acompanha o vencimento; mude só quando a receita for de outro mês.">Competência (emissão)<input name="competencia" type="month" class="campo" value="${(c.competencia || c.vencimento || '').slice(0, 7)}"></label>
+      ${ed ? '' : `<label class="c4">Tipo<select name="tipo" class="campo"><option value="unica">Conta única</option><option value="parcelada">Parcelada (divide o valor)</option><option value="repete">Repete todo mês (valor cheio)</option></select></label>
+      <label class="c4" data-so="multi">Quantidade<input name="qtd" type="number" min="2" max="60" class="campo" value="12"></label>
+      <label class="c4" data-so="parcelada">Competência das parcelas<select name="compModo" class="campo"><option value="venc">Mês de cada vencimento</option><option value="compra">Todas no mês da competência</option></select></label>
+      <div class="c12 form-nota" id="previaRec"></div>`}
+      <label class="c12">Observação<input name="obs" class="campo" maxlength="200" value="${esc(c.obs)}"></label>
+      ${ed ? `<label class="c4 marcar"><input name="cancelar" type="checkbox"> Cancelar esta conta</label>
+      <label class="c8">Motivo do cancelamento<input name="motivo" class="campo" maxlength="300" placeholder="ex.: lançada em duplicidade"></label>` : ''}
+    </div><datalist id="listaCli">${CLIENTES_PJ.map(x => `<option value="${esc(x.nome)}">`).join('')}</datalist>
+    <div class="form-nota">A empresa vem da unidade. Parcelada divide o valor (venda a prazo em parcelas). Repete todo mês copia o valor cheio, cada mês com sua competência (aluguel de espaço, contrato mensal).
+      Para receber, clique na linha em Recebimentos. Venda do PDV e convênio PJ não se lançam aqui: entram sozinhos pela tela de origem.</div>`,
+    'Salvar', async f => {
+      if (ed && f.cancelar.checked) {
+        const motivo = f.motivo.value.trim(); if (motivo.length < 5) return 'Escreva o motivo do cancelamento (pelo menos 5 letras).';
+        const { data, error } = await db.from('contas_receber').update({ cancelado_em: new Date().toISOString(), motivo_cancelamento: motivo })
+          .eq('id', c.id).eq('atualizado_em', foto.atualizado_em).is('recebido_em', null).select('id');
+        if (error) return 'Não foi possível cancelar: ' + error.message;
+        if (!data.length) { FIN.gravou('contas_receber').then(desenhar); return 'Esta conta mudou (ou foi recebida) enquanto a janela estava aberta. Nada foi cancelado: feche e confira.'; }
+        await FIN.gravou('contas_receber'); desenhar(); return;
+      }
+      const valor = FIN.centavos(FIN.num(f.valor.value));
+      if (!f.cliente.value.trim()) return 'Informe o cliente (quem vai pagar).';
+      if (!(valor > 0)) return 'Informe o valor.';
+      if (!f.unidade.value) return 'Escolha a unidade (a empresa vem dela).';
+      if (!f.categoria.value) return 'Escolha a categoria: sem ela a receita não entra certo na DRE nem nos relatórios.';
+      if (!f.vencimento.value) return 'Informe o vencimento.';
+      const dados = { cliente: f.cliente.value.trim(), documento: f.documento.value.trim(), forma: f.forma.value, unidade_id: FIN.unidadePorCodigo(f.unidade.value).id,
+        categoria_id: f.categoria.value, obs: f.obs.value.trim() };
+      if (ed) {
+        const { data, error } = await db.from('contas_receber').update({ ...dados, valor, vencimento: f.vencimento.value, competencia: f.competencia.value ? f.competencia.value + '-01' : null })
+          .eq('id', c.id).eq('atualizado_em', foto.atualizado_em).is('recebido_em', null).select('id');
+        if (error) return 'Não foi possível gravar: ' + error.message;
+        if (!data.length) { FIN.gravou('contas_receber').then(desenhar); return 'Esta conta mudou (ou foi recebida) enquanto a janela estava aberta. Nada foi feito: feche e confira.'; }
+        await FIN.gravou('contas_receber'); desenhar(); return;
+      }
+      const linhas = planoRec(f).map(p => ({ ...dados, origem: 'tela', valor: p.valor, vencimento: p.vencimento, competencia: p.competencia, documento: (dados.documento + p.sufixo).trim().slice(0, 60) }));
+      const { error } = await db.from('contas_receber').insert(linhas);
+      if (error) return 'Não foi possível gravar: ' + error.message;
+      await FIN.gravou('contas_receber');
+      // A conta nova aparece na lista: o período passa a incluir o 1º vencimento
+      if (filtro.de && linhas[0].vencimento < filtro.de || filtro.ate && linhas[0].vencimento > filtro.ate) $('avisoBanco').innerHTML = `<div class="aviso">Conta lançada (${linhas.length} vencimento(s)). O 1º vencimento (${dataBR(linhas[0].vencimento + 'T12:00')}) está fora do período escolhido: mude as datas para vê-la.</div>`;
+      desenhar();
+    }, v => {
+      const f = v.querySelector('form');
+      const mes = () => (f.vencimento.value || '').slice(0, 7);
+      let segue = !f.competencia.value || f.competencia.value === mes();
+      f.competencia.addEventListener('input', () => { segue = !f.competencia.value || f.competencia.value === mes(); });
+      f.vencimento.addEventListener('input', () => { if (segue && mes()) f.competencia.value = mes(); });
+      if (!ed) {
+        const prever = () => {
+          const t = f.tipo.value;
+          v.querySelectorAll('[data-so]').forEach(el => { el.style.display = (el.dataset.so === 'multi' ? t !== 'unica' : el.dataset.so === t) ? '' : 'none'; });
+          const ps = planoRec(f), mostra = ps.length > 6 ? [...ps.slice(0, 3), null, ...ps.slice(-2)] : ps;
+          v.querySelector('#previaRec').innerHTML = !f.vencimento.value || ps.length < 2 ? '' : `<b>${ps.length} conta(s), total ${reais(ps.reduce((s, p) => s + p.valor, 0))}:</b> `
+            + mostra.map(p => p ? `${dataBR(p.vencimento + 'T12:00')} · comp. ${p.competencia.slice(5, 7)}/${p.competencia.slice(0, 4)} · ${reais(p.valor)}` : '…').join(' &nbsp;|&nbsp; ');
+        };
+        f.addEventListener('input', prever); f.addEventListener('change', prever); prever();
+      }
+    });
+}
+const planoRec = f => FIN.plano({ tipo: f.tipo.value, qtd: f.qtd.value, valor: FIN.num(f.valor.value), vencimento: f.vencimento.value, competencia: f.competencia.value, compModo: f.compModo.value });
 $('tabRec').addEventListener('click', e => { const tr = e.target.closest('tr[data-r]'); if (!tr) return; const r = FIN.L('contas_receber').find(x => x.id === tr.dataset.r); if (r) editarRec(recDaLinha(r)); });
 $('tabRec').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.closest('tr[data-r]')?.click(); });
-$('btnImportar').onclick = () => $('arqImportar').click();
-$('arqImportar').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) FIN.importarFluxo(f, msg => { $('avisoBanco').innerHTML = `<div class="aviso">${msg} O período começa no mês atual: mude as datas para ver o ano.</div>`; desenhar(); }); };
+$('btnPlan').onclick = () => RPLAN.abrir(msg => { $('avisoBanco').innerHTML = `<div class="aviso">${esc(msg)}</div>`; });
+$('btnNovo').onclick = () => { if (aba !== 'rec') $('abas').querySelector('[data-aba="rec"]').click(); novaRec(); };
 
 (async () => {
   REAL = await FIN.usar();
@@ -320,7 +409,7 @@ $('arqImportar').onchange = e => { const f = e.target.files[0]; e.target.value =
       janela.nota = 'Exemplo: nada é gravado';
       $('etqExemplo').title = 'Faturamento PJ e títulos ainda são exemplo; Recebimentos vêm do banco';
     }
-    $('btnImportar').classList.remove('oculto');
+    $('btnNovo').classList.remove('oculto'); $('btnPlan').classList.remove('oculto');
     const b = $('abas').querySelector('[data-aba="rec"]'); b.classList.remove('oculto'); b.click();
     $('kpis').innerHTML = '<div class="kpi"><div class="kpi-tit">Lendo o banco…</div></div>';
     lendo = true;
