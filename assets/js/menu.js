@@ -45,6 +45,13 @@ const MENU = [
     { id: 'pendencias_fis', nome: 'Pendências fiscais' },
     { id: 'conferencia',    nome: 'Conferência vendas × notas × caixa' }
   ]},
+  { grupo: 'Tributário', icone: 'tributario', itens: [   // a construir (regime das 3 empresas ainda a confirmar com o contador; hoje assume Simples)
+    { id: 'regime_tributario', nome: 'Regime tributário' },
+    { id: 'apuracao_impostos', nome: 'Apuração do Simples (DAS)' },
+    { id: 'guias_impostos',    nome: 'Guias de impostos' },
+    { id: 'retencoes',         nome: 'Retenções (ISS, INSS, IRRF)' },
+    { id: 'obrigacoes',        nome: 'Calendário de obrigações' }
+  ]},
   { grupo: 'Pessoas e RH', icone: 'pessoas', itens: [
     { id: 'aprovacoes_rh',  nome: 'Aprovações do RH', arquivo: 'pages/rh-aprovacoes.html' },   // a Fernanda aprova (marca usuarios.aprova_rh)
     { id: 'colaboradores',  nome: 'Colaboradores', arquivo: 'pages/rh-colaboradores.html' },
