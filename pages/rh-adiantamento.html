@@ -28,7 +28,7 @@
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
-<script src="../assets/js/folha.js?v=8"></script>
+<script src="../assets/js/folha.js?v=9"></script>
 <script src="../assets/js/escala.js?v=4"></script>
 <script src="../assets/js/cadastro.js?v=12"></script>
 <script>
@@ -89,6 +89,7 @@ function gerar() {
     const grupos = porUnidade(agora);
     const r = await FOLHA.criarContas(grupos.map(({ un, ls }) => ({ chave: `adiantamento:${comp}:${un}`, tipo: 'adiantamento', favorecido: 'Adiantamento salarial (colaboradores)',
       documento: `Vale ${nomeComp(comp)} · ${ls.length} pessoa(s)`, unidade: un, valor: ls.reduce((a, x) => a + x.d.pagar, 0), vencimento: dia(),
+      partes: FOLHA.partesPessoas(ls.map(x => ({ c: x.c, valor: x.d.pagar }))),   // quem é rateado entre as lojas: a conta nasce rateada
       obs: ls.map(x => `${x.c.nome} ${reais(x.d.pagar)}`).join('; ') })));
     if (r.erro) { desenhar(); return r.erro; }
     grupos.forEach(({ ls }, i) => ls.forEach(x => ADIANTAMENTOS.push({ id: `a${x.c.id}${comp}`, comp, colab: x.c.id, valor: x.d.valor, arred: x.d.arred, pagoEm: null, conta: r.ids[i] })));

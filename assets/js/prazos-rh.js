@@ -149,7 +149,7 @@ const PRAZOS = (() => {
     const doc = `férias ${br(inicio)}`, obs = `Recibo de férias de ${c.nome} (${br(inicio)})`, v = vencGuia(inicio);
     const NOME = { inss: ['Receita Federal (INSS)', 'INSS · ', COD_FOLHA.inssFerias], irrf: ['Receita Federal (IRRF)', 'DARF IRRF · ', COD_FOLHA.irrf], fgts: ['FGTS', 'FGTS · ', null] };
     return TIPOS_GUIA.map(t => ({ chave: chaveGuia(t, id), tipo: t, evento: NOME[t][2], favorecido: NOME[t][0], documento: NOME[t][1] + doc,
-      unidade: c.unidade, valor: val[t], vencimento: v, obs }));
+      unidade: c.unidade, valor: val[t], vencimento: v, obs, partes: FOLHA.partesPessoas([{ c, valor: val[t] || 0 }]) }));
   }
   // Guias já geradas destas férias (contas a pagar não canceladas, pela chave)
   function guiasDe(f) {
@@ -215,6 +215,7 @@ const PRAZOS = (() => {
       if (!cat) return 'Cadastre antes a categoria financeira de férias (ex.: 4.07 Férias) em Cadastros › Categoria financeira: todo pagamento precisa de categoria.';
       const { error } = await banco().from('contas_pagar').insert({ id: contaId, unidade_id: ESC.unId(c.unidade), categoria_id: cat?.id || null,
         favorecido: ('Férias · ' + c.nome).slice(0, 120), documento: doc.slice(0, 60), valor: val.liquido, vencimento: venc,
+        rateio: FOLHA.rateioBanco(FOLHA.partesPessoas([{ c, valor: val.liquido }]), val.liquido, cat.id, c.unidade),   // rateio do cadastro: um pagamento, partes por loja
         obs: (nota + (c.pix ? ' · Pix ' + c.pix : '')).slice(0, 500), origem: 'folha', chave_importacao: 'ferias:' + id });
       if (error) return traduz(error);
       const { error: e2 } = await banco().from('ferias').insert({ id, colaborador_id: c.id, aquisitivo, inicio, dias, abono, aviso_em: avisoEm || null, conta_pagar_id: contaId, obs });
@@ -323,7 +324,7 @@ const PRAZOS = (() => {
     if (Math.abs(dif) < 0.01) { redesenhar(); return 'Não há diferença a acertar (alguém já lançou o acerto?).'; }
     if (dif > 0) {
       const r = await FOLHA.criarContas([{ chave: `ferias-acerto:${f.id}:${acertosDe(f).n + 1}`, tipo: 'ferias', favorecido: ('Férias · ' + c.nome + ' (acerto)').slice(0, 120),
-        documento: `Acerto férias ${br(f.inicio)}`, unidade: c.unidade, valor: dif, vencimento: hojeISO(), obs: `Diferença do recibo de férias de ${br(f.inicio)} já pago` }]);
+        documento: `Acerto férias ${br(f.inicio)}`, unidade: c.unidade, valor: dif, vencimento: hojeISO(), partes: FOLHA.partesPessoas([{ c, valor: dif }]), obs: `Diferença do recibo de férias de ${br(f.inicio)} já pago` }]);
       if (r.erro) return r.erro;
       avisarMudanca('contas_pagar'); redesenhar(); return '';
     }

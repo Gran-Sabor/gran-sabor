@@ -27,7 +27,7 @@
 <script src="../assets/js/icones.js?v=1"></script>
 <script src="../assets/js/tela.js?v=7"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
-<script src="../assets/js/folha.js?v=8"></script>
+<script src="../assets/js/folha.js?v=9"></script>
 <script src="../assets/js/escala.js?v=4"></script>
 <script src="../assets/js/cadastro.js?v=12"></script>
 <script>
@@ -79,14 +79,17 @@ function contasDaParcela(p, grupos) {
   const venc = (iso) => FOLHA.diaUtilAte(iso), soma = (ls, f) => FOLHA.r2(ls.reduce((a, x) => a + f(x), 0));
   const bruto = x => p === 1 ? x.d.primeira : FOLHA.r2(x.d.total - x.d.primeira);
   const fgtsVenc = p === 1 ? `${ano}-12-20` : `${ano + 1}-01-20`;
+  // partes: rateio do cadastro de cada pessoa (quem trabalha para as três lojas); a conta continua uma só por unidade
+  const partes = (ls, f) => FOLHA.partesPessoas(ls.map(x => ({ c: x.c, valor: f(x) })));
+  const valorDe = { decimo: x => x.valor, fgts: x => bruto(x) * 0.08, inss: x => x.d.inss, irrf: x => x.d.irrf };
   return grupos.flatMap(({ un, ls }) => [
-    { tipo: 'decimo', favorecido: `13º salário · ${p}ª parcela (colaboradores)`, documento: `13º ${ano} ${p}/2 · ${ls.length} pessoa(s)`, valor: soma(ls, x => x.valor), vencimento: venc(prazo(p)),
+    { tipo: 'decimo', favorecido: `13º salário · ${p}ª parcela (colaboradores)`, documento: `13º ${ano} ${p}/2 · ${ls.length} pessoa(s)`, valor: soma(ls, valorDe.decimo), vencimento: venc(prazo(p)),
       obs: ls.map(x => `${x.c.nome} ${reais(x.valor)}`).join('; ') },
-    { tipo: 'fgts', favorecido: 'FGTS (Caixa)', documento: `FGTS 13º ${ano} ${p}/2`, valor: soma(ls, x => bruto(x) * 0.08), vencimento: venc(fgtsVenc) },
+    { tipo: 'fgts', favorecido: 'FGTS (Caixa)', documento: `FGTS 13º ${ano} ${p}/2`, valor: soma(ls, valorDe.fgts), vencimento: venc(fgtsVenc) },
     ...(p === 2 ? [
-      { tipo: 'inss', favorecido: 'Receita Federal (INSS)', documento: `INSS 13º ${ano}`, valor: soma(ls, x => x.d.inss), vencimento: venc(`${ano}-12-20`) },
-      { tipo: 'irrf', favorecido: 'Receita Federal (IRRF)', documento: `IRRF 13º ${ano} (DARF)`, valor: soma(ls, x => x.d.irrf), vencimento: venc(`${ano + 1}-01-20`) }] : [])
-  ].map(x => ({ ...x, unidade: un, chave: `13:${ano}:${p}:${un}:${x.tipo}` })));
+      { tipo: 'inss', favorecido: 'Receita Federal (INSS)', documento: `INSS 13º ${ano}`, valor: soma(ls, valorDe.inss), vencimento: venc(`${ano}-12-20`) },
+      { tipo: 'irrf', favorecido: 'Receita Federal (IRRF)', documento: `IRRF 13º ${ano} (DARF)`, valor: soma(ls, valorDe.irrf), vencimento: venc(`${ano + 1}-01-20`) }] : [])
+  ].map(x => ({ ...x, unidade: un, chave: `13:${ano}:${p}:${un}:${x.tipo}`, partes: partes(ls, valorDe[x.tipo]) })));
 }
 function gerar(p) {
   const calc = () => elegiveis().map(c => { const d = FOLHA.decimo(c, ano); return { c, d, valor: p === 1 ? d.primeira : d.segunda }; });

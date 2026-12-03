@@ -242,6 +242,7 @@ function nova(c) {
       <label class="c6">Favorecido<input name="favorecido" class="campo" list="listaForn" value="${esc(c.favorecido)}"${REAL ? '' : ' required'}></label>
       <label class="c3">Documento<input name="documento" class="campo" value="${esc(c.documento)}" placeholder="NF, boleto…"></label>
       <label class="c3">Valor (R$)<input name="valor" class="campo" inputmode="decimal" value="${c.valor ? numero(c.valor, 2) : ''}"></label>
+      ${trava ? '' : '<div class="c12 form-nota" id="notaRateio" style="display:none"></div>'}
       ${trava ? '' : `<label class="c12 marcar" style="height:auto"><input name="ratear" type="checkbox"${c.rateio ? ' checked' : ''}> Ratear entre categorias e unidades (o valor da conta é a soma das linhas)</label>
       <div class="c12" id="rateio" style="display:none"><table class="tabela"><thead><tr><th>Unidade</th><th>Categoria</th><th class="num" style="width:130px">Valor (R$)</th><th style="width:34px"></th></tr></thead><tbody id="rtLinhas"></tbody></table>
         <div class="form-nota"><button type="button" class="btn btn-mini" id="rtMais">+ Adicionar linha</button> <span id="rtTotal"></span></div></div>`}
@@ -277,7 +278,16 @@ function nova(c) {
         await FIN.gravou('contas_pagar'); desenhar(); return;
       }
       // Rateio: cada linha com unidade, categoria e valor; o valor da conta é a soma; unidade e categoria da conta = a maior parte
-      const rt = !trava && f.ratear.checked ? lerRateio(f) : null;
+      let rt = !trava && f.ratear.checked ? lerRateio(f) : null;
+      // Funcionário rateado no cadastro (RH › Colaboradores): sem rateio digitado, a conta nasce rateada pelos % do cadastro
+      const cr = !trava && !rt && colabRateado(f.favorecido.value);
+      if (cr) {
+        const v = FIN.centavos(n(f.valor.value));
+        if (!(v > 0)) return 'Informe o valor.';
+        if (!f.categoria.value) return 'Escolha a categoria: sem ela a conta não entra certo na DRE nem nos relatórios.';
+        rt = cr.rateio.map(p => ({ unidade: p.unidade, categoria: f.categoria.value, valor: FIN.centavos(v * p.pct / 100) }));
+        rt[rt.length - 1].valor = FIN.centavos(v - rt.slice(0, -1).reduce((a, x) => a + x.valor, 0));
+      }
       if (rt) {
         if (rt.length < 2) return 'O rateio precisa de pelo menos 2 linhas (para uma categoria só, desmarque "Ratear").';
         if (rt.some(x => !x.categoria)) return 'Escolha a categoria de cada linha do rateio: sem ela a conta não entra certo na DRE.';
@@ -353,6 +363,12 @@ function nova(c) {
         v.querySelector('#rtMais').onclick = () => { tbody.insertAdjacentHTML('beforeend', linha()); somar(); };
         tbody.addEventListener('click', e => { const b = e.target.closest('[data-rtfora]'); if (!b) return; b.closest('tr').remove(); somar(); });
         modo();
+        // Aviso ao digitar o favorecido: pessoa rateada no cadastro → a conta será gravada rateada (um pagamento só)
+        const nota = v.querySelector('#notaRateio');
+        const avisoRateio = () => { const cr = colabRateado(f.favorecido.value), mostra = cr && !f.ratear.checked;
+          nota.style.display = mostra ? '' : 'none';
+          nota.innerHTML = mostra ? `<b>${esc(cr.nome)}</b> é rateado no cadastro: ${esc(cr.rateio.map(p => `${nomeUnidade(p.unidade)} ${numero(p.pct, 2)}%`).join(' · '))}. A conta é uma só (um pagamento), gravada dividida entre as unidades para os relatórios.` : ''; };
+        f.favorecido.addEventListener('input', avisoRateio); f.ratear.addEventListener('change', avisoRateio); avisoRateio();
       }
       if (trava) ['valor', 'unidade', 'categoria'].forEach(k => { f[k].disabled = true; f[k].title = 'Muda só na tela de origem'; });
       if (!REAL) {
@@ -373,6 +389,14 @@ const plano = f => FIN.plano({ tipo: f.tipo.value, qtd: f.qtd.value, valor: n(f.
   competencia: f.competencia?.value, compModo: f.compModo?.value });
 
 const acharConta = id => contas().find(x => x.id === id);
+// Colaborador ativo com rateio no cadastro, pelo nome do favorecido (igual; ou o cadastro é o começo do nome, ex.: "Michele" × "MICHELE AMARAL", se só um casar)
+function colabRateado(nome) {
+  const k = normalizar(nome || '').trim(); if (k.length < 3 || typeof COLABORADORES === 'undefined') return null;
+  const rs = COLABORADORES.filter(c => c.rateio && c.rateio.length > 1 && c.situacao !== 'desligado');
+  const igual = rs.find(c => normalizar(c.nome).trim() === k); if (igual) return igual;
+  const comeco = rs.filter(c => { const n2 = normalizar(c.nome).trim(); return n2 && (k.startsWith(n2 + ' ') || n2.startsWith(k + ' ')); });
+  return comeco.length === 1 ? comeco[0] : null;
+}
 $('btnNovo').onclick = () => nova();
 $('abas').onclick = e => { const b = e.target.closest('[data-aba]'); if (!b) return; aba = b.dataset.aba; $('abas').querySelectorAll('button').forEach(x => x.classList.toggle('ativa', x === b)); desenhar(); };
 $('tab').addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; const c = acharConta(tr.dataset.id); if (!c) return;
