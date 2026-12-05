@@ -42,10 +42,10 @@
 <script src="../assets/js/banco.js?v=1"></script>
 <script src="../assets/js/menu.js?v=29"></script>
 <script src="../assets/js/icones.js?v=2"></script>
-<script src="../assets/js/tela.js?v=7"></script>
+<script src="../assets/js/tela.js?v=8"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/cadastro.js?v=13"></script>
-<script src="../assets/js/financeiro.js?v=6"></script>
+<script src="../assets/js/financeiro.js?v=7"></script>
 <script>
 /* Extrato bancário e conciliação (banco, ao vivo).
    - Importar: OFX do banco ou CSV. A mesma linha não entra duas vezes (chave por linha).
@@ -96,6 +96,8 @@ function montarContas() {
 function titulosPendentes() {
   return [...FIN.L('contas_pagar').filter(c => abertoPagar(c) && c.vencimento <= hoje).map(c => ({ c, tipo: 'pagar', data: c.vencimento, valor: Number(c.valor), nome: c.favorecido || c.documento || FIN.nomeCategoria(c.categoria_id) })),
           ...FIN.L('contas_receber').filter(c => abertoReceber(c) && c.vencimento <= hoje).map(c => ({ c, tipo: 'receber', data: c.vencimento, valor: Number(c.valor), nome: [c.forma, c.cliente].filter(Boolean).join(' · ') || 'A receber' }))]
+    // conta bancária de uma unidade só baixa título da mesma empresa (raiz do CNPJ); conta do grupo vê todos
+    .filter(t => { const un = FIN.conta(contaId).unidade_id; return !un || (FIN.empresaDaUnidade(t.c.unidade_id) || 'sem_cnpj') === (FIN.empresaDaUnidade(un) || 'sem_cnpj'); })
     .filter(t => (!filtro.de || t.data >= filtro.de) && (!filtro.ate || t.data <= filtro.ate) && casaBusca([t.nome, t.c.documento, FIN.nomeCategoria(t.c.categoria_id), nomeUnidade(FIN.codUnidade(t.c.unidade_id)), numero(t.valor, 2), FIN.dataBRIso(t.data)].join(' '), filtro.busca))
     .sort((a, b) => a.data.localeCompare(b.data) || b.valor - a.valor);
 }
@@ -212,7 +214,12 @@ function candidatos(x, dias = 3, soMesmoValor = true) {
        ...FIN.L('contas_pagar').filter(abertoPagar).map(c => ({ c, tipo: 'pagar', aberto: true, data: c.vencimento, valor: Number(c.valor), nome: c.favorecido || c.documento || FIN.nomeCategoria(c.categoria_id) }))]
     : [...FIN.L('contas_receber').filter(c => c.recebido_em && !doHistorico(c)).map(c => ({ c, tipo: 'receber', data: c.recebido_em, valor: Number(c.valor_recebido), nome: `${c.forma || 'Recebimento'}` })),
        ...FIN.L('contas_receber').filter(abertoReceber).map(c => ({ c, tipo: 'receber', aberto: true, data: c.vencimento, valor: Number(c.valor), nome: [c.forma, c.cliente].filter(Boolean).join(' · ') || 'A receber' }))];
-  return lista.filter(k => !usados.has(k.c.id) && (!un || k.c.unidade_id === un) && (k.aberto || !k.c.conta_bancaria_id || k.c.conta_bancaria_id === x.conta_bancaria_id) && dif(k.data) <= dias && (soMesmoValor ? Math.abs(k.valor - alvo) < 0.005 : Math.abs(k.valor - alvo) <= alvo * 0.1 + 0.01))
+  // Conta bancária de uma unidade: título EM ABERTO só da mesma empresa (raiz do CNPJ; o banco também barra);
+  // já pago NESTA conta bancária aparece sempre (escritório, outra loja do mesmo CNPJ, salário rateado).
+  // Juros e taxa não se conciliam sozinhos: acompanham a conta principal (a taxa na fonte nem passa pelo banco).
+  const emp = id => FIN.empresaDaUnidade(id) || 'sem_cnpj';
+  const daUnidade = k => !un || (k.aberto ? emp(k.c.unidade_id) === emp(un) : (k.c.unidade_id === un || (k.c.conta_bancaria_id && k.c.conta_bancaria_id === x.conta_bancaria_id)));
+  return lista.filter(k => !usados.has(k.c.id) && !/\|(juros|taxa)$/.test(k.c.chave_importacao || '') && daUnidade(k) && (k.aberto || !k.c.conta_bancaria_id || k.c.conta_bancaria_id === x.conta_bancaria_id) && dif(k.data) <= dias && (soMesmoValor ? Math.abs(k.valor - alvo) < 0.005 : Math.abs(k.valor - alvo) <= alvo * 0.1 + 0.01))
     .map(k => ({ ...k, dist: dif(k.data) + Math.abs(k.valor - alvo) / (alvo || 1) + (k.aberto ? 0.001 : 0) })).sort((a, b) => a.dist - b.dist);
 }
 async function ligar(x, k) {
@@ -222,8 +229,10 @@ async function ligar(x, k) {
   if (!atual || atual.conta_pagar_id || atual.conta_receber_id) return 'Esta linha já foi conciliada em outra tela. Nada foi feito.';
   if (k.aberto) { const e = await baixar(x, k); if (e) return e; }
   const { data, error } = await db.from('extrato_lancamentos').update({ [campo]: k.c.id }).eq('id', x.id).is('conta_pagar_id', null).is('conta_receber_id', null).select('id');
-  if (error) return /duplicate|unique/i.test(error.message) ? 'Essa conta já está ligada a outra linha do extrato.' : 'Não foi possível gravar: ' + error.message;
-  if (!data.length) return 'Esta linha já foi conciliada em outra tela. Nada foi feito.';
+  // a baixa (se havia) já foi gravada: a mensagem diz a verdade e o título baixado aparece para ligar de novo
+  const jaBaixou = k.aberto ? ' A conta JÁ FOI BAIXADA com a data e a conta deste extrato: concilie esta linha de novo com ela (ou estorne a baixa).' : ' Nada foi feito.';
+  if (error) return (/duplicate|unique/i.test(error.message) ? 'Essa conta já está ligada a outra linha do extrato.' : 'Não foi possível ligar ao extrato: ' + error.message) + jaBaixou;
+  if (!data.length) return 'Esta linha já foi conciliada em outra tela.' + jaBaixou;
 }
 /* Baixa do título em aberto PELA LINHA DO EXTRATO: data e conta bancária do extrato, valor do extrato.
    A pagar: pela função pagar_conta (o que passa do valor da conta vira juros/multa; a menos = pagamento parcial, o resto fica em aberto).
@@ -257,7 +266,7 @@ function conciliar(x) {
     <p class="sub">${FIN.dataBRIso(x.data)} · ${esc(x.favorecido)} ${x.documento ? '· doc ' + esc(x.documento) : ''}</p>
     <p>${exatos ? 'Contas com o mesmo valor, até 3 dias de diferença:' : cs.length ? 'Nenhuma com o mesmo valor. Parecidas (até 10% e 7 dias):' : `Nenhuma conta ${x.valor < 0 ? 'paga' : 'recebida'} parecida. Lance em contas a ${x.valor < 0 ? 'pagar' : 'receber'} e volte aqui.`}</p>
     ${cs.length ? `<div class="rolagem" style="max-height:46vh"><table class="tabela cand"><thead><tr><th></th><th>Data (baixa ou vencimento)</th><th>Conta</th><th>Unidade</th><th class="num">Valor</th></tr></thead><tbody>
-      ${cs.slice(0, 40).map((k, i) => `<tr><td><input type="radio" name="cand" value="${i}"${i ? '' : ' checked'}></td><td>${FIN.dataBRIso(k.data)}</td><td>${esc(k.nome)}<small class="sub"> ${esc(FIN.nomeCategoria(k.c.categoria_id))}</small>${k.aberto ? ` <span class="etiqueta pendente" title="Título não baixado: ao conciliar, ele é baixado com a data (${FIN.dataBRIso(x.data)}) e a conta desta linha do extrato">em aberto · baixa ao conciliar${Math.abs(k.valor - Math.abs(x.valor)) > 0.004 ? (k.tipo === 'pagar' && Math.abs(x.valor) > k.valor ? ' (diferença vira juros)' : ' (baixa parcial)') : ''}</span>` : k.c.conta_bancaria_id ? '' : ' <span class="etiqueta pendente" title="Lançado sem conta bancária (fluxo de caixa): confira se foi mesmo nesta conta">sem conta</span>'}</td>
+      ${cs.slice(0, 40).map((k, i) => `<tr><td><input type="radio" name="cand" value="${i}"${i ? '' : ' checked'}></td><td>${FIN.dataBRIso(k.data)}</td><td>${esc(k.nome)}<small class="sub"> ${esc(FIN.nomeCategoria(k.c.categoria_id))}</small>${k.aberto ? ` <span class="etiqueta pendente" title="Título não baixado: ao conciliar, ele é baixado com a data (${FIN.dataBRIso(x.data)}) e a conta desta linha do extrato">em aberto · baixa ao conciliar${Math.abs(k.valor - Math.abs(x.valor)) > 0.004 ? (k.tipo === 'pagar' && Math.abs(x.valor) > k.valor ? ' (diferença vira juros)' : k.tipo === 'pagar' ? ' (pagamento parcial: o resto fica em aberto)' : ' (recebe menos que o título)') : ''}</span>` : k.c.conta_bancaria_id ? '' : ' <span class="etiqueta pendente" title="Lançado sem conta bancária (fluxo de caixa): confira se foi mesmo nesta conta">sem conta</span>'}</td>
         <td>${esc(nomeUnidade(FIN.codUnidade(k.c.unidade_id)))}</td><td class="num">${reais(k.valor)}</td></tr>`).join('')}</tbody></table></div>` : ''}`,
   cs.length ? 'Conciliar' : 'Fechar', async f => {
     if (!cs.length) return;
@@ -277,13 +286,13 @@ async function automatico() {
     <p class="sub">As outras ficam pendentes para conciliar uma a uma (valores somados, pagamentos lançados em outra data, ou que não estão no sistema).</p>
     <div class="form-nota" id="autoProg"></div>`, pares.length ? `Conciliar ${numero(pares.length)}` : 'Fechar', async f => {
     if (!pares.length) return;
-    let ok = 0, falhas = 0;
+    let ok = 0, falhas = 0; const erros = [];
     for (let i = 0; i < pares.length; i += 10) {
       const r = await Promise.all(pares.slice(i, i + 10).map(([x, k]) => ligar(x, k)));
-      r.forEach(e => e ? falhas++ : ok++); f.querySelector('#autoProg').textContent = `${ok + falhas} de ${pares.length}…`;
+      r.forEach(e => { if (e) { falhas++; if (!/conciliada em outra tela\. Nada/.test(e)) erros.push(e); } else ok++; }); f.querySelector('#autoProg').textContent = `${ok + falhas} de ${pares.length}…`;
     }
     await FIN.gravou('extrato_lancamentos', 'contas_pagar', 'contas_receber'); desenhar();
-    $('avisoBanco').innerHTML = `<div class="aviso">${numero(ok)} linha(s) conciliada(s) automaticamente${falhas ? `; ${falhas} já tinham sido conciliadas em outra tela` : ''}.</div>`;
+    $('avisoBanco').innerHTML = `<div class="aviso">${numero(ok)} linha(s) conciliada(s) automaticamente${falhas ? `; ${falhas} não conciliada(s)` : ''}.${erros.length ? `<br><small>${[...new Set(erros)].slice(0, 5).map(esc).join('<br>')}</small>` : ''}</div>`;
   });
 }
 

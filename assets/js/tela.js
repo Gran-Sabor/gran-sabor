@@ -71,6 +71,8 @@ function barraFiltros(el, { aoMudar, periodo = false, unidade = true, empresa = 
 }
 // Linha pertence ao filtro? (empresa: id ou lista de ids; vazio = todas)
 function noFiltro(f, { empresa, unidade } = {}) {
+  // empresa = raiz do CNPJ da unidade, lida AGORA (cadastro antigo pode ter guardado uma cópia velha da empresa)
+  if (unidade && typeof UNIDADE_EMPRESA !== 'undefined' && UNIDADE_EMPRESA[unidade]) empresa = UNIDADE_EMPRESA[unidade];
   if (f.empresa && empresa && !(Array.isArray(empresa) ? empresa.includes(f.empresa) : empresa === f.empresa)) return false;
   if (f.unidade && unidade && unidade !== f.unidade) return false;
   return true;

@@ -106,7 +106,7 @@ const PEND = (() => {
     }
     // Prazos de férias e experiência (mesma conta do sino e do Início)
     if (typeof PRAZOS !== 'undefined') {
-      try { PRAZOS.avisos().forEach((a, i) => add(`rh-prazo-${a.tipo}-${a.colab}-${i}`, a.nivel, 'RH', a.titulo, a.texto, a.tela)); } catch (e) { console.warn(e); }
+      try { PRAZOS.avisos().forEach(a => add(`rh-prazo-${a.tipo}-${a.colab}`, a.nivel, 'RH', a.titulo, a.texto, a.tela)); } catch (e) { console.warn(e); }
     }
 
     /* ---------- Cadastros: produtos e insumos ---------- */

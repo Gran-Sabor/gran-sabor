@@ -75,7 +75,7 @@
 
 <script src="../assets/js/menu.js?v=29"></script>
 <script src="../assets/js/icones.js?v=2"></script>
-<script src="../assets/js/tela.js?v=7"></script>
+<script src="../assets/js/tela.js?v=8"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/consumo.js?v=2"></script>
 <script src="../assets/js/vendas.js?v=7"></script>
@@ -238,7 +238,7 @@ function cpfValido(c) {
 }
 const abertoPJ = id => CONSUMOS_PJ.filter(k => k.cliente === id).reduce((a, k) => a + k.valor, 0);
 function pedirPj() {
-  const cs = CLIENTES_PJ.filter(c => c.ativo && c.empresa === empresa());
+  const cs = CLIENTES_PJ.filter(c => c.ativo && (UNIDADE_EMPRESA[c.unidade] || c.empresa) === empresa());   // empresa pela unidade (a cópia gravada pode estar velha)
   janela('Convênio (empresa cliente)', `<div class="form-grade"><label class="c12">Empresa<select name="pj" class="campo"><option value="">— nenhum —</option>${cs.map(c =>
     `<option value="${c.id}" ${venda.pj === c.id ? 'selected' : ''}>${esc(c.nome)} · disponível ${reais(c.limite - abertoPJ(c.id))}</option>`).join('')}</select></label></div>
     <div class="form-nota">Convênio não emite NFC-e na comanda: o valor entra no consumo da empresa e a NF-e sai com o boleto no fechamento do período (Faturamento PJ). Assim a refeição não é faturada duas vezes. Só aparecem convênios de ${esc(nomeEmpresa(empresa()))}.</div>`, 'Usar', f => {

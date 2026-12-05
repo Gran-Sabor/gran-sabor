@@ -30,9 +30,9 @@
 <script src="../assets/js/banco.js?v=1"></script>
 <script src="../assets/js/menu.js?v=29"></script>
 <script src="../assets/js/icones.js?v=2"></script>
-<script src="../assets/js/tela.js?v=7"></script>
+<script src="../assets/js/tela.js?v=8"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
-<script src="../assets/js/folha.js?v=9"></script>
+<script src="../assets/js/folha.js?v=10"></script>
 <script src="../assets/js/escala.js?v=6"></script>
 <script src="../assets/js/cadastro.js?v=13"></script>
 <script>
@@ -174,10 +174,15 @@ function ajustar(fe, f, difs) {
     for (const d of difs) {
       for (const [nome, k, tipo] of TIPOS) {
         const dif = FOLHA.r2((d.agora[k] || 0) - (d.antes[k] || 0)); if (Math.abs(dif) < 0.01) continue;
-        const conta = contasDo(fe).find(c => (d.porUn ? c.unidadeFolha === d.k : c.empresa === d.k) && c.documento.startsWith(nome) && !/acerto/.test(c.documento));
+        // acha a conta pela chave (folha:comp:unidade:tipo), não pelo texto do Documento (que pode ser editado no financeiro)
+        const conta = contasDo(fe).find(c => (d.porUn ? c.unidadeFolha === d.k : c.empresa === d.k) && !c.acerto && (c.tipoFolha ? c.tipoFolha === tipo : c.documento.startsWith(nome)));
         if (conta && !conta.pagoEm) { const er = await FOLHA.ajustarConta(conta.id, d.agora[k] || 0); if (er) { desenhar(); return er; } continue; }
         if (dif < 0) { if (k === 'liquido') descontar.add(d.k); continue; }   // guias pagas a mais: compensa na próxima guia (o contador)
         const un = d.porUn ? d.k : (COLABORADORES.find(c => c.empresa === d.k) || {}).unidade;
+        // tentativa anterior que criou o acerto e parou antes de gravar o fechamento: reaproveita (não cria outro igual)
+        const sobra = FOLHA.real() ? (casca().dadosBanco.lista('contas_pagar') || []).find(c => !c.pago_em && (c.chave_importacao || '').startsWith(`folha:${comp}:${un}:${tipo}:acerto`)
+          && !fe.contas.includes(c.id) && Math.abs(Number(c.valor) - dif) < 0.01) : null;
+        if (sobra) { fe.contas.push(sobra.id); continue; }
         const r = await gerarContas({ [un]: { pessoas: 1, [k]: dif } }, `:acerto${Date.now().toString(36)}`, ' · acerto'); if (r.erro) { desenhar(); return r.erro; }
         fe.contas.push(...r.ids);
       }
@@ -209,7 +214,7 @@ $('btnExportar').onclick = () => exportarCSV(`folha-${comp}`, ['Competência', '
   FOLHA.folha(comp).holerites.filter(h => naTela(h.colab)).flatMap(h => h.itens.map(i => [nomeComp(comp), nomeEmpresa(h.colab.empresa), nomeUnidade(h.colab.unidade), h.colab.matricula, h.colab.nome,
     i.codigo, i.nome, i.ref, i.tipo === 'provento' ? numero(i.valor, 2) : '', i.tipo === 'desconto' ? numero(i.valor, 2) : ''])));
 // Lançamento, cadastro, adiantamento ou pagamento em outra aba: a folha se recalcula sozinha
-vigiarDados(['escala_dias', 'escala_padrao', 'lancamentos', 'colaboradores', 'eventos_folha', 'adiantamentos', 'fechamentos_folha', 'contas_pagar', 'feriados', 'ferias', 'unidades'], desenhar);
+vigiarDados(['escala_dias', 'escala_padrao', 'lancamentos', 'colaboradores', 'eventos_folha', 'adiantamentos', 'fechamentos_folha', 'contas_pagar', 'feriados', 'ferias', 'unidades', 'vt_mes'], desenhar);   // vt_mes: desconto 510 vem do VT
 desenhar();
 </script>
 </body>

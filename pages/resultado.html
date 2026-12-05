@@ -56,12 +56,12 @@
 <script src="../assets/js/banco.js?v=1"></script>
 <script src="../assets/js/menu.js?v=29"></script>
 <script src="../assets/js/icones.js?v=2"></script>
-<script src="../assets/js/tela.js?v=7"></script>
+<script src="../assets/js/tela.js?v=8"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/vendas.js?v=7"></script>
 <script src="../assets/js/plano-dre.js?v=2"></script>
 <script src="../assets/js/cadastro.js?v=13"></script>
-<script src="../assets/js/financeiro.js?v=6"></script>
+<script src="../assets/js/financeiro.js?v=7"></script>
 <script>
 /* DRE gerencial (grupo 6.1). Nada guardado: tudo somado da origem a cada desenho.
    · Vendas brutas: as vendas do PDV (no banco, somadas por mês em vendas_resumo, com a categoria gravada em cada item);
@@ -91,7 +91,7 @@ function categorias() {
     return [c.id, { codigo: c.codigo, nome: c.nome, tipo: c.tipo, grupo: c.grupo || g.grupo || 'Outros', dre: PLANO_DRE.LINHA_ANTIGA[c.dre] || c.dre || g.dre || 'Despesas', alocacao: c.alocacao || 'unidade' }]; }));
 }
 function unidades() {
-  if (REAL) return L('unidades').map(u => ({ id: u.id, cod: u.codigo, nome: u.nome, tipo: u.tipo, ordem: u.ordem ?? 0 }));
+  if (REAL) return L('unidades').map(u => ({ id: u.id, cod: u.codigo, nome: u.nome, tipo: u.tipo, ordem: u.ordem ?? 0, ativo: u.ativo !== false }));
   return UNIDADES.filter(u => u.id !== 'todas').map((u, i) => ({ id: u.id, cod: u.id, nome: u.nome, tipo: /^loja/.test(u.id) ? 'loja' : u.id, ordem: i }));
 }
 
@@ -141,30 +141,34 @@ async function lerVendas() {
   if (!REAL) return;
   const { de, ate } = periodo(), k = de + ate;
   const { data, error } = await db.rpc('vendas_resumo', { de: de + '-01', ate: fimMes(ate) });
+  const agora = periodo(); if (agora.de + agora.ate !== k) return;   // resposta de um período antigo (a pessoa já mudou): descarta
   erro = error ? error.message : ''; vendasRes = data || []; vendasChave = k;
 }
 
 function montar() {
   const cats = categorias(), uns = unidades();
-  const tipoUn = new Map(uns.map(u => [u.cod, u.tipo])), lojas = uns.filter(u => u.tipo === 'loja').map(u => u.cod);
+  // loja inativa (fechada) não recebe parte do escritório
+  const tipoUn = new Map(uns.map(u => [u.cod, u.tipo])), lojas = uns.filter(u => u.tipo === 'loja' && u.ativo !== false).map(u => u.cod);
   const vend = lancVendas(cats), outros = lancamentos(cats, uns);
   // Receita de venda lançada em contas a receber só conta se o PDV não tem vendas daquela unidade no mês
   const comVenda = new Set(vend.map(x => x.mes + '|' + x.un));
   let ls = [...vend, ...outros.filter(x => !(x.receber && x.cat.dre === 'Vendas brutas' && comVenda.has(x.mes + '|' + x.un)))];
   // Rateio do escritório entre as lojas, mês a mês
-  const ratear = !$('fSemRateio').checked && lojas.length, metodo = rateioEscritorio(), rateado = [];
+  const ratear = !$('fSemRateio').checked && lojas.length, metodo = rateioEscritorio(), rateado = [], semFat = new Set();
   if (ratear) {
-    const fatMes = {}; vend.filter(x => lojas.includes(x.un)).forEach(x => { (fatMes[x.mes] ||= {})[x.un] = ((fatMes[x.mes] || {})[x.un] || 0) + x.valor; });
+    // Faturamento de cada loja no mês = linha "Vendas brutas" já sem duplicar (PDV ou, sem PDV, contas a receber / histórico)
+    const fatMes = {}; ls.filter(x => x.cat.dre === 'Vendas brutas' && lojas.includes(x.un)).forEach(x => { (fatMes[x.mes] ||= {})[x.un] = ((fatMes[x.mes] || {})[x.un] || 0) + x.valor; });
     ls = ls.flatMap(x => {
       const doEsc = tipoUn.get(x.un) === 'escritorio' || (x.cat.alocacao === 'escritorio' && !x.venda);
       if (!doEsc) return [x];
       const f = fatMes[x.mes] || {}, tot = lojas.reduce((a, l) => a + (f[l] || 0), 0);
+      if (metodo === 'faturamento' && !(tot > 0)) semFat.add(x.mes);
       const peso = l => metodo === 'faturamento' && tot > 0 ? (f[l] || 0) / tot : 1 / lojas.length;
       rateado.push(x);
       return lojas.map(l => ({ ...x, un: l, valor: x.valor * peso(l), rateio: true }));
     });
   }
-  return { ls, uns, lojas, rateado, metodo };
+  return { ls, uns, lojas, rateado, metodo, semFat };
 }
 
 const LINHAS = PLANO_DRE.LINHAS;
@@ -173,7 +177,7 @@ const fmtV = v => Math.abs(v) < 0.005 ? '<span class="sub">—</span>' : `<span 
 let ultimo = null;
 
 function desenhar() {
-  const { ls: todos, uns, rateado, metodo } = montar(), { de, ate } = periodo();
+  const { ls: todos, uns, rateado, metodo, semFat } = montar(), { de, ate } = periodo();
   // Colunas: unidades do filtro com algum valor (lojas sempre)
   const noFil = u => noFiltro(filtro, { empresa: UNIDADE_EMPRESA[u.cod], unidade: u.cod });
   const cols = uns.filter(u => noFil(u) && (u.tipo === 'loja' || todos.some(x => x.un === u.cod))).sort((a, b) => ({ loja: 0, central: 1, escritorio: 2 }[a.tipo] ?? 3) - ({ loja: 0, central: 1, escritorio: 2 }[b.tipo] ?? 3) || a.ordem - b.ordem || a.nome.localeCompare(b.nome, 'pt-BR'));
@@ -219,7 +223,7 @@ function desenhar() {
   $('aviso').innerHTML = erro ? `<div class="aviso perigo">Não foi possível somar as vendas no banco: ${esc(erro)}. ${/vendas_resumo/.test(erro) ? 'O pacote do grupo 6 ainda não entrou no banco.' : ''}</div>` : '';
   $('subtit').textContent = 'Linha da DRE › grupo › categoria, por unidade · ' + (regime() === 'caixa' ? 'por caixa (mês do pagamento)' : 'pela competência');
   $('nota').innerHTML = `${regime() === 'caixa' ? 'Por caixa: só o que foi pago ou recebido, no mês do pagamento, pelo valor pago (juros entram na categoria Juros bancários). Vendas do PDV pelo mês da venda.' : 'Despesas pela competência (o mês a que pertencem, não o do pagamento).'} Conta rateada entra em cada categoria e unidade pela sua parte. Vendas: PDV, com a categoria gravada em cada item no momento da venda; recebíveis de cartão e convênio não somam de novo.
-    ${$('fSemRateio').checked ? 'Escritório aparece na própria coluna, sem ratear.' : `Escritório ${reais(-totRat)} rateado entre as lojas ${metodo === 'igual' ? 'em partes iguais' : 'na proporção do faturamento de cada loja no mês'} (Configurações › Parâmetros).`}
+    ${$('fSemRateio').checked ? 'Escritório aparece na própria coluna, sem ratear.' : `Escritório ${reais(-totRat)} rateado entre as lojas ${metodo === 'igual' ? 'em partes iguais' : 'na proporção do faturamento de cada loja no mês'} (Configurações › Parâmetros).${semFat.size ? ` <b>Sem faturamento das lojas em ${[...semFat].sort().map(m => m.slice(5, 7) + '/' + m.slice(0, 4)).join(', ')}: nesse(s) mês(es) o escritório foi dividido em partes iguais.</b>` : ''}`}
     Central de carnes fica na própria coluna. Clique numa linha para ver as categorias e num valor da categoria para ver os lançamentos que o formam.`;
   ultimo = { colunas, ls, soma };
 }
@@ -260,7 +264,7 @@ $('btnCsv').onclick = () => {
   await lerVendas(); desenhar();
 })();
 // Ao vivo: conta, venda, categoria, unidade ou parâmetro alterado em qualquer tela ou computador
-vigiarDados(['contas_pagar', 'contas_receber', 'categorias_financeiras', 'vendas', 'produtos', 'parametros'], async () => { await lerVendas(); desenhar(); });
+vigiarDados(['contas_pagar', 'contas_receber', 'categorias_financeiras', 'grupos_financeiros', 'unidades', 'vendas', 'produtos', 'parametros'], async () => { await lerVendas(); desenhar(); });
 </script>
 </body>
 </html>

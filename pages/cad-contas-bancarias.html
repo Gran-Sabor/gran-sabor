@@ -13,10 +13,10 @@
 <script src="../assets/js/banco.js?v=1"></script>
 <script src="../assets/js/menu.js?v=29"></script>
 <script src="../assets/js/icones.js?v=2"></script>
-<script src="../assets/js/tela.js?v=7"></script>
+<script src="../assets/js/tela.js?v=8"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/cadastro.js?v=13"></script>
-<script src="../assets/js/financeiro.js?v=6"></script>
+<script src="../assets/js/financeiro.js?v=7"></script>
 <script>
 /* Contas bancárias, caixas e maquininhas: de onde sai o pagamento e para onde entra o recebimento.
    Cada conta é de uma unidade (e, por ela, de uma empresa) ou do grupo (sem unidade).
@@ -78,7 +78,10 @@ const TIPOS = { corrente: 'Conta corrente', poupanca: 'Poupança', caixa: 'Caixa
     rodapeForm: () => 'Saldo calculado = saldo inicial (com a data) + recebido − pago nesta conta a partir daquela data. O extrato importado em <b>Extratos e conciliação</b> confere. Conta pessoal usada pela empresa: cadastre com o titular, para separar depois.',
     novo: () => ({ tipo: 'corrente', ativo: true, saldo_inicial: 0 }),
     validar: (d, item, todos) => todos.some(c => c.id !== item.id && normalizar(c.apelido) === normalizar(d.apelido)) ? 'Já existe uma conta com esse apelido.'
-      : Number(d.saldo_inicial || 0) !== 0 && !d.saldo_inicial_em ? 'Informe a data do saldo inicial (o saldo é contado a partir dela).' : '',
+      : Number(d.saldo_inicial || 0) !== 0 && !d.saldo_inicial_em ? 'Informe a data do saldo inicial (o saldo é contado a partir dela).'
+      // inativar conta com saldo ou com extrato sem conciliar: o dinheiro sumiria do fluxo e da conciliação
+      : REAL && item.id && item.ativo !== false && !d.ativo && Math.abs(calc(item).saldo) > 0.005 ? `A conta ainda tem saldo de ${reais(calc(item).saldo)}: transfira o saldo (pague/receba) antes de inativar.`
+      : REAL && item.id && item.ativo !== false && !d.ativo && FIN.L('extrato_lancamentos').some(x => x.conta_bancaria_id === item.id && !x.conta_pagar_id && !x.conta_receber_id) ? 'A conta tem linhas do extrato sem conciliar: concilie antes de inativar.' : '',
     salvar: REAL ? async (d, item) => {
       const reg = { apelido: d.apelido, tipo: d.tipo, banco: d.banco || null, agencia: d.agencia || null, conta: d.conta || null, titular: d.titular || null,
         unidade_id: d.unidade_id || null, saldo_inicial: d.saldo_inicial || 0, saldo_inicial_em: d.saldo_inicial_em || null, ativo: d.ativo };

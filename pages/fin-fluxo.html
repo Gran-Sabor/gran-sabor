@@ -75,10 +75,10 @@
 <script src="../assets/js/banco.js?v=1"></script>
 <script src="../assets/js/menu.js?v=29"></script>
 <script src="../assets/js/icones.js?v=2"></script>
-<script src="../assets/js/tela.js?v=7"></script>
+<script src="../assets/js/tela.js?v=8"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/cadastro.js?v=13"></script>
-<script src="../assets/js/financeiro.js?v=6"></script>
+<script src="../assets/js/financeiro.js?v=7"></script>
 <script src="../assets/js/historico.js?v=2"></script>
 <script>
 /* Fluxo de caixa no mapa da Drogarema (folha-drogarema/fluxo_caixa.html): colunas = dias do mês (Diário) ou 12 meses
@@ -102,10 +102,13 @@ const diaBanco = iso => { let d = iso; for (let k = 0; k < 10 && semBanco(d); k+
 const fmt = v => !v || Math.abs(v) < 0.005 ? '–' : numero(v, 2);
 const abertos = new Set();
 
-function contasSel() { const v = $('fConta').value; return FIN.contas().filter(k => k.ativo && (!v || k.id === v)); }
+// Conta inativada continua no realizado (o que foi pago e recebido nela aconteceu): só some se nunca teve movimento nem saldo
+const usadas = () => new Set([...FIN.L('contas_pagar'), ...FIN.L('contas_receber')].map(c => c.conta_bancaria_id).filter(Boolean));
+const contasVisiveis = () => { const u = usadas(); return FIN.contas().filter(k => k.ativo || u.has(k.id) || Number(k.saldo_inicial || 0)); };
+function contasSel() { const v = $('fConta').value; return contasVisiveis().filter(k => !v || k.id === v); }
 function opcoesConta() {
-  const v = $('fConta').value, cs = FIN.contas().filter(k => k.ativo);
-  $('fConta').innerHTML = `<option value="">Todas as contas (${cs.length})</option>` + cs.map(k => `<option value="${k.id}">${esc(k.apelido)}</option>`).join('');
+  const v = $('fConta').value, cs = contasVisiveis();
+  $('fConta').innerHTML = `<option value="">Todas as contas (${cs.length})</option>` + cs.map(k => `<option value="${k.id}">${esc(k.apelido)}${k.ativo ? '' : ' (inativa)'}</option>`).join('');
   $('fConta').value = cs.some(k => k.id === v) ? v : '';
 }
 
@@ -115,17 +118,19 @@ function movimentos() {
   const sel = contasSel(), ids = new Set(sel.map(k => k.id)), umaSo = FIN.contas().filter(k => k.ativo).length === 1, todas = !$('fConta').value;
   const desde = Object.fromEntries(sel.map(k => [k.id, k.saldo_inicial_em || '0000-01-01']));
   const nomeUn = id => nomeUnidade(FIN.codUnidade(id));
-  const cat = id => { const c = FIN.categoria(id); return { catId: id || '', cat: c.nome ? `${c.codigo || ''} ${c.nome}`.trim() : 'Sem categoria', grupo: c.grupo || 'Sem grupo' }; };
-  const dataAberto = v => v < hoje ? v : diaBanco(v);
+  const cat = id => { const c = FIN.categoria(id); return { catId: id || '', cat: c.nome ? `${c.codigo || ''} ${c.nome}`.trim() : 'Sem categoria', grupo: c.grupo || 'Sem grupo', gnum: parseInt(c.codigo, 10) || 999 }; };
+  // Vencimento em dia sem banco (fim de semana, feriado) vale no próximo dia útil: só é "vencido" depois dele.
+  // Vencido de verdade fica no dia em que venceu (pesa no saldo daquele dia).
+  const dataAberto = v => diaBanco(v) < hoje ? v : diaBanco(v);
   const m = [];
   FIN.L('contas_receber').forEach(r => {
-    const base = { id: r.id, tabela: 'receber', tipo: 'entrada', nome: r.cliente || r.forma || 'Recebimento', doc: r.documento || '', un: nomeUn(r.unidade_id), venc: r.vencimento, ...cat(r.categoria_id) };
+    const base = { id: r.id, tabela: 'receber', tipo: 'entrada', nome: r.cliente || r.forma || 'Recebimento', doc: r.documento || '', un: nomeUn(r.unidade_id), venc: r.vencimento, vu: diaBanco(r.vencimento), ...cat(r.categoria_id) };
     if (r.recebido_em) { if (ids.has(r.conta_bancaria_id) && r.recebido_em >= desde[r.conta_bancaria_id]) m.push({ ...base, data: r.recebido_em, real: true, conta: r.conta_bancaria_id, valor: Number(r.valor_recebido || 0) }); }
     else if (todas || umaSo) m.push({ ...base, data: dataAberto(r.vencimento), real: false, valor: Number(r.valor || 0) });
   });
   // Conta rateada entre categorias/unidades: uma linha por parte (mesma data), para somar certo por categoria e unidade
   FIN.L('contas_pagar').forEach(c => {
-    const base = { id: c.id, tabela: 'pagar', tipo: 'saida', nome: c.favorecido || c.documento || 'Pagamento', doc: c.documento || '', venc: c.vencimento };
+    const base = { id: c.id, tabela: 'pagar', tipo: 'saida', nome: c.favorecido || c.documento || 'Pagamento', doc: c.documento || '', venc: c.vencimento, vu: diaBanco(c.vencimento) };
     const partes = (extra, total) => FIN.partes(c, total).forEach(p => m.push({ ...base, ...extra, ...cat(p.categoria_id), valor: p.valor, un: nomeUn(p.unidade_id), rateio: !!(c.rateio && c.rateio.length) }));
     if (c.pago_em) { if (ids.has(c.conta_bancaria_id) && c.pago_em >= desde[c.conta_bancaria_id]) partes({ data: c.pago_em, real: true, conta: c.conta_bancaria_id }, Number(c.valor_pago || 0)); }
     else if (todas || umaSo) partes({ data: dataAberto(c.vencimento), real: false }, Number(c.valor || 0));
@@ -164,7 +169,7 @@ function desenhar() {
   const cel = (c, l, tit, opc = {}) => {
     const v = opc.valor != null ? opc.valor : FIN.centavos(l.reduce((a, x) => a + (opc.comSinal ? sinal(x) : x.valor), 0));
     const k = 'r' + (nr++); RASTRO[k] = { t: tit, ls: l, base: opc.base, comSinal: opc.comSinal, valor: v };
-    const venc = l.some(x => !x.real && x.venc < hoje && (!opc.base || x.data >= (c ? c.ini : ini)));
+    const venc = l.some(x => !x.real && x.vu < hoje && (!opc.base || x.data >= (c ? c.ini : ini)));
     const cls = `${c ? classe(c) : 'tot'} ver${v < -0.004 ? ' neg' : ''}${venc ? ' venc' : ''}`;
     return `<td class="${cls}" data-rastro="${k}"${venc ? ' title="Tem conta vencida e não liquidada: liquide ou mude o vencimento"' : ''}>${l.length || opc.base ? fmt(v) : ''}</td>`;
   };
@@ -177,7 +182,9 @@ function desenhar() {
   // Entradas e pagamentos: grupo (clique abre) › categoria
   const bloco = (tipo, titulo, totRot) => {
     const l = noPer.filter(x => x.tipo === tipo); h += sec(titulo);
-    const grupos = [...new Set(l.map(x => x.grupo))].sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }));
+    // ordem do plano (1 Receitas, 2 Impostos, 3 CMV, 4 Folha…), igual ao Resultado
+    const num = g => Math.min(...l.filter(x => x.grupo === g).map(x => x.gnum));
+    const grupos = [...new Set(l.map(x => x.grupo))].sort((a, b) => num(a) - num(b) || a.localeCompare(b, 'pt-BR'));
     grupos.forEach(g => { const lg = l.filter(x => x.grupo === g), chave = tipo + ':' + g, ab = abertos.has(chave);
       h += linha(g, lg, { cls: 'grp', chev: ab, g: chave, title: g + ' · clique no nome para abrir; num valor para ver os títulos' });
       if (ab) [...new Set(lg.map(x => x.cat))].sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true })).forEach(n => h += linha(n, lg.filter(x => x.cat === n), { cls: 'cat' })); });
@@ -206,7 +213,7 @@ function desenhar() {
   rola.scrollLeft = sl; rola.scrollTop = st;
 
   // Avisos e indicadores (todos rastreáveis)
-  const semInicial = sel.filter(k => !k.saldo_inicial_em), venc = MV.filter(x => !x.real && x.venc < hoje);
+  const semInicial = sel.filter(k => !k.saldo_inicial_em), venc = MV.filter(x => !x.real && x.vu < hoje);
   const vPag = venc.filter(x => x.tipo === 'saida'), vRec = venc.filter(x => x.tipo === 'entrada');
   $('aviso').innerHTML = (!FIN.contas().filter(k => k.ativo).length ? '<div class="aviso perigo">Nenhuma conta bancária cadastrada. Cadastre em Cadastros › Contas bancárias, com o saldo inicial e a data.</div>'
     : semInicial.length ? `<div class="aviso">Sem saldo inicial: ${semInicial.map(k => `<b>${esc(k.apelido)}</b>`).join(', ')}. Preencha o saldo e a data (Cadastros › Contas bancárias) para o saldo bater com o banco.</div>` : '')
@@ -235,7 +242,7 @@ function compor(k) {
   const val = x => r.comSinal ? sinal(x) : x.valor;
   const somaT = FIN.centavos(ls.reduce((a, x) => a + val(x), 0)), somaB = FIN.centavos((r.base || []).reduce((a, x) => a + x.valor, 0));
   const naCelula = r.valor != null ? r.valor : FIN.centavos(somaB + somaT), dif = FIN.centavos(naCelula - somaB - somaT);
-  const sit = x => x.real ? `<span class="etiqueta completa">${x.tipo === 'entrada' ? 'recebido' : 'pago'}</span>` : x.venc < hoje ? '<span class="etiqueta perigo">vencido em aberto</span>' : '<span class="etiqueta pendente">em aberto</span>';
+  const sit = x => x.real ? `<span class="etiqueta completa">${x.tipo === 'entrada' ? 'recebido' : 'pago'}</span>` : x.vu < hoje ? '<span class="etiqueta perigo">vencido em aberto</span>' : '<span class="etiqueta pendente">em aberto</span>';
   janela(r.t, `<div class="form-nota" style="margin-top:0"><b>${numero(ls.length)}</b> título(s) · <b>${reais(somaT)}</b>${r.base ? ` · saldo inicial ${reais(somaB)}` : ''} · valor na célula <b>${reais(naCelula)}</b>${Math.abs(dif) > 0.004 ? ` · <b class="desce">diferença ${reais(dif)}</b>` : ''}</div>
     <div class="rolagem" style="max-height:60vh"><table class="tabela composicao"><thead><tr><th>Data no fluxo</th><th>Situação</th><th>Vencimento</th><th>Título</th><th>Documento</th><th>Categoria</th><th>Unidade</th><th class="num">Valor</th></tr></thead><tbody>
     ${(r.base || []).map(x => `<tr><td></td><td></td><td></td><td><b>${esc(x.nome)}</b></td><td></td><td></td><td></td><td class="num"><b>${reais(x.valor)}</b></td></tr>`).join('')}
