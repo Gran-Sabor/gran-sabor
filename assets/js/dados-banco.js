@@ -48,7 +48,7 @@ const TABELAS_PRAZOS = ['ferias', 'contratos_experiencia'];
 window.dadosBanco = (() => {
   const listas = {}, estado = {}, ouvintes = [];
   const canceladas = {};   // linhas canceladas (nada se exclui): fora das contas, só na tela Cancelados
-  let canal = null, conectado = false;
+  let canal = null, conectado = null;   // null = ainda não sabe: o primeiro erro também acende a faixa vermelha
   const POR_VEZ = 1000;   // o Supabase devolve no máximo 1.000 linhas por pedido
 
   // Lê em páginas de 1.000; depois da primeira (que diz o total), pede até 4 páginas ao mesmo tempo
@@ -115,7 +115,7 @@ window.dadosBanco = (() => {
   // Primeira vez que uma tela pede a tabela: lê do banco e passa a escutar
   async function garantir(...tabelas) {
     ligarAoVivo();
-    await Promise.all(tabelas.map(t => estado[t]?.carregado ? null : recarregar(t)));
+    await Promise.all(tabelas.map(t => estado[t]?.carregado ? null : (estado[t]?.lendo || recarregar(t))));   // já lendo: espera a mesma leitura
     return tabelas.map(t => listas[t]);
   }
 
@@ -138,7 +138,8 @@ window.dadosBanco = (() => {
   // a casca confere as versões (consulta pequena); se o Realtime caiu, nada fica velho por mais de 10 s.
   const pendentes = new Set(), versoes = {}, extras = {}, ouvintesConexao = [];
   let relogio = null, jaConectou = false;
-  const conhecida = t => estado[t]?.carregado || extras[t];
+  // tabela ainda sendo lida também conta: o aviso que chega no meio da primeira leitura não se perde
+  const conhecida = t => estado[t]?.carregado || estado[t]?.lendo || extras[t];
   function agendar(t) {
     if (!conhecida(t)) return;
     pendentes.add(t); clearTimeout(relogio);

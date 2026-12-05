@@ -102,6 +102,8 @@ async function conferirAcessos() {
     dadosBanco.gravou('colaboradores').catch(() => {});
   }
   avisoSemPerfil();
+  // perdeu uma tela: tira do sino na hora o que vinha dela (sem esperar a próxima gravação)
+  Object.keys(alertasDe).forEach(k => { if (Array.isArray(alertasDe[k])) alertasDe[k] = alertasDe[k].filter(a => !a.tela || window.telaLiberada(a.tela)); });
   carregarAlertas();
 }
 

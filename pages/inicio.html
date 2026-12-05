@@ -55,16 +55,19 @@
   </div>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="../assets/js/config.js?v=2"></script>
+<script src="../assets/js/banco.js?v=1"></script>
 <script src="../assets/js/menu.js?v=29"></script>
 <script src="../assets/js/icones.js?v=2"></script>
-<script src="../assets/js/tela.js?v=7"></script>
+<script src="../assets/js/tela.js?v=8"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/vendas.js?v=7"></script>
-<script src="../assets/js/folha.js?v=9"></script>
+<script src="../assets/js/folha.js?v=10"></script>
 <script src="../assets/js/escala.js?v=6"></script>
 <script src="../assets/js/prazos-rh.js?v=6"></script>
 <script src="../assets/js/aprovacao.js?v=1"></script>
-<script src="../assets/js/pendencias.js?v=3"></script>
+<script src="../assets/js/pendencias.js?v=4"></script>
 <script>
 /* Tudo calculado na hora a partir das vendas do PDV, do estoque e das contas (dados de exemplo
    até o banco ser ligado). Mudou em outra aba, o Início se redesenha sozinho. */
@@ -160,7 +163,10 @@ function desenharCaixas(un) {
 
 // Contas a pagar dos próximos 7 dias (e vencidas). Com o banco: as contas REAIS (revisão 4.15), não as de exemplo.
 const bancoFin = () => { try { const d = casca().dadosBanco; return d && FOLHA.real() ? d : null; } catch { return null; } };
+// Só quem abre Contas a pagar vê nomes e valores das contas (caixa e gerente não veem salário, férias, rescisão)
+const podePagar = () => { try { return (casca().telaLiberada || (() => true))('pagar'); } catch { return true; } };
 const pagar7 = () => {
+  if (!podePagar()) return [];
   const d = bancoFin(), ate = diasDaqui(7);
   // conta rateada entre as lojas: guarda as partes; cada loja vê só a sua parte (em "todas", o valor cheio)
   const cod = id => (d.lista('unidades').find(u => u.id === id) || {}).codigo || '';
@@ -196,7 +202,7 @@ function desenhar(un) {
     ['Kg vendidos', numero(kg, 1) + ' kg', kgF ? `CMV do kg servido ${reais(kgFicha.reduce((a, l) => a + l.cmvKg * l.kg, 0) / kgF)}` : (kg ? 'CMV do kg: sem ficha técnica' : 'CMV do kg servido —')],
     ['Clientes atendidos', numero(cli), `ticket médio ${reais(cli ? fat / cli : 0)}`],
     ['CMV', cmv == null ? (fat ? 'sem ficha' : '—') : pct(cmv), cmv == null ? (fat ? 'nenhum produto vendido tem ficha técnica' : `meta ${pct(metaCmv())}`) : `meta ${pct(metaCmv())} · ${cmv <= metaCmv() ? '<span class="sobe">dentro</span>' : '<span class="desce">acima</span>'}${semFicha > 0.005 ? ` · ${reais(semFicha)} sem ficha` : ''}`],
-    ['A pagar até hoje', reais(pagarHoje), `${PAGAR.filter(p => p.vencimento <= hoje).length} conta(s) · ${un === 'todas' ? 'todas as unidades' : nomeUnidade(un)}`]
+    ...(podePagar() ? [['A pagar até hoje', reais(pagarHoje), `${PAGAR.filter(p => p.vencimento <= hoje).length} conta(s) · ${un === 'todas' ? 'todas as unidades' : nomeUnidade(un)}`]] : [])
   ].map(([t, v, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${v}</div><div class="kpi-ctx">${c}</div></div>`).join('')
   : `<div class="kpi"><div class="kpi-tit">${esc(u.nome)}</div><div class="kpi-valor">Sem vendas ao público</div>
      <div class="kpi-ctx">Aqui entram estoque, transferências para as lojas e despesas da unidade.</div></div>
@@ -231,7 +237,7 @@ function desenhar(un) {
     <div><b style="font-weight:600">${esc(a.t)}</b><small>${esc(a.s)}</small></div></a>`).join('');
 
   $('pagar').innerHTML = PAGAR.slice(0, 6).map(p => `<div class="lista-linha"><div>${esc(p.favorecido)}<small>${esc(nomeUnidade(p.unidade))}${p.parteRateio ? ' · parte do rateio' : ''} · ${p.vencimento < hoje ? '<b class="desce">vencida ' + dataBR(p.vencimento + 'T12:00') + '</b>' : p.vencimento === hoje ? '<b class="desce">vence hoje</b>' : dataBR(p.vencimento + 'T12:00')}</small></div><span class="dir">${reais(p.valor)}</span></div>`).join('')
-    + (PAGAR.length > 6 ? `<div class="lista-linha"><small>e mais ${PAGAR.length - 6} conta(s) · ${reais(somar(PAGAR.slice(6), 'valor'))}</small></div>` : '') || '<div class="vazio">Nada a pagar nos próximos 7 dias.</div>';
+    + (PAGAR.length > 6 ? `<div class="lista-linha"><small>e mais ${PAGAR.length - 6} conta(s) · ${reais(somar(PAGAR.slice(6), 'valor'))}</small></div>` : '') || `<div class="vazio">${podePagar() ? 'Nada a pagar nos próximos 7 dias.' : 'Contas a pagar: só para quem abre a tela.'}</div>`;
 
   const consPJ = CONSUMOS_PJ.filter(k => un === 'todas' || k.unidade === un), fechPJ = FECHAMENTOS_PJ.filter(f => (un === 'todas' || f.unidade === un) && f.etapa === 'boleto');
   const PJ = [

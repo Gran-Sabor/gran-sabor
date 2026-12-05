@@ -44,10 +44,10 @@
 <script src="../assets/js/banco.js?v=1"></script>
 <script src="../assets/js/menu.js?v=29"></script>
 <script src="../assets/js/icones.js?v=2"></script>
-<script src="../assets/js/tela.js?v=7"></script>
+<script src="../assets/js/tela.js?v=8"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/cadastro.js?v=13"></script>
-<script src="../assets/js/financeiro.js?v=6"></script>
+<script src="../assets/js/financeiro.js?v=7"></script>
 <script src="../assets/js/historico.js?v=2"></script>
 <script src="../assets/js/receber-planilha.js?v=1"></script>
 <script>
@@ -240,7 +240,8 @@ function desenharRec() {
     ['Média por dia', reais(s(rec, 'recebido') / dias), 'recebido ÷ dias com recebimento'],
     ['Vendido no período', comVenda.length ? reais(s(comVenda, 'vendido')) : '<span class="sub">não informado</span>', comVenda.length ? `diferença ${reais(s(comVenda, 'vendido') - s(comVenda, 'recebido'))}` : 'o fluxo de caixa traz só o recebido'],
     ['A receber', reais(s(abertos, 'valor')), `${numero(abertos.length)} em aberto`],
-    ['Conciliado no extrato', `${numero(rec.filter(r => conc.has(r.id)).length)} de ${numero(rec.length)}`, 'ligado a uma linha do extrato']
+    // o histórico até 30/11 (sem conta bancária) não passa pelo extrato: fica fora desta conta
+    (() => { const comBanco = rec.filter(r => r.conta); return ['Conciliado no extrato', `${numero(comBanco.filter(r => conc.has(r.id)).length)} de ${numero(comBanco.length)}`, 'ligado a uma linha do extrato (só o que entrou numa conta bancária)']; })()
   ].map(([t, x, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${x}</div><div class="kpi-ctx">${c}</div></div>`).join('');
   $('contagemRec').textContent = `${numero(v.length)} lançamento(s) · ${reais(s(rec, 'recebido') + s(abertos, 'valor'))}`;
   const vazio = lendo ? 'Lendo o banco…' : !FIN.L('contas_receber').length ? 'Nada no banco ainda. Clique em <b>+ Nova conta a receber</b>.' : 'Nada com esses filtros (o período começa no mês atual).';
@@ -280,7 +281,8 @@ function editarRec(r) {
       <label class="${REAL && !r.recebidoEm ? 'c8' : 'c12'}">Observação<input name="obs" class="campo" maxlength="200" value="${esc(r.obs)}"></label>
     </div><div class="form-nota">${doTitulo ? 'Este lançamento vem de um título (PDV ou convênio): receba ou estorne pela aba Títulos a receber / Faturamento PJ. ' : ''}${r.origem === 'fluxo' ? 'Veio do fluxo de caixa: o valor recebido é o da planilha. ' : ''}A diferença entre vendido e recebido (taxa de cartão, vale, fiado) aparece nos indicadores.</div>
     ${!r.recebidoEm && r.origem === 'tela' ? `<div class="form-nota">Lançada à mão: <button type="button" class="btn btn-mini" id="btEditarRec">Editar ou cancelar</button></div>` : ''}
-    ${r.recebidoEm && !doTitulo ? `<div class="form-nota">Recebido por engano? <button type="button" class="btn btn-mini" id="btEstornarRec">Estornar recebimento</button></div>` : ''}`,
+    ${r.recebidoEm && !doTitulo && /^hist\|/.test(r.chave || '') ? '<div class="form-nota">Histórico até 30/11 (planilha): não se estorna. Para corrigir, cancele o histórico da loja no Fluxo de caixa e importe de novo.</div>' : ''}
+    ${r.recebidoEm && !doTitulo && !/^hist\|/.test(r.chave || '') ? `<div class="form-nota">Recebido por engano? <button type="button" class="btn btn-mini" id="btEstornarRec">Estornar recebimento</button></div>` : ''}`,
   r.recebidoEm ? 'Salvar' : 'Receber', async f => {
     const t = f.vendido.value.trim(), vendido = t === '' ? null : FIN.centavos(FIN.num(t));
     if (t !== '' && !(vendido >= 0)) return 'Valor vendido inválido.';

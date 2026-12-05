@@ -37,11 +37,11 @@
 <script src="../assets/js/banco.js?v=1"></script>
 <script src="../assets/js/menu.js?v=29"></script>
 <script src="../assets/js/icones.js?v=2"></script>
-<script src="../assets/js/tela.js?v=7"></script>
+<script src="../assets/js/tela.js?v=8"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/vendas.js?v=7"></script>
 <script src="../assets/js/cadastro.js?v=13"></script>
-<script src="../assets/js/financeiro.js?v=6"></script>
+<script src="../assets/js/financeiro.js?v=7"></script>
 <script>
 /* CMV (grupo 6.1). Vendas somadas no banco (vendas_resumo: ano inteiro, não só 40 dias) ou, sem banco, as vendas de exemplo.
    Custo: o gravado em cada item na venda (6.5). Ao vivo: venda, ficha, insumo, produto ou parâmetro alterado refaz a tela. */
@@ -54,7 +54,8 @@ let res = [], chave = '', erro = '', ultimo = [];
 async function ler() {
   chave = filtro.de + filtro.ate;
   if (!REAL) { res = VENDA.resumo(VENDAS.filter(v => (!filtro.de || v.data >= filtro.de) && (!filtro.ate || v.data <= filtro.ate))); return; }
-  const { data, error } = await db.rpc('vendas_resumo', { de: filtro.de || '2000-01-01', ate: filtro.ate || hojeISO() });
+  const k = chave, { data, error } = await db.rpc('vendas_resumo', { de: filtro.de || '2000-01-01', ate: filtro.ate || hojeISO() });
+  if (k !== filtro.de + filtro.ate) return;   // resposta de um período antigo: descarta
   erro = error ? error.message : ''; res = data || [];
 }
 // Compras de mercadoria (linha "Custos · Mercadoria") pela competência, nos meses do período. Conta rateada: só a parte
@@ -71,6 +72,20 @@ function compras() {
       if ((k?.dre === 'Custos · Mercadoria' || String(k?.codigo || '').startsWith('3.')) && no(un, UNIDADE_EMPRESA[un]))
         r.push({ valor: p.valor, cat: k, un, nome: c.favorecido || '', doc: c.documento || '', data: c.vencimento, comp: c.competencia, origem: c.origem, pago: !!c.pago_em, rateada: !!(c.rateio && c.rateio.length) }); }); });
   return r;
+}
+// Faturamento sem PDV (histórico até 30/11 e planilha de dezembro): "Vendas brutas" em contas a receber, pela competência,
+// só no mês/unidade em que o PDV não tem venda (mesma regra do Resultado: não soma duas vezes). Recebível do cartão/convênio fica fora.
+function receitaSemPDV() {
+  if (!REAL) return 0;
+  const de = (filtro.de || '0000-00').slice(0, 7), ate = (filtro.ate || '9999-99').slice(0, 7);
+  const cats = new Map(cb().lista('categorias_financeiras').map(c => [c.id, c])), uns = new Map(cb().lista('unidades').map(u => [u.id, u.codigo]));
+  const comVenda = new Set(res.filter(r => r.tipo !== 'cortesia').map(r => String(r.mes).slice(0, 7) + '|' + r.unidade));
+  return cb().lista('contas_receber').reduce((a, c) => {
+    const m = (c.competencia || c.vencimento || '').slice(0, 7), un = uns.get(c.unidade_id), k = cats.get(c.categoria_id);
+    if (m < de || m > ate || k?.dre !== 'Vendas brutas' || /^(titulo|pj)\|/.test(c.chave_importacao || '') || c.origem === 'pdv' || c.origem === 'pj') return a;
+    if (comVenda.has(m + '|' + un) || !noFiltro(filtro, { empresa: UNIDADE_EMPRESA[un], unidade: un })) return a;
+    return a + Number(c.recebido_em && c.valor_recebido != null ? c.valor_recebido : c.valor);
+  }, 0);
 }
 const ORIGEM_R = { tela: 'lançada à mão', xml: 'nota de entrada (XML)', fluxo: 'histórico da planilha (até 30/11)', folha: 'folha', freela: 'freelancer', pdv: 'PDV', pj: 'convênio PJ' };
 // Rastreio do "CMV pelas compras": cada conta (ou parte do rateio) que forma o número
@@ -102,12 +117,13 @@ function desenhar() {
   const semFicha = ls.filter(x => x.semFicha > 0.005), cmv = base > 0.005 ? custo / base * 100 : null;
   const kg = ls.filter(x => x.p.un === 'kg' && x.valorCusto > 0.005), kgQ = kg.reduce((a, x) => a + x.qtd * (x.valorCusto / x.valor), 0);
   const comp = compras().reduce((a, x) => a + x.valor, 0), meta = metaCMVPadrao();
+  const fatTotal = linhas.filter(r => r.tipo !== 'cortesia').reduce((a, r) => a + Number(r.valor), 0) + receitaSemPDV();
   $('kpis').innerHTML = [
     ['Vendido', reais(fat), `${numero(ls.filter(x => x.p.un === 'kg').reduce((a, x) => a + x.qtd, 0), 1)} kg · ${numero(ls.filter(x => x.p.un !== 'kg').reduce((a, x) => a + x.qtd, 0))} un`],
     ['CMV pelas fichas', cmv == null ? (fat ? 'sem ficha' : '—') : `<span class="${cmv > meta ? 'desce' : ''}">${pct(cmv)}</span>`, cmv == null ? 'nenhum produto vendido tem ficha' : `meta padrão ${pct(meta)} · custo ${reais(custo)}`],
     ['Sem ficha técnica', reais(semFicha.reduce((a, x) => a + x.semFicha, 0)), `${semFicha.length} produto(s) fora do CMV`],
     ['Custo do kg servido', kgQ > 0.0005 ? reais(kg.reduce((a, x) => a + x.custo, 0) / kgQ) : '—', 'só produtos por kg com ficha'],
-    ['CMV pelas compras', fat > 0.005 ? pct(comp / fat * 100) : '—', `<a href="#" id="verCompras" title="Ver as contas que formam este número">compras ${reais(comp)}</a> · cortesias ${reais(cortCusto)} de custo`]
+    ['CMV pelas compras', fatTotal > 0.005 ? pct(comp / fatTotal * 100) : '—', `<a href="#" id="verCompras" title="Ver as contas que formam este número">compras ${reais(comp)}</a> ÷ vendas ${reais(fatTotal)} (meses inteiros${REAL ? '; sem PDV, o recebido lançado' : ''}) · cortesias ${reais(cortCusto)} de custo`]
   ].map(([t, v, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${v}</div><div class="kpi-ctx">${c}</div></div>`).join('');
   $('aviso').innerHTML = erro ? `<div class="aviso perigo">Não foi possível somar as vendas no banco: ${esc(erro)}. ${/vendas_resumo/.test(erro) ? 'O pacote do grupo 6 ainda não entrou no banco.' : ''}</div>` : '';
   $('conta').textContent = `${ls.length} produto(s)`;
@@ -125,8 +141,8 @@ function desenhar() {
 $('kpis').addEventListener('click', e => { if (e.target.closest('#verCompras')) { e.preventDefault(); rastrearCompras(); } });
 $('btnCsv').onclick = () => exportarCSV('cmv', ['Grupo', 'Produto', 'Qtd', 'Unidade', 'Vendido', 'Custo', 'CMV %', 'Meta %'],
   ultimo.map(x => [x.p.grupo, x.p.nome, numero(x.qtd, 3), x.p.un, numero(x.valor, 2), x.valorCusto > 0.005 ? numero(x.custo, 2) : '', x.valorCusto > 0.005 ? numero(x.custo / x.valorCusto * 100, 1) : 'sem ficha', numero(META_CMV[x.p.grupo], 1)]));
-(async () => { if (REAL) await cb().garantir('categorias_financeiras', 'unidades', 'contas_pagar', 'parametros').catch(e => { erro = e.message; }); await ler(); desenhar(); })();
-vigiarDados(['vendas', 'produtos', 'produto_composicao', 'fichas', 'insumos', 'contas_pagar', 'categorias_financeiras', 'parametros'], () => ler().then(desenhar));
+(async () => { if (REAL) await cb().garantir('categorias_financeiras', 'unidades', 'contas_pagar', 'contas_receber', 'parametros').catch(e => { erro = e.message; }); await ler(); desenhar(); })();
+vigiarDados(['vendas', 'produtos', 'produto_composicao', 'fichas', 'insumos', 'contas_pagar', 'contas_receber', 'categorias_financeiras', 'unidades', 'parametros'], () => ler().then(desenhar));
 </script>
 </body>
 </html>

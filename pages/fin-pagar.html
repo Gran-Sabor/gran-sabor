@@ -37,10 +37,10 @@
 <script src="../assets/js/banco.js?v=1"></script>
 <script src="../assets/js/menu.js?v=29"></script>
 <script src="../assets/js/icones.js?v=2"></script>
-<script src="../assets/js/tela.js?v=7"></script>
+<script src="../assets/js/tela.js?v=8"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/cadastro.js?v=13"></script>
-<script src="../assets/js/financeiro.js?v=6"></script>
+<script src="../assets/js/financeiro.js?v=7"></script>
 <script>
 /* Contas a pagar. Com o banco: lista da tabela contas_pagar (a mesma para todas as abas, ao vivo).
    Sem o banco: dados de exemplo. A tela nunca guarda cópia: a lista é refeita da origem a cada desenho. */
@@ -203,6 +203,9 @@ const botaoHist = c => REAL && c.id && podeVerAuditoria() ? `<div style="text-al
 document.addEventListener('click', e => { const b = e.target.closest('[data-hist]'); if (b) verHistorico('contas_pagar', b.dataset.hist, 'Conta a pagar'); });
 function verPaga(c) {
   const conc = conciliadas().has(c.id), est = REAL ? FIN.L('estornos_baixa').filter(x => x.conta_id === c.id) : [];
+  // Histórico até 30/11 (planilha, sem conta) e juros/taxa (acompanham a conta principal) não se estornam aqui
+  const semEstorno = (c.origem === 'fluxo' && !c.conta) ? 'Lançamento do histórico até 30/11 (planilha): não se estorna. Para corrigir, cancele o histórico da loja no Fluxo de caixa e importe de novo.'
+    : /\|(juros|taxa)$/.test(c.chave || '') ? 'Juros e taxa acompanham a conta principal: estorne a conta (ou o título) de origem.' : '';
   janela(`Paga · ${c.favorecido || nomeCat(c.categoria)}`, `${botaoHist(c)}
     <div class="form-grade">
       <label class="c4">Pago em<span class="valor-fixo">${dataBR(c.pagoEm + 'T12:00')}</span></label>
@@ -212,14 +215,14 @@ function verPaga(c) {
       <label class="c6">Origem<span class="valor-fixo">${esc(ORIGEM[c.origem] || 'lançada à mão')}<small>${esc(c.documento || '')}</small></span></label>
     </div>
     ${est.length ? `<div class="form-nota">Já estornada ${est.length}×: ${est.map(x => `${dataBR(x.criado_em)} · ${esc(x.motivo)}`).join(' · ')}</div>` : ''}
-    ${conc ? '<div class="aviso">Este pagamento está conciliado com o extrato. Para estornar, desfaça antes a conciliação (Financeiro › Conciliação bancária).</div>'
+    ${semEstorno ? `<div class="form-nota">${esc(semEstorno)}</div>` : conc ? '<div class="aviso">Este pagamento está conciliado com o extrato. Para estornar, desfaça antes a conciliação (Financeiro › Conciliação bancária).</div>'
       : `<h3 class="sub-tit">Estornar o pagamento</h3><div class="form-nota">A conta volta para "em aberto" (juros lançados junto são cancelados). Fica no histórico com quem estornou e o motivo.</div>
       <label>Motivo<input name="motivo" class="campo" maxlength="300" placeholder="Ex.: pago pela conta errada"></label>`}`,
-    conc ? 'Fechar' : 'Estornar pagamento', async f => {
-      if (conc) return;
+    conc || semEstorno ? 'Fechar' : 'Estornar pagamento', async f => {
+      if (conc || semEstorno) return;
       const motivo = f.motivo.value.trim(); if (motivo.length < 5) return 'Escreva o motivo do estorno (pelo menos 5 letras). Para só fechar, use o X.';
       if (!REAL) { Object.assign(c, { pagoEm: null, valorPago: null, juros: 0, desconto: 0 }); desenhar(); avisarMudanca('contas_pagar'); return; }
-      const { error } = await db.rpc('estornar_pagamento', { p_id: c.id, p_motivo: motivo });
+      const { error } = await db.rpc('estornar_pagamento', { p_id: c.id, p_motivo: motivo, p_atualizado_em: c.atualizado_em });
       await FIN.gravou('contas_pagar', 'estornos_baixa'); desenhar();
       if (error) return error.message;
       aviso('Pagamento estornado: a conta voltou para em aberto.');
@@ -233,7 +236,8 @@ function nova(c) {
   c = c || { unidade: unPadrao, vencimento: diasDaqui(7), categoria: REAL ? '' : '3.03' };
   const cats = REAL ? FIN.categorias().filter(k => k.tipo === 'despesa' && (k.ativo || k.id === c.categoria)).sort((a, b) => a.codigo.localeCompare(b.codigo, 'pt-BR', { numeric: true }))
     : CATEGORIAS.filter(k => k.tipo === 'despesa');
-  const uns = REAL ? FIN.unidades().filter(u => u.ativo !== false).map(u => ({ id: u.codigo, nome: u.nome })) : UNIDADES.filter(u => u.id !== 'todas');
+  // unidade inativa da conta continua na lista (senão o seletor abre em outra e a conta troca de unidade sozinha)
+  const uns = REAL ? FIN.unidades().filter(u => u.ativo !== false || u.codigo === c.unidade).map(u => ({ id: u.codigo, nome: u.nome })) : UNIDADES.filter(u => u.id !== 'todas');
   // Conta gerada por outra tela (folha, XML, freelancer…): valor, unidade e categoria só mudam na origem
   const trava = ed && c.origem && c.origem !== 'tela' && c.origem !== 'fluxo';
   // Série (lançada junto, "parcelada" ou "repete"): mostra a posição e deixa cancelar as próximas em aberto
@@ -252,7 +256,7 @@ function nova(c) {
       ${REAL ? '' : '<label class="c4" data-simples>Centro de custo<select name="centro" class="campo"></select></label>'}
       <label class="${REAL ? 'c8' : 'c4'}" data-simples>Categoria *<select name="categoria" class="campo">${REAL ? '<option value="">Escolha a categoria…</option>' : ''}${cats.map(k => `<option value="${k.id}"${k.id === c.categoria ? ' selected' : ''}>${k.codigo} ${esc(REAL ? k.grupo + ' › ' + k.nome : k.nome)}</option>`).join('')}</select></label>
       <label class="c4">${ed ? 'Vencimento' : '1º vencimento'}<input name="vencimento" type="date" class="campo" value="${c.vencimento}"></label>
-      ${REAL ? `<label class="c4" title="Mês a que a despesa pertence na DRE (emissão). Já vem igual ao mês do vencimento e acompanha o vencimento; mude só quando a despesa for de outro mês.">Competência (emissão)<input name="competencia" type="month" class="campo" value="${(c.competencia || (c.vencimento || '')).slice(0, 7)}"></label>` : ''}
+      ${REAL ? `<label class="c4" title="Mês a que a despesa pertence na DRE (emissão). Já vem igual ao mês do vencimento e acompanha o vencimento; mude só quando a despesa for de outro mês.">Competência (emissão)<input name="competencia" type="month" class="campo"${trava ? ' disabled title="Vem da tela de origem"' : ''} value="${(c.competencia || (c.vencimento || '')).slice(0, 7)}"></label>` : ''}
       ${ed ? '' : `${FIN.camposRepeticao()}
       ${REAL ? `<label class="c4" data-so="parcelada">Competência das parcelas<select name="compModo" class="campo"><option value="venc">Mês de cada vencimento</option><option value="compra">Todas no mês da competência</option></select></label>` : ''}
       <div class="c12 form-nota" id="previa"></div>`}
@@ -329,7 +333,8 @@ function nova(c) {
         categoria_id: f.categoria.value, obs: f.obs.value.trim() };
       if (!trava) dados.rateio = paraBanco(partesDe(valor));
       // Competência (6.7): vazia = o banco usa o mês do vencimento (ou o da folha, férias, nota)
-      if (ed) dados.competencia = f.competencia.value ? f.competencia.value + '-01' : null;
+      // Conta gerada por outra tela (folha, férias, XML…): a competência é da origem e não acompanha o vencimento
+      if (ed && !trava) dados.competencia = f.competencia.value ? f.competencia.value + '-01' : null;
       if (ed) {
         const { data, error } = await db.from('contas_pagar').update({ ...dados, valor, vencimento: f.vencimento.value })
           .eq('id', c.id).eq('atualizado_em', foto.atualizado_em).is('pago_em', null).select('id');
@@ -348,7 +353,7 @@ function nova(c) {
     }, v => {
       const f = v.querySelector('form');
       // Competência acompanha o vencimento (mês igual) até a pessoa mudar a competência à mão
-      if (REAL) {
+      if (REAL && !trava) {
         const mes = () => (f.vencimento.value || '').slice(0, 7);
         let segue = !f.competencia.value || f.competencia.value === mes();
         f.competencia.addEventListener('input', () => { segue = !f.competencia.value || f.competencia.value === mes(); });
@@ -426,7 +431,7 @@ $('btnExportar').onclick = () => exportarCSV('contas-a-pagar', ['Vencimento', 'F
     return partesNoFiltro(c, c.valor).map((p, i) => [dataBR(c.vencimento + 'T12:00'), c.favorecido, c.documento + (c.rateio ? ' (rateio)' : ''), nomeCat(p.categoria), REAL ? grupoCat(p.categoria) : nomeCentro(c.centro),
       nomeEmpresa(UNIDADE_EMPRESA[p.unidade] || c.empresa), nomeUnidade(p.unidade), numero(p.valor, 2), situacao(c), c.pagoEm ? dataBR(c.pagoEm + 'T12:00') : '', pagas[i] ? numero(pagas[i].valor, 2) : '']); }));
 // Conta nova vinda do XML, baixa feita em outra aba ou por outra pessoa (banco ao vivo): a lista se atualiza sozinha
-vigiarDados(['contas_pagar', 'categorias', 'categorias_financeiras', 'contas_bancarias', 'unidades', 'centros', 'fornecedores', 'extrato_lancamentos', 'estornos_baixa'], desenhar);
+vigiarDados(['contas_pagar', 'colaboradores', 'categorias_financeiras', 'contas_bancarias', 'unidades', 'centros', 'fornecedores', 'extrato_lancamentos', 'estornos_baixa'], desenhar);
 ['fCat', 'fOrigem'].forEach(id => $(id).onchange = desenhar); $('fFav').oninput = desenhar;
 
 (async () => {

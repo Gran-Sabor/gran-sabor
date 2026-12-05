@@ -72,6 +72,7 @@ const FIN = (() => {
         valor: centavos(num(tag(b, 'TRNAMT'))), saldo: null, fitid: tag(b, 'FITID') };
     });
   }
+  const chaveTxt = s => normalizar(s).replace(/\s+/g, ' ').trim();
   function lerCSV(txt) {
     const sep = (txt.split('\n')[0].match(/;/g) || []).length >= (txt.split('\n')[0].match(/,/g) || []).length ? ';' : ',';
     const linhas = txt.replace(/^﻿/, '').split(/\r?\n/).filter(l => l.trim()).map(l => {

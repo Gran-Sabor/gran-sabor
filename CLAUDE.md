@@ -75,7 +75,8 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   conta paga/recebida não muda valor, data, conta nem categoria (só obs), e baixa nova exige conta bancária (menos origem `fluxo`).
   Títulos do PDV (`receber_outros`) e convênio PJ (`fechamentos_pj`, a partir do boleto) viram linhas de `contas_receber` pelo gatilho
   `titulo_para_receber` (chave `titulo|id` / `pj|id`; recebe-se e estorna-se NO TÍTULO, com `valorRecebido`, `conta`, `motivoEstorno`);
-  recebido a menos vira conta paga de taxa (`...|taxa`, 9.03/9.02/9.08). Conta gerada por outra tela (xml, folha, pdv, pj) não muda
+  recebido a menos vira conta paga de taxa (`...|taxa`, 9.03/9.02/9.08) SEM conta bancária (descontada na fonte: fora do saldo,
+  do fluxo e da Conciliação; entra no Resultado). Histórico `hist|`, juros `|juros` e taxa `|taxa` não se estornam sozinhos (função recusa). Conta gerada por outra tela (xml, folha, pdv, pj) não muda
   valor/unidade/categoria em Contas a pagar. Nova conta (a pagar em fin-pagar e a receber em fin-receber, "+ Nova conta a receber", categoria de receita obrigatória; parcelas pelo `FIN.plano`): única, parcelada (divide o valor) ou repete (valor cheio; documento com o mês 12/2026 ou a data); frequência todo mês, semanal ou quinzenal (dia da semana escolhido), termina depois de N vezes ou numa data (máx. 120; `FIN.camposRepeticao`/`ligarRepeticao`/`erroPlano`); mais de um vencimento = série, `chave_importacao` 'serie|id|n', e na conta da série "Cancelar também as próximas" (`FIN.serieAbertas`/`cancelarVarias`, cada uma com conferência);
   competência (emissão) já vem igual ao mês do vencimento, acompanha o vencimento e avança com cada parcela; só a parcelada pode ficar
   toda num mês ("Todas no mês da competência"). Rateio: `contas_pagar.rateio` jsonb [{unidade_id, categoria_id, valor}] (soma = valor; categoria/unidade da

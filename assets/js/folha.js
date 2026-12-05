@@ -231,8 +231,10 @@ const FOLHA = (() => {
     if (real()) { const x = cb().lista('contas_pagar').find(y => y.id === id);
       if (!x) return null; const un = (cb().lista('unidades').find(u => u.id === x.unidade_id) || {}).codigo;
       // conta rateada: unidade_id = a maior parte; a unidade da folha que gerou a conta fica na chave (folha:comp:unidade:tipo)
-      const daChave = /^folha:[^:]+:([^:]+):/.exec(x.chave_importacao || '');
-      return { id, valor: Number(x.valor), pagoEm: x.pago_em, documento: x.documento, unidade: un, unidadeFolha: daChave ? daChave[1] : un, empresa: UNIDADE_EMPRESA[un], atualizado_em: x.atualizado_em }; }
+      // o tipo (salario, inss, fgts, irrf) e se é acerto também vêm da chave: o Documento pode ser editado em Contas a pagar
+      const daChave = /^folha:[^:]+:([^:]+):([a-z]+)(.*)$/.exec(x.chave_importacao || '');
+      return { id, valor: Number(x.valor), pagoEm: x.pago_em, documento: x.documento, unidade: un, unidadeFolha: daChave ? daChave[1] : un, empresa: UNIDADE_EMPRESA[un],
+        tipoFolha: daChave ? daChave[2] : null, acerto: daChave ? /acerto/.test(daChave[3]) : /acerto/.test(x.documento || ''), chave: x.chave_importacao, atualizado_em: x.atualizado_em }; }
     const x = CONTAS_PAGAR.find(y => y.id === id); return x ? { ...x, unidadeFolha: x.unidade } : null;
   }
   /* Adiantamento pago = o registro diz que foi pago OU a conta dele foi paga no contas a pagar (uma fonte só) */
@@ -341,7 +343,9 @@ const FOLHA = (() => {
     const x = conta(id); if (!x) return 'A conta a pagar não existe mais.';
     if (x.pagoEm) return 'A conta já foi paga: a diferença vira acerto.';
     if (!real()) { CONTAS_PAGAR.find(c => c.id === id).valor = r2(valor); return ''; }
-    const { data, error } = await banco().from('contas_pagar').update({ valor: r2(valor) }).eq('id', id).is('pago_em', null).eq('atualizado_em', x.atualizado_em).select('id');
+    // valor novo zero (a pessoa saiu da folha, o imposto zerou): a conta é cancelada (o banco não aceita conta de R$ 0)
+    const mud = r2(valor) > 0 ? { valor: r2(valor) } : { cancelado_em: new Date().toISOString(), motivo_cancelamento: 'Ajuste na tela de origem: o valor zerou' };
+    const { data, error } = await banco().from('contas_pagar').update(mud).eq('id', id).is('pago_em', null).eq('atualizado_em', x.atualizado_em).select('id');
     await cb().gravou('contas_pagar');
     if (error) return 'Não foi possível ajustar a conta: ' + error.message;
     return data.length ? '' : 'A conta a pagar mudou em outra tela (ou foi paga). Nada foi gravado: confira.';
@@ -358,9 +362,11 @@ const FOLHA = (() => {
     const avos = avos13(c, ano), total = r2(c.salario / 12 * avos);
     // 1ª parcela já gerada vale pelo VALOR GRAVADO (5.2): aumento depois não muda o que foi pago
     const p1 = typeof PAGAMENTOS_13 !== 'undefined' ? PAGAMENTOS_13.find(x => x.colab === c.id && x.ano === ano && x.parcela === 1) : null;
-    const primeira = p1 ? r2(p1.valor) : r2(total / 2);
+    // 1ª parcela já gerada para os outros e não para esta pessoa (entrou depois): ela não recebeu a 1ª, então a 2ª paga tudo
+    const loteGerado = !p1 && typeof PAGAMENTOS_13 !== 'undefined' && PAGAMENTOS_13.some(x => x.ano === ano && x.parcela === 1);
+    const primeira = p1 ? r2(p1.valor) : loteGerado ? 0 : r2(total / 2);
     const vInss = inss(total), vIr = irrf(total, vInss, c.dependentes, false);   // 13º: tributação exclusiva, sem a redução mensal
-    return { avos, total, primeira, primeiraGravada: !!p1, inss: vInss, irrf: vIr, segunda: r2(total - primeira - vInss - vIr) };
+    return { avos, total, primeira, primeiraGravada: !!p1, semPrimeira: loteGerado, inss: vInss, irrf: vIr, segunda: r2(total - primeira - vInss - vIr) };
   }
 
   /* Férias */
