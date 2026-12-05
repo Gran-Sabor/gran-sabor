@@ -219,7 +219,9 @@ function desenhar() {
     ['Pessoal', reais(pess), vb > 0.005 ? pct(pess / vb * 100) + ' das vendas' : '—']
   ].map(([t, v, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${v}</div><div class="kpi-ctx">${c}</div></div>`).join('');
   const totRat = rateado.reduce((a, x) => a + x.valor, 0);
-  $('conta').textContent = `${ls.length} lançamento(s) somados`;
+  // conta rateada entra uma vez por parte; o número mostra os títulos (cada parte aponta para o mesmo título)
+  const titulos = new Set(ls.map(x => x.orig || x)).size;
+  $('conta').textContent = `${titulos} lançamento(s) somados`;
   $('aviso').innerHTML = erro ? `<div class="aviso perigo">Não foi possível somar as vendas no banco: ${esc(erro)}. ${/vendas_resumo/.test(erro) ? 'O pacote do grupo 6 ainda não entrou no banco.' : ''}</div>` : '';
   $('subtit').textContent = 'Linha da DRE › grupo › categoria, por unidade · ' + (regime() === 'caixa' ? 'por caixa (mês do pagamento)' : 'pela competência');
   $('nota').innerHTML = `${regime() === 'caixa' ? 'Por caixa: só o que foi pago ou recebido, no mês do pagamento, pelo valor pago (juros entram na categoria Juros bancários). Vendas do PDV pelo mês da venda.' : 'Despesas pela competência (o mês a que pertencem, não o do pagamento).'} Conta rateada entra em cada categoria e unidade pela sua parte. Vendas: PDV, com a categoria gravada em cada item no momento da venda; recebíveis de cartão e convênio não somam de novo.
