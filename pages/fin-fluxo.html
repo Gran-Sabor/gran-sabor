@@ -215,9 +215,11 @@ function desenhar() {
   // Avisos e indicadores (todos rastreáveis)
   const semInicial = sel.filter(k => !k.saldo_inicial_em), venc = MV.filter(x => !x.real && x.vu < hoje);
   const vPag = venc.filter(x => x.tipo === 'saida'), vRec = venc.filter(x => x.tipo === 'entrada');
+  // Conta rateada vira uma linha por parte: conta-se o TÍTULO uma vez só (o valor já soma as partes)
+  const qtd = l => new Set(l.map(x => x.tabela + x.id)).size;
   $('aviso').innerHTML = (!FIN.contas().filter(k => k.ativo).length ? '<div class="aviso perigo">Nenhuma conta bancária cadastrada. Cadastre em Cadastros › Contas bancárias, com o saldo inicial e a data.</div>'
     : semInicial.length ? `<div class="aviso">Sem saldo inicial: ${semInicial.map(k => `<b>${esc(k.apelido)}</b>`).join(', ')}. Preencha o saldo e a data (Cadastros › Contas bancárias) para o saldo bater com o banco.</div>` : '')
-    + (venc.length ? `<div class="aviso perigo">Contas vencidas sem liquidação: ${vPag.length ? `<b>${vPag.length}</b> a pagar (${reais(soma(vPag))})` : ''}${vPag.length && vRec.length ? ' e ' : ''}${vRec.length ? `<b>${vRec.length}</b> a receber (${reais(soma(vRec))})` : ''}.
+    + (venc.length ? `<div class="aviso perigo">Contas vencidas sem liquidação: ${vPag.length ? `<b>${qtd(vPag)}</b> a pagar (${reais(soma(vPag))})` : ''}${vPag.length && vRec.length ? ' e ' : ''}${vRec.length ? `<b>${qtd(vRec)}</b> a receber (${reais(soma(vRec))})` : ''}.
       Elas pesam no saldo do dia do vencimento: dê a baixa ou mude o vencimento em Contas a pagar / Contas a receber.</div>` : '');
   const realHoje = MV.filter(x => x.real && x.data <= hoje), saldoHoje = FIN.centavos(inicial + realHoje.reduce((a, x) => a + sinal(x), 0));
   let menor = null;
@@ -228,9 +230,9 @@ function desenhar() {
   $('kpis').innerHTML = [
     kpi('Saldo real hoje', `<span class="${saldoHoje < 0 ? 'desce' : ''}">${reais(saldoHoje)}</span>`, 'só o liquidado', { t: 'Saldo real hoje (liquidado)', ls: realHoje, base: baseIni, comSinal: true, valor: saldoHoje }),
     kpi('Menor saldo previsto', menor ? `<span class="${menor.v < 0 ? 'desce' : ''}">${reais(menor.v)}</span>` : '—', menor ? 'em ' + FIN.dataBRIso(menor.d) : 'período já passou', menor ? { t: `Menor saldo previsto · ${FIN.dataBRIso(menor.d)}`, ls: menor.l, base: baseIni, comSinal: true, valor: menor.v } : { t: 'Menor saldo previsto', ls: [] }),
-    kpi('A receber até o fim do período', reais(soma(recFut)), `${recFut.length} título(s) em aberto`, { t: 'A receber até o fim do período', ls: recFut }),
-    kpi('A pagar até o fim do período', reais(soma(pagFut)), `${pagFut.length} título(s) em aberto`, { t: 'A pagar até o fim do período', ls: pagFut }),
-    kpi('Vencidos sem liquidação', `<span class="${venc.length ? 'desce' : ''}">${reais(soma(vRec) - soma(vPag))}</span>`, venc.length ? `${vPag.length} a pagar · ${vRec.length} a receber` : 'nenhum', { t: 'Vencidos sem liquidação (a receber − a pagar)', ls: venc, comSinal: true })
+    kpi('A receber até o fim do período', reais(soma(recFut)), `${qtd(recFut)} título(s) em aberto`, { t: 'A receber até o fim do período', ls: recFut }),
+    kpi('A pagar até o fim do período', reais(soma(pagFut)), `${qtd(pagFut)} título(s) em aberto`, { t: 'A pagar até o fim do período', ls: pagFut }),
+    kpi('Vencidos sem liquidação', `<span class="${venc.length ? 'desce' : ''}">${reais(soma(vRec) - soma(vPag))}</span>`, venc.length ? `${qtd(vPag)} a pagar · ${qtd(vRec)} a receber` : 'nenhum', { t: 'Vencidos sem liquidação (a receber − a pagar)', ls: venc, comSinal: true })
   ].join('');
 }
 
