@@ -19,8 +19,8 @@
 <div class="tela">
   <div class="tela-cab"><h1>Extratos e conciliação</h1><span class="sub">Extrato do banco · saldo conferido linha a linha · cada linha ligada à conta paga ou recebida</span>
     <div class="dir">
-      <button type="button" class="btn" id="btnImportar" title="Arquivo OFX do banco ou planilha CSV (Data, Histórico, Valor, Saldo)">Importar extrato</button>
-      <input type="file" id="arqImportar" accept=".ofx,.csv,.txt" class="oculto">
+      <button type="button" class="btn" id="btnImportar" title="Arquivo OFX do banco, PDF do extrato da Caixa ou planilha CSV (Data, Histórico, Valor, Saldo)">Importar extrato</button>
+      <input type="file" id="arqImportar" accept=".ofx,.csv,.txt,.pdf" class="oculto">
       <button type="button" class="btn" id="btnAuto" title="Liga cada linha do extrato à conta paga/recebida de mesmo valor e data próxima (até 3 dias)">Conciliar automático</button>
       <button type="button" class="btn" id="btnExportar">Exportar</button></div></div>
   <div id="filtros"></div>
@@ -45,10 +45,11 @@
 <script src="../assets/js/tela.js?v=8"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/cadastro.js?v=13"></script>
-<script src="../assets/js/financeiro.js?v=7"></script>
+<script src="../assets/js/financeiro.js?v=8"></script>
+<script src="../assets/js/extrato-pdf.js?v=1"></script>
 <script>
 /* Extrato bancário e conciliação (banco, ao vivo).
-   - Importar: OFX do banco ou CSV. A mesma linha não entra duas vezes (chave por linha).
+   - Importar: OFX do banco, PDF do extrato da Caixa (lido no navegador; em imagem, por OCR) ou CSV. A mesma linha não entra duas vezes (chave por linha).
    - Saldo: conferido linha a linha (saldo anterior + valor = saldo da linha). Se não fechar, avisa.
    - Conciliar: ligar a saída a uma conta paga, a entrada a uma conta recebida. Ligou, aparece nas
      duas telas na hora (contas a pagar/receber mostram "conciliado").
@@ -177,7 +178,13 @@ function desenhar() {
 async function importar(arquivo) {
   if (!contaId) return janela('Importar extrato', '<p>Cadastre a conta bancária primeiro (Cadastros › Contas bancárias) e escolha-a no seletor acima.</p>', 'Fechar', () => '');
   let linhas;
-  try { linhas = await FIN.lerExtrato(arquivo); } catch (e) { return janela('Importar extrato', `<p>Não foi possível ler <b>${esc(arquivo.name)}</b>: ${esc(e.message)}.</p>`, 'Fechar', () => ''); }
+  const btn = $('btnImportar'), aviso = $('avisoBanco'), antes = aviso.innerHTML;
+  btn.disabled = true;
+  try { linhas = await FIN.lerExtrato(arquivo, msg => { aviso.innerHTML = `<div class="aviso">${esc(arquivo.name)}: ${esc(msg)}</div>`; }); }
+  catch (e) { return janela('Importar extrato', `<p>Não foi possível ler <b>${esc(arquivo.name)}</b>: ${esc(e.message)}.</p>`, 'Fechar', () => ''); }
+  finally { btn.disabled = false; aviso.innerHTML = antes; }
+  // PDF: o leitor confere pelo saldo e conta os números que corrigiu; o saldo anterior do PDF tem de bater com o início
+  const info = linhas.info || {};
   const conf = FIN.conferirSaldo(linhas), ja = new Set(linhasConta().map(x => x.chave)), novas = linhas.filter(l => !ja.has(l.chave));
   const s = l => l.reduce((a, x) => a + x.valor, 0), c = FIN.conta(contaId);
   janela(`Importar extrato · ${arquivo.name}`, `
@@ -188,7 +195,10 @@ async function importar(arquivo) {
       <div class="kpi"><div class="kpi-tit">Entradas · saídas</div><div class="kpi-valor"><span class="entra">${numero(s(linhas.filter(x => x.valor > 0)), 2)}</span></div><div class="kpi-ctx"><span class="desce">−${numero(-s(linhas.filter(x => x.valor < 0)), 2)}</span></div></div>
       <div class="kpi"><div class="kpi-tit">Saldo</div><div class="kpi-valor">${conf.conferido ? reais(conf.final) : '—'}</div><div class="kpi-ctx">${!conf.conferido ? 'o arquivo não traz saldo' : conf.erros ? `<span class="desce">não fecha em ${conf.erros} linha(s)</span>` : `fecha linha a linha desde ${reais(conf.inicial)}`}</div></div>
     </div>
-    ${conf.erros ? '<div class="aviso perigo">O saldo não fecha linha a linha: falta lançamento no arquivo ou há valor errado. Importe mesmo assim só se tiver certeza.</div>' : ''}`,
+    ${conf.erros ? '<div class="aviso perigo">O saldo não fecha linha a linha: falta lançamento no arquivo ou há valor errado. Importe mesmo assim só se tiver certeza.</div>' : ''}
+    ${info.saldoAnterior != null && conf.conferido && Math.abs(info.saldoAnterior - conf.inicial) > 0.005 ? `<div class="aviso perigo">O PDF diz saldo anterior ${reais(info.saldoAnterior)}, mas os lançamentos começam de ${reais(conf.inicial)}: falta linha no começo.</div>` : ''}
+    ${info.correcoes ? `<p class="sub">Lido do PDF: ${numero(info.correcoes)} número(s) lido(s) errado(s) foram acertados pela conferência do saldo de cada linha.</p>` : ''}
+    ${info.saldoAnterior != null ? `<p class="sub">Saldo anterior no PDF: ${reais(info.saldoAnterior)}. Confira se é o mesmo do saldo inicial da conta (Cadastros › Contas bancárias).</p>` : ''}`,
   novas.length ? `Importar ${numero(novas.length)} lançamento(s)` : 'Fechar', async () => {
     if (!novas.length) return;
     const T = 500;

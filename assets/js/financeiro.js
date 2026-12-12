@@ -58,7 +58,7 @@ const FIN = (() => {
      A importação da planilha da consultoria foi retirada: nenhum outro caminho grava no fluxo. */
 
   /* =====================================================================
-     EXTRATO BANCÁRIO (OFX do banco ou CSV)
+     EXTRATO BANCÁRIO (OFX do banco, CSV ou PDF da Caixa)
      CSV: precisa das colunas Data, Histórico e Valor (Saldo, Documento,
      Favorecido e Hora são aproveitados se vierem). Valor com "D" ou sinal
      de menos = saída. Cada linha ganha uma chave para não duplicar.
@@ -95,9 +95,11 @@ const FIN = (() => {
         favorecido: c.fav >= 0 ? l[c.fav] : '', cpf_cnpj: c.cpf >= 0 ? l[c.cpf] : '', valor, saldo: c.saldo >= 0 && l[c.saldo] ? centavos(sinal(l[c.saldo])) : null };
     }).filter(Boolean).filter(x => !/^saldo/i.test(x.historico));
   }
-  async function lerExtrato(arquivo) {
-    const txt = await arquivo.text();
-    const linhas = /<OFX>|OFXHEADER/i.test(txt) ? lerOFX(txt) : lerCSV(txt);
+  // PDF: "Extrato por período" da Caixa (com texto ou em imagem, por OCR), em extrato-pdf.js (EPDF)
+  async function lerExtrato(arquivo, andar) {
+    const pdf = /\.pdf$/i.test(arquivo.name || '') || arquivo.type === 'application/pdf';
+    if (pdf && typeof EPDF === 'undefined') throw new Error('esta tela ainda não lê PDF');
+    const linhas = pdf ? await EPDF.ler(arquivo, andar) : (txt => /<OFX>|OFXHEADER/i.test(txt) ? lerOFX(txt) : lerCSV(txt))(await arquivo.text());
     if (!linhas.length) throw new Error('nenhum lançamento encontrado no arquivo');
     // Do mais antigo para o mais novo, mantendo a ordem do banco dentro do dia (é ela que fecha o saldo;
     // a hora nem sempre segue a ordem de lançamento). Extrato que vem do mais novo para o mais antigo é invertido.
