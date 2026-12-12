@@ -159,7 +159,7 @@ const EPDF = (() => {
     });
     const linhas = brutas.filter(l => !/^saldo/i.test(l.historico));
     const correcoes = corrigirPeloSaldo(linhas, saldoAnterior);
-    linhas.forEach(l => delete l.opcoes);
+    linhas.forEach(l => { delete l.opcoes; delete l.lidoComo; });   // só os campos da tabela vão para o banco
     return { linhas, saldoAnterior, correcoes };
   }
 
