@@ -67,7 +67,7 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   (`barraFiltros({ empresa: false })`). Custo médio do insumo NÃO se digita: o XML grava `insumos.custo_medio` (média ponderada,
   com conferência). XML com fornecedor novo cadastra o fornecedor na mesma ação. Reimportar a Saipos só muda o nome (categoria só se
   estiver em "Sem categoria"; `vende_por` fica); sem 1.01/1.02 a importação para e sugere criá-las ali. Produto pertence à categoria
-  pelo id (`categoriaId`). Categoria financeira: o banco dá o código (trava por grupo), usada não troca de tipo e 1.01/1.02 não se
+  pelo id (`categoriaId`). Categoria financeira do produto: no Editar e em lote (botão "Categoria financeira em lote" em Produtos de venda: vale para a lista filtrada, grava linha a linha com conferência). Categoria financeira: o banco dá o código (trava por grupo), usada não troca de tipo e 1.01/1.02 não se
   desativam (gatilho `categoria_financeira_proteger`).
 - Notas de entrada pelo XML (revisão grupo 3, `pages/compras-xml.html`): a tela lê o XML e confere (modelo 55, saída do emitente,
   autorizada, destino pelo CNPJ REAL gravado nas unidades, nota repetida); todo item precisa de insumo e fator; forma de pagamento e
