@@ -168,7 +168,7 @@ const ESC = (() => {
   const redesenhar = () => { try { api.aoGravar?.(); } catch (e) { console.warn(e); } };
   // Grava (inclui ou altera conferindo se ninguém mudou antes). Devolve '' ou o texto do erro.
   async function salvar(tabela, dados, atual) { const e = await salvar0(tabela, dados, atual); if (!e) redesenhar(); return e; }
-  async function apagar(tabela, atual) { const e = await apagar0(tabela, atual); if (!e) redesenhar(); return e; }
+  async function apagar(tabela, atual, motivo) { const e = await apagar0(tabela, atual, motivo); if (!e) redesenhar(); return e; }
   async function salvar0(tabela, dados, atual) {
     if (REAL) {
       if (atual) {
@@ -187,10 +187,10 @@ const ESC = (() => {
     } else lista.push({ id: novoId(), criado_em: agora, ...dados, atualizado_em: agora });
     depoisMemoria(tabela); avisarMudanca(tabela); return '';
   }
-  async function apagar0(tabela, atual) {
+  async function apagar0(tabela, atual, motivo) {
     if (REAL) {
       // nada se exclui: cancela (fica no histórico e na tela Cancelados)
-      const { data, error } = await banco().from(tabela).update({ cancelado_em: new Date().toISOString() }).eq('id', atual.id).eq('atualizado_em', atual.atualizado_em).select('id');
+      const { data, error } = await banco().from(tabela).update({ cancelado_em: new Date().toISOString(), ...(motivo ? { motivo_cancelamento: motivo } : {}) }).eq('id', atual.id).eq('atualizado_em', atual.atualizado_em).select('id');
       if (error) return traduz(error);
       await cb().gravou(tabela);
       return data.length ? '' : 'Isto mudou em outra tela. Nada foi cancelado: confira.';
@@ -255,6 +255,8 @@ ESC.SITUACOES = { combinada: 'Combinada', trabalhou: 'Trabalhou', nao_veio: 'Nã
 ESC.MOTIVO_DO_DIA = { falta: 'falta', atestado: 'falta', abonada: 'falta', folga: 'folga', ferias: 'ferias', afastado: 'falta' };
 ESC.janelaDiaria = function (atual, preset = {}) {
   // Etapa 1 (solicitação). Unidade sempre em branco: escolhida à mão e obrigatória (pedido do Alexandre, 12/12/2026).
+  // Paga pelo financeiro: não se edita mais (Alexandre, 12/12/2026); o banco também barra (gatilho freela_diaria_paga_trava)
+  if (atual && ESC.contaDe(atual)?.pago) return FL.janelaPaga(atual);
   const x = atual || { unidade_id: '', forma_pagamento: '', data: preset.data || hojeISO(), entrada: preset.entrada || '11:00', saida: preset.saida || '15:00',
     motivo: preset.motivo || 'demanda', cobre_colaborador_id: preset.cobre || null, situacao: 'combinada', valor: null, funcao: '', obs: '', freelancer_id: '' };
   const foto = atual ? JSON.parse(JSON.stringify(atual)) : null, temConta = !!x.conta_pagar_id, ro = temConta ? ' disabled' : '';
@@ -381,6 +383,6 @@ ESC.janelaDiaria = function (atual, preset = {}) {
   if (!atual) setTimeout(() => f.flBusca.focus(), 0);
 
   v.querySelector('[data-excluir]')?.addEventListener('click', async () => {
-    const e = await ESC.apagar('freela_diarias', atual); if (e) v.querySelector('#fMsg').textContent = e; else v.remove(); });
+    v.remove(); FL.janelaCancelar(atual); });
   return v;
 };
