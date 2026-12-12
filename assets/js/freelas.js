@@ -88,13 +88,15 @@ const FL = (() => {
     const cats = casca().dadosBanco.lista('categorias_financeiras').filter(c => c.tipo === 'despesa' && c.ativo);
     return cats.find(c => c.codigo === '4.09' && /freela/i.test(c.nome)) || cats.find(c => /freela|diarist/i.test(c.nome)) || null;
   };
-  // fotos: diárias como a tela mostrou. juntar = uma conta por freelancer e unidade. Devolve '' ou os erros.
+  // fotos: diárias como a tela mostrou. juntar = uma conta por freelancer, unidade, forma e previsão. Devolve '' ou os erros.
+  // Vencimento = previsão de pagamento dada na confirmação (Alexandre, 12/12/2026); 'vencimento' só vale para diária antiga sem previsão.
   async function gerarPagamentos(fotos, vencimento, juntar) {
     const grupos = {};
-    fotos.forEach(x => { const k = juntar ? x.freelancer_id + '|' + x.unidade_id + '|' + (x.forma_pagamento || '') : x.id; (grupos[k] = grupos[k] || []).push(x); });
+    fotos.forEach(x => { const k = juntar ? [x.freelancer_id, x.unidade_id, x.forma_pagamento || '', x.previsao_pagamento || ''].join('|') : x.id; (grupos[k] = grupos[k] || []).push(x); });
     const erros = [];
     for (const l of Object.values(grupos)) {
-      const nome = ESC.freelancer(l[0].freelancer_id).nome, e = await gerarUma(l, vencimento);
+      const venc = l[0].previsao_pagamento || vencimento;
+      const nome = ESC.freelancer(l[0].freelancer_id).nome, e = venc ? await gerarUma(l, venc) : 'sem previsão de pagamento: informe o vencimento.';
       if (e) erros.push(`${nome} (${l.map(x => ESC.dm(x.data)).join(', ')}): ${e}`);
     }
     ESC.aoGravar?.();
@@ -191,12 +193,13 @@ const FL = (() => {
       <div class="opcoes-dia" role="radiogroup"><label><input type="radio" name="sit" value="trabalhou"${atual.situacao === 'trabalhou' ? ' checked' : ''}> Trabalhou</label><label><input type="radio" name="sit" value="nao_veio"${atual.situacao === 'nao_veio' ? ' checked' : ''}> Não veio</label></div>
       <div class="form-grade" style="margin-top:8px">
       <label class="c4" data-so-veio>Dia em que trabalhou *<input name="data" type="date" class="campo" value="${atual.data}" max="${hojeISO()}"></label>
+      <label class="c4" data-so-veio>Previsão de pagamento *<input name="prev" type="date" class="campo" value="${atual.previsao_pagamento || ''}"></label>
       <label class="c4" data-so-veio>Chegou às<input name="entR" type="time" class="campo" value="${ESC.hm(atual.entrada_real || atual.entrada)}"></label>
       <label class="c4" data-so-veio>Saiu às<input name="saiR" type="time" class="campo" value="${ESC.hm(atual.saida_real || atual.saida)}"></label>
       <label class="c6" data-so-veio>Qualidade do serviço *<select name="nota" class="campo"><option value="">— escolha —</option>${[[5, 'Ótimo'], [4, 'Bom'], [3, 'Regular'], [2, 'Ruim'], [1, 'Péssimo']].map(([n, t]) => `<option value="${n}"${Number(atual.avaliacao) === n ? ' selected' : ''}>${'★'.repeat(n)} ${t}</option>`).join('')}</select></label>
       <label class="c6 marcar oculto" data-so-faltou><input type="checkbox" name="bloq"> Bloquear este freelancer (não chamar mais)</label>
       <label class="c12">Observação<input name="obs" class="campo" maxlength="200" value="${esc(atual.obs)}" placeholder="Ex.: chegou atrasado; muito bom no salão"></label></div>
-      <div class="form-nota">Confirmado como "Trabalhou", a diária vai para o financeiro (aba Pagamento), que gera a conta a pagar.</div>`, 'Confirmar', async f => {
+      <div class="form-nota">Confirmado como "Trabalhou", a diária vai para o financeiro (aba Pagamento): a conta a pagar vence na previsão de pagamento.</div>`, 'Confirmar', async f => {
       const sit = f.querySelector('[name=sit]:checked')?.value;
       if (!sit) return 'Marque se trabalhou ou não veio.';
       const agora = ESC.diarias().find(y => y.id === atual.id);
@@ -206,8 +209,10 @@ const FL = (() => {
       if (sit === 'trabalhou') {
         if (!f.data.value || f.data.value > hojeISO()) return 'Informe o dia em que trabalhou (hoje ou antes).';
         if (!f.nota.value) return 'Informe a qualidade do serviço.';
-        Object.assign(dados, { data: f.data.value, entrada_real: f.entR.value || null, saida_real: f.saiR.value || null, avaliacao: Number(f.nota.value) });
-      } else Object.assign(dados, { entrada_real: null, saida_real: null, avaliacao: null });
+        if (!f.prev.value) return 'Informe a previsão de pagamento (vira o vencimento da conta a pagar).';
+        if (f.prev.value < f.data.value) return 'A previsão de pagamento não pode ser antes do dia trabalhado.';
+        Object.assign(dados, { previsao_pagamento: f.prev.value, data: f.data.value, entrada_real: f.entR.value || null, saida_real: f.saiR.value || null, avaliacao: Number(f.nota.value) });
+      } else Object.assign(dados, { entrada_real: null, saida_real: null, avaliacao: null, previsao_pagamento: null });
       const e = await ESC.salvar('freela_diarias', dados, agora);
       if (e || sit !== 'nao_veio' || !f.bloq.checked) return e;
       const fl = ESC.freelancers().find(y => y.id === atual.freelancer_id);
@@ -260,7 +265,7 @@ const FL = (() => {
       const motivo = f.motivo.value.trim(); if (motivo.length < 5) return 'Diga o motivo (fica no histórico).';
       const agora = ESC.diarias().find(y => y.id === atual.id);
       const m = mudouDesde(foto, agora, Object.keys(foto), 'A diária'); if (m) return m;
-      if (e.de === 'confirmação') return ESC.salvar('freela_diarias', { situacao: 'combinada', confirmado_em: null, avaliacao: null, entrada_real: null, saida_real: null,
+      if (e.de === 'confirmação') return ESC.salvar('freela_diarias', { situacao: 'combinada', confirmado_em: null, avaliacao: null, entrada_real: null, saida_real: null, previsao_pagamento: null,
         obs: ('Voltou para solicitação: ' + motivo + (agora.obs ? ' · ' + agora.obs : '')).slice(0, 200) }, agora);
       if (ESC.REAL) {
         const { error } = await db.rpc('voltar_pagamento_freela', { p_diaria: agora.id, p_foto: agora.atualizado_em, p_motivo: motivo });
