@@ -63,8 +63,8 @@ let MINHAS_TELAS = ['*'];
 // Telas que leem salário, CPF e Pix do colaborador (as mesmas da regra colaboradores_perfil_ler no banco)
 const TELAS_DADOS_RH = ['aprovacoes_rh', 'colaboradores', 'escala_config', 'lancamentos', 'consumo_interno', 'adiantamento', 'holerites', 'holerites_contador',
   'decimo', 'ferias', 'experiencia', 'rescisao', 'eventos_folha', 'custo_pessoal', 'vale_transporte'];
-// Rescisão e Auditoria: só com a marca acesso_rescisao (Alexandre e Fernanda), acima de qualquer perfil
-const podeAbrir = id => ['inicio', 'pendencias'].includes(id) || (id === 'aprovacoes_rh' && window.APROVA_RH === true) || (['rescisao', 'auditoria'].includes(id) ? window.ACESSO_RESCISAO !== false : MINHAS_TELAS.includes('*') || MINHAS_TELAS.includes(id));
+// Rescisão, Auditoria e Aprovação da conciliação: só com a marca acesso_rescisao (Alexandre e Fernanda), acima de qualquer perfil
+const podeAbrir = id => ['inicio', 'pendencias'].includes(id) || (id === 'aprovacoes_rh' && window.APROVA_RH === true) || (['rescisao', 'auditoria', 'aprovacao_conciliacao'].includes(id) ? window.ACESSO_RESCISAO !== false : MINHAS_TELAS.includes('*') || MINHAS_TELAS.includes(id));
 // Pendências e sino: só o que a pessoa pode abrir (lido pelas abas)
 window.telaLiberada = id => !id || TELAS.some(t => t.id === id);
 async function lerMinhasTelas() {

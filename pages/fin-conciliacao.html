@@ -40,13 +40,14 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=29"></script>
+<script src="../assets/js/menu.js?v=30"></script>
 <script src="../assets/js/icones.js?v=2"></script>
 <script src="../assets/js/tela.js?v=8"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/cadastro.js?v=13"></script>
 <script src="../assets/js/financeiro.js?v=8"></script>
 <script src="../assets/js/extrato-pdf.js?v=3"></script>
+<script src="../assets/js/nome-extrato.js?v=1"></script>
 <script>
 /* Extrato bancário e conciliação (banco, ao vivo).
    - Importar: OFX do banco, PDF do extrato da Caixa (lido no navegador; em imagem, por OCR) ou CSV. A mesma linha não entra duas vezes (chave por linha).
@@ -124,11 +125,12 @@ function acharNoExtrato(t) {
   const usadas = linhasConta().filter(x => !conciliada(x) && (t.tipo === 'receber' ? x.valor > 0 : x.valor < 0));
   const dif = d => Math.abs((new Date(d + 'T12:00') - new Date(t.data + 'T12:00')) / 864e5);
   const perto = usadas.filter(x => dif(x.data) <= 31 && Math.abs(Math.abs(x.valor) - t.valor) <= t.valor * 0.1 + 0.01)
-    .map(x => ({ x, dist: dif(x.data), igual: Math.abs(FIN.centavos(Math.abs(x.valor)) - FIN.centavos(t.valor)) < 0.005 })).sort((a, b) => a.dist - b.dist);
+    .map(x => ({ x, dist: dif(x.data), igual: Math.abs(FIN.centavos(Math.abs(x.valor)) - FIN.centavos(t.valor)) < 0.005, nd: NOMEX.divergencia(x, t.c, t.tipo) })).sort((a, b) => !!a.nd - !!b.nd || a.dist - b.dist);
   const ls = perto.filter(e => e.igual), quase = perto.filter(e => !e.igual), tela = t.tipo === 'pagar' ? 'Contas a pagar' : 'Contas a receber';
   janela(`Achar no extrato · ${t.nome} · ${reais(t.valor)}`, `<p class="sub">Vencimento ${FIN.dataBRIso(t.data)} · conta ${esc(FIN.conta(contaId).apelido || '')}. Ao conciliar, o título é baixado com a data e a conta da linha do extrato.</p>
     ${ls.length ? `<div class="rolagem" style="max-height:34vh"><table class="tabela cand"><thead><tr><th></th><th>Data</th><th>Histórico</th><th class="num">Valor</th></tr></thead><tbody>
-      ${ls.slice(0, 40).map(({ x }, i) => `<tr><td><input type="radio" name="lin" value="${i}"${i ? '' : ' checked'}></td><td class="mono">${FIN.dataBRIso(x.data)}</td><td>${esc(x.historico)}<small class="sub"> ${esc(x.favorecido || '')}</small></td><td class="num">${reais(x.valor)}</td></tr>`).join('')}</tbody></table></div>`
+      ${ls.slice(0, 40).map(({ x, nd }, i) => `<tr><td><input type="radio" name="lin" value="${i}"${i ? '' : ' checked'}></td><td class="mono">${FIN.dataBRIso(x.data)}</td><td>${esc(x.historico)}<small class="sub"> ${esc(x.favorecido || '')}</small>${nd ? ` <span class="etiqueta perigo" title="${esc(nd.acao)}">nome diferente</span><small class="sub desce"> ${esc(nd.texto)}</small>` : ''}</td><td class="num">${reais(x.valor)}</td></tr>`).join('')}</tbody></table></div>
+      ${ls.some(e => e.nd) ? `<div data-just${ls[0].nd ? '' : ' class="oculto"'}><p class="sub desce" style="margin-top:8px">O nome do extrato é diferente do favorecido do título. Corrija o favorecido em Contas a pagar, ou concilie com justificativa (fica aguardando a aprovação da Fernanda).</p>${campoJust()}</div>` : ''}`
       : `<p>Nenhuma linha pendente do extrato desta conta com o mesmo valor (${reais(t.valor)}).</p>`}
     ${quase.length ? `<p class="sub" style="margin-top:8px">Linhas com valor parecido, mas <b>diferente</b> (não concilia: o valor tem de ser igual ao do extrato):</p>
       <div class="rolagem" style="max-height:26vh"><table class="tabela"><thead><tr><th>Data</th><th>Histórico</th><th class="num">Valor</th><th>O que fazer</th></tr></thead><tbody>
@@ -138,8 +140,9 @@ function acharNoExtrato(t) {
     const e = ls[+(f.querySelector('[name="lin"]:checked')?.value ?? -1)]; if (!e) return 'Escolha a linha do extrato.';
     const atual = (t.tipo === 'pagar' ? pagar : receber)(t.c.id);
     if (!atual || atual.atualizado_em !== t.c.atualizado_em) { desenhar(); return 'Este título mudou em outra tela. Nada foi feito: confira.'; }
-    const erro = await ligar(e.x, { ...t, c: atual, aberto: true, valor: Number(atual.valor) }); await FIN.gravou('extrato_lancamentos', 'contas_pagar', 'contas_receber'); desenhar(); return erro;
-  }, v => v.querySelectorAll('.cand tbody tr').forEach(tr => tr.onclick = () => { tr.querySelector('input').checked = true; }));
+    const erro = await ligar(e.x, { ...t, c: atual, aberto: true, valor: Number(atual.valor) }, f.querySelector('[name="just"]')?.value || ''); await FIN.gravou('extrato_lancamentos', 'contas_pagar', 'contas_receber'); desenhar(); return erro;
+  }, v => v.querySelectorAll('.cand tbody tr').forEach(tr => tr.onclick = () => { tr.querySelector('input').checked = true;
+    v.querySelector('[data-just]')?.classList.toggle('oculto', !ls[+tr.querySelector('input').value]?.nd); }));
 }
 
 function desenhar() {
@@ -167,7 +170,7 @@ function desenhar() {
     [...v].reverse().slice(0, LIMITE).map(x => `<tr data-id="${x.id}" tabindex="0"><td class="mono">${FIN.dataBRIso(x.data)}<small class="sub"> ${esc((x.hora || '').slice(0, 5))}</small></td>
       <td class="hist"><b>${esc(x.historico)}</b><small class="sub">${esc([x.favorecido, x.documento && 'doc ' + x.documento].filter(Boolean).join(' · '))}</small></td>
       <td class="num ${x.valor > 0 ? 'entra' : 'desce'}">${reais(x.valor)}</td><td class="num so-largo">${x.saldo == null ? '' : reais(x.saldo)}</td>
-      <td>${conciliada(x) ? `<span class="etiqueta completa">conciliado</span>${dataDiferente(x) ? ` <span class="etiqueta perigo" title="O título foi liquidado em ${FIN.dataBRIso(dataLiquidada(x))} e o extrato mostra ${FIN.dataBRIso(x.data)}. O fluxo de caixa usa a data de liquidação: estorne a baixa e liquide de novo na data do extrato.">data diferente</span>` : ''}<small class="sub"> ${esc(descLigada(x))}</small>` : `<button type="button" class="btn btn-mini" data-conciliar>Conciliar</button>${dicaPendente(x)}`}</td></tr>`).join('')
+      <td>${conciliada(x) ? `<span class="etiqueta completa">conciliado</span>${etqAprovacao(x)}${dataDiferente(x) ? ` <span class="etiqueta perigo" title="O título foi liquidado em ${FIN.dataBRIso(dataLiquidada(x))} e o extrato mostra ${FIN.dataBRIso(x.data)}. O fluxo de caixa usa a data de liquidação: estorne a baixa e liquide de novo na data do extrato.">data diferente</span>` : ''}<small class="sub"> ${esc(descLigada(x))}</small>` : `<button type="button" class="btn btn-mini" data-conciliar>Conciliar</button>${etqAprovacao(x)}${dicaPendente(x)}`}</td></tr>`).join('')
     || `<tr><td colspan="5" class="vazio">${vazio}</td></tr>`}
     ${v.length > LIMITE ? `<tr><td colspan="5" class="vazio">Mostrando ${LIMITE} de ${numero(v.length)}. Use o período ou a busca.</td></tr>` : ''}</tbody>`;
 
@@ -221,7 +224,10 @@ async function importar(arquivo) {
    Regra do Alexandre (12/12/2026): concilia só o que bate 100% com o extrato, sem tolerância.
    - Título já pago/recebido: data da baixa = data do extrato E valor pago/recebido = valor do extrato, ao centavo.
    - Título em aberto: valor do título = valor do extrato, ao centavo (a baixa é feita com a data e a conta do extrato).
-   O que é parecido mas não bate aparece com o que falta acertar (estornar a baixa, corrigir o valor) e não concilia. */
+   O que é parecido mas não bate aparece com o que falta acertar (estornar a baixa, corrigir o valor) e não concilia.
+   Nome (regra de 12/12/2026): o destinatário do extrato tem de conferir com o favorecido do título (NOMEX, nome-extrato.js).
+   Diferente não liga no automático; à mão, só com justificativa, e a linha fica "aguardando aprovação" até a Fernanda
+   aprovar ou recusar na tela Financeiro › Aprovação da conciliação (recusada = a ligação é desfeita). */
 // Candidatos: mesma direção, ainda não ligados a outra linha, da unidade da conta (ou de todas, se a conta é do grupo),
 // pagos/recebidos NESTA conta bancária (os antigos do fluxo de caixa, sem conta, aparecem marcados "sem conta").
 // Cada um traz `problemas` (vazio = bate 100%): só os sem problema podem ser conciliados.
@@ -242,8 +248,8 @@ function candidatos(x) {
   // perto o bastante para mostrar: valor até 10% e baixa até 7 dias (em aberto: vencimento até 31 dias)
   return lista.filter(k => !usados.has(k.c.id) && !/\|(juros|taxa)$/.test(k.c.chave_importacao || '') && daUnidade(k) && (k.aberto || !k.c.conta_bancaria_id || k.c.conta_bancaria_id === x.conta_bancaria_id)
       && dif(k.data) <= (k.aberto ? 31 : 7) && Math.abs(k.valor - alvo) <= alvo * 0.1 + 0.01)
-    .map(k => ({ ...k, problemas: problemas(x, k), dist: dif(k.data) + Math.abs(k.valor - alvo) / (alvo || 1) + (k.aberto ? 0.001 : 0) }))
-    .sort((a, b) => a.problemas.length - b.problemas.length || a.dist - b.dist);
+    .map(k => ({ ...k, problemas: problemas(x, k), nomeDif: NOMEX.divergencia(x, k.c, k.tipo), dist: dif(k.data) + Math.abs(k.valor - alvo) / (alvo || 1) + (k.aberto ? 0.001 : 0) }))
+    .sort((a, b) => a.problemas.length - b.problemas.length || !!a.nomeDif - !!b.nomeDif || a.dist - b.dist);
 }
 // O que impede de conciliar e o que fazer para bater 100% com o extrato
 function problemas(x, k) {
@@ -257,22 +263,38 @@ function problemas(x, k) {
     : `Em ${tela}, estorne a baixa${valorOk ? '' : ` e corrija o valor do título para ${reais(alvo)}`}; depois concilie aqui: o título é baixado com a data (${FIN.dataBRIso(x.data)}) e a conta do extrato.`;
   return out;
 }
-const aptos = x => candidatos(x).filter(k => !k.problemas.length);
-// Para a tabela: o título mais parecido que NÃO bate, com o que acertar (só quando não há nenhum que bata)
+// Para a tabela: o título mais parecido que NÃO bate, com o que acertar (só quando não há nenhum que bata 100%, nome incluído)
 function dicaPendente(x) {
   const cs = candidatos(x);
-  if (!cs.length || !cs[0].problemas.length) return '';
+  if (!cs.length || (!cs[0].problemas.length && !cs[0].nomeDif)) return '';
   const k = cs[0];
+  if (!k.problemas.length) return `<small class="sub desce" title="${esc(k.nomeDif.acao)}">Nome diferente: ${esc(k.nomeDif.texto)}</small>`;
   return `<small class="sub desce" title="${esc(k.problemas.acao)}">${esc(k.nome)}: ${esc(k.problemas.join(' · '))}</small>`;
 }
-async function ligar(x, k) {
+// Linha conciliada: o nome do extrato confere com o título ligado? (calculado do dado de agora, mesma conta da tela de aprovação)
+const nomeDifLigada = x => { const c = ligada(x); return c ? NOMEX.divergencia(x, c, x.conta_pagar_id ? 'pagar' : 'receber') : null; };
+// Etiqueta da aprovação (regra do Alexandre, 12/12/2026: nome diferente só com justificativa e aprovação da Fernanda)
+function etqAprovacao(x) {
+  if (!conciliada(x)) return x.aprovacao === 'recusada' ? ` <span class="etiqueta perigo" title="${esc(x.motivo_recusa || '')}">recusada pela aprovação</span><small class="sub desce"> ${esc(x.motivo_recusa || '')}</small>` : '';
+  const nd = nomeDifLigada(x);
+  if (x.aprovacao === 'aprovada') return ' <span class="etiqueta completa" title="Conciliação com nome diferente aprovada">aprovada</span>';
+  if (!nd) return '';
+  if (x.aprovacao === 'pendente') return ` <span class="etiqueta pendente" title="${esc(nd.texto)} · Justificativa: ${esc(x.justificativa || '')}">nome diferente · aguardando aprovação</span>`;
+  return ` <span class="etiqueta perigo" title="${esc(nd.texto)}. ${esc(nd.acao)}">nome diferente · sem justificativa</span>`;
+}
+const campoJust = (rotulo = 'Justificativa (obrigatória para nome diferente; vai para a aprovação da Fernanda)') =>
+  `<label style="margin-top:8px;display:block">${rotulo}<textarea class="campo" name="just" rows="2" placeholder="Ex.: Pix para a esposa do freelancer João, a pedido dele (mensagem de 05/12)"></textarea></label>`;
+async function ligar(x, k, just = '') {
   // Relê a linha na hora: se outra pessoa já conciliou, não faz nada
   const campo = k.tipo === 'pagar' ? 'conta_pagar_id' : 'conta_receber_id';
   const atual = FIN.L('extrato_lancamentos').find(e => e.id === x.id);
   if (!atual || atual.conta_pagar_id || atual.conta_receber_id) return 'Esta linha já foi conciliada em outra tela. Nada foi feito.';
   const pr = problemas(x, k); if (pr.length) return `Não bate com o extrato: ${pr.join('; ')}. ${pr.acao} Nada foi feito.`;
+  // nome do extrato diferente do favorecido: só com justificativa, e vai para a aprovação da Fernanda
+  const nd = NOMEX.divergencia(x, k.c, k.tipo), j = String(just || '').trim();
+  if (nd && j.length < 10) return `Nome diferente: ${nd.texto}. Escreva a justificativa (pelo menos 10 letras) para conciliar; vai para a aprovação da Fernanda. Nada foi feito.`;
   if (k.aberto) { const e = await baixar(x, k); if (e) return e; }
-  const { data, error } = await db.from('extrato_lancamentos').update({ [campo]: k.c.id }).eq('id', x.id).is('conta_pagar_id', null).is('conta_receber_id', null).select('id');
+  const { data, error } = await db.from('extrato_lancamentos').update({ [campo]: k.c.id, ...(nd ? { aprovacao: 'pendente', justificativa: j } : {}) }).eq('id', x.id).is('conta_pagar_id', null).is('conta_receber_id', null).select('id');
   // a baixa (se havia) já foi gravada: a mensagem diz a verdade e o título baixado aparece para ligar de novo
   const jaBaixou = k.aberto ? ' A conta JÁ FOI BAIXADA com a data e a conta deste extrato: concilie esta linha de novo com ela (ou estorne a baixa).' : ' Nada foi feito.';
   if (error) return (/duplicate|unique/i.test(error.message) ? 'Essa conta já está ligada a outra linha do extrato.' : 'Não foi possível ligar ao extrato: ' + error.message) + jaBaixou;
@@ -296,30 +318,51 @@ async function baixar(x, k) {
 }
 function conciliar(x) {
   if (conciliada(x)) {
-    return janela('Desfazer conciliação', `<p>${esc(x.historico)} · <b>${reais(x.valor)}</b> em ${FIN.dataBRIso(x.data)}</p><p class="sub">${esc(descLigada(x))}</p>`, 'Desfazer', async () => {
+    // Conciliada com nome diferente e sem aprovação pedida (ou antes da regra): manda para a Fernanda com justificativa
+    const nd = nomeDifLigada(x), pedir = nd && !['pendente', 'aprovada'].includes(x.aprovacao);
+    const desfazer = async () => {
       const { data, error } = await db.from('extrato_lancamentos').update({ conta_pagar_id: null, conta_receber_id: null }).eq('id', x.id).eq('atualizado_em', x.atualizado_em).select('id');
       if (error) return 'Não foi possível gravar: ' + error.message;
       await FIN.gravou('extrato_lancamentos'); desenhar();
       if (!data.length) return 'Esta linha mudou em outra tela. Nada foi feito: feche e confira.';
-    });
+    };
+    return janela(pedir ? 'Conciliada com nome diferente' : 'Desfazer conciliação', `<p>${esc(x.historico)} · <b>${reais(x.valor)}</b> em ${FIN.dataBRIso(x.data)}</p><p class="sub">${esc(descLigada(x))}</p>
+      ${nd ? `<div class="aviso perigo">${esc(nd.texto)}.${x.aprovacao === 'pendente' ? ` Aguardando aprovação. Justificativa: ${esc(x.justificativa || '')}` : x.aprovacao === 'aprovada' ? ' Aprovada.' : ''}</div>` : ''}
+      ${pedir ? `<p class="sub">${esc(nd.acao)}</p>${campoJust('Justificativa para a Fernanda aprovar')}<p class="sub" style="margin-top:8px">Ou <button type="button" class="btn btn-mini" data-desfazer>Desfazer a conciliação</button></p>` : ''}`,
+    pedir ? 'Enviar para aprovação' : 'Desfazer', async f => {
+      if (!pedir) return desfazer();
+      const j = f.querySelector('[name="just"]').value.trim();
+      if (j.length < 10) return 'Escreva a justificativa (pelo menos 10 letras).';
+      const atual = FIN.L('extrato_lancamentos').find(e => e.id === x.id);
+      if (!atual || atual.atualizado_em !== x.atualizado_em || !nomeDifLigada(atual)) { desenhar(); return 'Esta linha mudou em outra tela. Nada foi feito: confira.'; }
+      const { data, error } = await db.from('extrato_lancamentos').update({ aprovacao: 'pendente', justificativa: j }).eq('id', x.id).eq('atualizado_em', x.atualizado_em).select('id');
+      if (error) return 'Não foi possível gravar: ' + error.message;
+      await FIN.gravou('extrato_lancamentos'); desenhar();
+      if (!data.length) return 'Esta linha mudou em outra tela. Nada foi feito: feche e confira.';
+    }, v => { const b = v.querySelector('[data-desfazer]'); if (b) b.onclick = async () => { const e = await desfazer(); if (e) v.querySelector('#fMsg').textContent = e; else v.remove(); }; });
   }
   const cs = candidatos(x), ok = cs.filter(k => !k.problemas.length), quase = cs.filter(k => k.problemas.length);
-  const etq = k => k.aberto ? ` <span class="etiqueta pendente" title="Título não baixado: ao conciliar, ele é baixado com a data (${FIN.dataBRIso(x.data)}) e a conta desta linha do extrato">em aberto · baixa ao conciliar</span>`
-    : k.c.conta_bancaria_id ? '' : ' <span class="etiqueta pendente" title="Lançado sem conta bancária (fluxo de caixa): confira se foi mesmo nesta conta">sem conta</span>';
+  const etq = k => (k.aberto ? ` <span class="etiqueta pendente" title="Título não baixado: ao conciliar, ele é baixado com a data (${FIN.dataBRIso(x.data)}) e a conta desta linha do extrato">em aberto · baixa ao conciliar</span>`
+    : k.c.conta_bancaria_id ? '' : ' <span class="etiqueta pendente" title="Lançado sem conta bancária (fluxo de caixa): confira se foi mesmo nesta conta">sem conta</span>')
+    + (k.nomeDif ? ` <span class="etiqueta perigo" title="${esc(k.nomeDif.acao)}">nome diferente</span><small class="sub desce"> ${esc(k.nomeDif.texto)}</small>` : '');
+  const algumNome = ok.some(k => k.nomeDif);
   janela(`Conciliar · ${x.historico} · ${reais(x.valor)}`, `
-    <p class="sub">${FIN.dataBRIso(x.data)} · ${esc(x.favorecido)} ${x.documento ? '· doc ' + esc(x.documento) : ''}</p>
+    <p class="sub">${FIN.dataBRIso(x.data)} · <b>${esc(x.favorecido || 'sem nome no extrato')}</b>${x.cpf_cnpj ? ' · ' + esc(x.cpf_cnpj) : ''} ${x.documento ? '· doc ' + esc(x.documento) : ''}</p>
+    ${x.aprovacao === 'recusada' ? `<div class="aviso perigo">Conciliação anterior recusada na aprovação: ${esc(x.motivo_recusa || '')}</div>` : ''}
     <p>${ok.length ? `Contas que batem 100% com o extrato (mesmo valor${ok.some(k => !k.aberto) ? ' e mesma data' : ''}):` : `Nenhuma conta ${x.valor < 0 ? 'a pagar' : 'a receber'} bate 100% com esta linha.${quase.length ? ' Veja abaixo o que acertar.' : ` Lance em Contas a ${x.valor < 0 ? 'pagar' : 'receber'} e volte aqui.`}`}</p>
     ${ok.length ? `<div class="rolagem" style="max-height:34vh"><table class="tabela cand"><thead><tr><th></th><th>Data (baixa ou vencimento)</th><th>Conta</th><th>Unidade</th><th class="num">Valor</th></tr></thead><tbody>
       ${ok.slice(0, 40).map((k, i) => `<tr><td><input type="radio" name="cand" value="${i}"${i ? '' : ' checked'}></td><td>${FIN.dataBRIso(k.data)}</td><td>${esc(k.nome)}<small class="sub"> ${esc(FIN.nomeCategoria(k.c.categoria_id))}</small>${etq(k)}</td>
         <td>${esc(nomeUnidade(FIN.codUnidade(k.c.unidade_id)))}</td><td class="num">${reais(k.valor)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${algumNome ? `<div data-just${ok[0].nomeDif ? '' : ' class="oculto"'}><p class="sub desce" style="margin-top:8px">O nome do extrato é diferente do favorecido do título. Se o título está com o nome errado, corrija o favorecido em Contas a pagar. Se o pagamento foi mesmo para outra pessoa, concilie com justificativa: a linha fica aguardando a aprovação da Fernanda.</p>${campoJust()}</div>` : ''}
     ${quase.length ? `<p class="sub" style="margin-top:8px">Parecidas, mas <b>não batem</b> (não podem ser conciliadas até acertar):</p>
       <div class="rolagem" style="max-height:30vh"><table class="tabela"><thead><tr><th>Conta</th><th>O que não bate</th><th>O que fazer</th></tr></thead><tbody>
       ${quase.slice(0, 20).map(k => `<tr><td>${esc(k.nome)}<small class="sub"> ${FIN.dataBRIso(k.data)} · ${reais(k.valor)}</small>${etq(k)}</td><td class="desce">${esc(k.problemas.join(' · '))}</td><td><small>${esc(k.problemas.acao)}</small></td></tr>`).join('')}</tbody></table></div>` : ''}`,
   ok.length ? 'Conciliar' : 'Fechar', async f => {
     if (!ok.length) return;
     const k = ok[+(f.querySelector('[name="cand"]:checked')?.value ?? -1)]; if (!k) return 'Escolha uma conta.';
-    const erro = await ligar(x, k); await FIN.gravou('extrato_lancamentos', 'contas_pagar', 'contas_receber'); desenhar(); return erro;
-  }, v => v.querySelectorAll('.cand tbody tr').forEach(tr => tr.onclick = () => { tr.querySelector('input').checked = true; }));
+    const erro = await ligar(x, k, f.querySelector('[name="just"]')?.value || ''); await FIN.gravou('extrato_lancamentos', 'contas_pagar', 'contas_receber'); desenhar(); return erro;
+  }, v => v.querySelectorAll('.cand tbody tr').forEach(tr => tr.onclick = () => { tr.querySelector('input').checked = true;
+    const k = ok[+tr.querySelector('input').value]; v.querySelector('[data-just]')?.classList.toggle('oculto', !k?.nomeDif); }));
 }
 // Automático: só liga quando há UM candidato que bate 100%: já baixado na mesma data e valor, ou em aberto
 // com o mesmo valor e vencimento no dia do extrato. Dois iguais = não escolhe (fica para conciliar uma a uma).
@@ -328,12 +371,12 @@ async function automatico() {
   if (!pend.length) return janela('Conciliar automático', '<p>Nenhuma linha pendente nesta conta e período.</p>', 'Fechar', () => '');
   const usados = new Set(), pares = [];
   let comDif = 0;
-  pend.forEach(x => { const todos = candidatos(x), cs = todos.filter(k => !k.problemas.length && (!k.aberto || k.data === x.data) && !usados.has(k.c.id));
-    if (!cs.length) { if (todos.some(k => k.problemas.length)) comDif++; return; }
+  pend.forEach(x => { const todos = candidatos(x), cs = todos.filter(k => !k.problemas.length && !k.nomeDif && (!k.aberto || k.data === x.data) && !usados.has(k.c.id));
+    if (!cs.length) { if (todos.some(k => k.problemas.length || k.nomeDif)) comDif++; return; }
     if (cs.length > 1) return; usados.add(cs[0].c.id); pares.push([x, cs[0]]); });
-  janela('Conciliar automático', `<p>${numero(pend.length)} linha(s) pendente(s). Achei <b>${numero(pares.length)}</b> que batem 100% com uma conta (mesmo valor e mesma data, sem dúvida entre duas).
+  janela('Conciliar automático', `<p>${numero(pend.length)} linha(s) pendente(s). Achei <b>${numero(pares.length)}</b> que batem 100% com uma conta (mesmo valor, mesma data e mesmo nome, sem dúvida entre duas).
     ${pares.some(([, k]) => k.aberto) ? `<b>${numero(pares.filter(([, k]) => k.aberto).length)}</b> delas são títulos em aberto: serão baixados com a data e a conta do extrato.` : ''}</p>
-    ${comDif ? `<p><b class="desce">${numero(comDif)}</b> linha(s) têm conta parecida que não bate (data da baixa ou valor diferente): clique em <b>Conciliar</b> na linha para ver o que acertar.</p>` : ''}
+    ${comDif ? `<p><b class="desce">${numero(comDif)}</b> linha(s) têm conta parecida que não bate (data da baixa, valor ou nome do destinatário diferente): clique em <b>Conciliar</b> na linha para ver o que acertar.</p>` : ''}
     <p class="sub">As outras ficam pendentes para conciliar uma a uma (valores somados, duas contas iguais, ou que não estão no sistema).</p>
     <div class="form-nota" id="autoProg"></div>`, pares.length ? `Conciliar ${numero(pares.length)}` : 'Fechar', async f => {
     if (!pares.length) return;
@@ -359,7 +402,7 @@ $('btnAuto').onclick = () => automatico();
 $('btnExportar').onclick = () => exportarCSV('extrato-' + (FIN.conta(contaId).apelido || 'conta'), ['Data', 'Hora', 'Documento', 'Histórico', 'Favorecido', 'Valor', 'Saldo', 'Conciliação'],
   linhasConta().filter(x => noPeriodo(x) && casaBusca(busca(x), filtro.busca)).map(x => [FIN.dataBRIso(x.data), x.hora || '', x.documento, x.historico, x.favorecido, numero(x.valor, 2), x.saldo == null ? '' : numero(x.saldo, 2), descLigada(x)]));
 // Outra aba (ou outra pessoa) importou, conciliou, pagou ou recebeu: redesenha sozinho
-vigiarDados(['extrato_lancamentos', 'contas_bancarias', 'contas_pagar', 'contas_receber', 'categorias_financeiras', 'unidades'], desenhar);
+vigiarDados(['extrato_lancamentos', 'contas_bancarias', 'contas_pagar', 'contas_receber', 'categorias_financeiras', 'unidades', 'colaboradores', 'fornecedores'], desenhar);
 
 (async () => {
   REAL = await FIN.usar();

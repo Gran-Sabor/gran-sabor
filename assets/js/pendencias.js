@@ -40,6 +40,18 @@ const PEND = (() => {
       const liq = x => { const c = x.conta_pagar_id ? L('contas_pagar').find(k => k.id === x.conta_pagar_id) : L('contas_receber').find(k => k.id === x.conta_receber_id); return c ? (x.conta_pagar_id ? c.pago_em : c.recebido_em) : null; };
       const difData = L('extrato_lancamentos').filter(x => (x.conta_pagar_id || x.conta_receber_id) && liq(x) && liq(x) !== x.data);
       add('fin-data-liq', 'alerta', 'Financeiro', `${difData.length} conciliação(ões) com data de liquidação diferente do extrato`, 'O fluxo de caixa usa a data de liquidação: estorne a baixa e liquide na data do extrato.', 'conciliacao', difData.length);
+      // Nome do extrato diferente do favorecido do título (NOMEX, nome-extrato.js; regra de 12/12/2026)
+      if (typeof NOMEX !== 'undefined') {
+        const tit = x => x.conta_pagar_id ? L('contas_pagar').find(k => k.id === x.conta_pagar_id) : null;
+        const nomeDif = L('extrato_lancamentos').filter(x => x.conta_pagar_id && x.aprovacao !== 'aprovada' && tit(x) && NOMEX.divergencia(x, tit(x), 'pagar'));
+        const aguard = nomeDif.filter(x => x.aprovacao === 'pendente'), semJust = nomeDif.filter(x => x.aprovacao !== 'pendente');
+        add('fin-aprov-conc', 'perigo', 'Financeiro', `${nomeDif.length} conciliação(ões) com nome diferente para aprovar`,
+          `${aguard.length} com justificativa, ${semJust.length} sem · ${reais(nomeDif.reduce((a, x) => a + Math.abs(Number(x.valor)), 0))}`, 'aprovacao_conciliacao', nomeDif.length);
+        add('fin-nome-dif', 'alerta', 'Financeiro', `${semJust.length} conciliação(ões) com nome diferente sem justificativa`,
+          'Corrija o favorecido do título em Contas a pagar ou escreva a justificativa na Conciliação (vai para a aprovação da Fernanda).', 'conciliacao', semJust.length);
+        const recus = L('extrato_lancamentos').filter(x => x.aprovacao === 'recusada' && !x.conta_pagar_id && !x.conta_receber_id);
+        add('fin-conc-recusada', 'alerta', 'Financeiro', `${recus.length} conciliação(ões) recusada(s) na aprovação`, 'Veja o motivo na Conciliação e acerte o título.', 'conciliacao', recus.length);
+      }
       add('fin-extrato', 'alerta', 'Financeiro', `${ext.length} lançamento(s) do extrato sem conciliar`, 'Ligue cada lançamento do banco à conta paga ou recebida.', 'conciliacao', ext.length);
     }
 

@@ -37,6 +37,7 @@ const MENU = [
     { id: 'receber',        nome: 'Contas a receber', arquivo: 'pages/fin-receber.html' },
     { id: 'fluxo',          nome: 'Fluxo de caixa', arquivo: 'pages/fin-fluxo.html' },
     { id: 'conciliacao',    nome: 'Extratos e conciliação', arquivo: 'pages/fin-conciliacao.html' },
+    { id: 'aprovacao_conciliacao', nome: 'Aprovação da conciliação', arquivo: 'pages/fin-aprov-conciliacao.html' },   // só Fernanda e Alexandre (marca acesso_rescisao)
     { id: 'conciliacao_cartoes', nome: 'Conciliação de cartões', arquivo: 'pages/fin-cartoes.html' },
     { id: 'dividas',        nome: 'Dívidas e empréstimos' }
   ]},
