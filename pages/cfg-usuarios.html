@@ -45,7 +45,7 @@
 <script src="../assets/js/tela.js?v=9"></script>
 <script>
 // Todas as telas do menu (inclusive as em construção), na ordem do menu, menos Rescisão (vai pela marca da pessoa)
-const TODAS = (casca().MENU_COMPLETO || MENU).flatMap(m => m.itens ? m.itens.map(i => ({ ...i, grupo: m.grupo })) : [{ ...m, grupo: '' }]).filter(t => t.id !== 'rescisao' && t.id !== 'inicio');
+const TODAS = (casca().MENU_COMPLETO || MENU).flatMap(m => m.itens ? m.itens.map(i => ({ ...i, grupo: m.grupo })) : [{ ...m, grupo: '' }]).filter(t => !['rescisao', 'auditoria', 'aprovacao_conciliacao', 'inicio'].includes(t.id));
 const GRUPOS = [...new Set(TODAS.map(t => t.grupo))];
 const nomeTela = id => (TODAS.find(t => t.id === id) || {}).nome || id;
 const EXEMPLO = {
@@ -133,7 +133,7 @@ function editarUsuario(u) {
       <label class="c6">E-mail<input class="campo" value="${esc(u.email)}" disabled></label>
       <label class="c6">Perfil<select name="perfil" class="campo" ${proprio ? 'disabled title="Ninguém muda o próprio perfil"' : ''}><option value="">— sem perfil (não abre nenhuma tela) —</option>${perfis.filter(p => p.ativo || p.codigo === u.perfil).map(p => `<option value="${p.codigo}" ${p.codigo === u.perfil ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select></label>
       <label class="c3 marcar"><input name="ativo" type="checkbox" ${u.ativo ? 'checked' : ''} ${proprio ? 'disabled' : ''}> Ativo (pode entrar)</label>
-      <label class="c3 marcar"><input type="checkbox" ${u.acesso_rescisao ? 'checked' : ''} disabled> Rescisão <small class="sub">(só no banco)</small></label>
+      <label class="c6 marcar"><input type="checkbox" ${u.acesso_rescisao ? 'checked' : ''} disabled> Rescisão, auditoria e aprovação da conciliação <small class="sub">(só no banco)</small></label>
       <label class="c3 marcar"><input type="checkbox" ${u.aprova_rh ? 'checked' : ''} disabled> Aprova RH <small class="sub">(só no banco)</small></label>
     </div>
     <h3 style="font-size:13px;margin:10px 0 2px">Telas avulsas (somadas ao perfil, só para esta pessoa)</h3><div data-telas></div>`, async f => {

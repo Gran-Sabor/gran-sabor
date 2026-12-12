@@ -116,7 +116,12 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   A baixa de contas a receber E a pagar em aberto é na Conciliação, pela linha do extrato (`baixar` em fin-conciliacao: data e conta do extrato,
   a pagar pelo `pagar_conta`). Conciliação 100% (regra do Alexandre, 12/12/2026): sem tolerância de data nem de centavo. Baixado = mesma data e
   mesmo valor do extrato; em aberto = mesmo valor (baixa na data do extrato). O parecido aparece com o que acertar (`problemas`: estornar a baixa,
-  corrigir o valor) e não concilia; o automático só liga o único que bate (em aberto, com vencimento no dia do extrato). Aba "Títulos não baixados" lista o vencido sem baixa com "Achar no extrato".
+  corrigir o valor) e não concilia; o automático só liga o único que bate (em aberto, com vencimento no dia do extrato). Nome (12/12/2026): o destinatário do extrato
+  (favorecido + CPF/CNPJ mascarado) tem de conferir com o favorecido do título a pagar: `assets/js/nome-extrato.js` (NOMEX.divergencia, conta única usada
+  pela Conciliação, pela aprovação e pelas Pendências; nome cortado em 18 letras, palavras genéricas fora, 1 letra trocada ok, cadastro com CPF/CNPJ manda).
+  Diferente não entra no automático; à mão só com justificativa (`extrato_lancamentos.aprovacao` = pendente) e vai para Financeiro › Aprovação da conciliação
+  (`pages/fin-aprov-conciliacao.html`, só quem tem a marca `acesso_rescisao`: Fernanda e Alexandre; gatilho `extrato_conciliacao_aprovacao` barra os outros).
+  Recusar desfaz a ligação (motivo, `titulo_recusado`); ligar a outra conta ou desfazer zera a aprovação. A fila é calculada do dado de agora: corrigiu o favorecido, some. Aba "Títulos não baixados" lista o vencido sem baixa com "Achar no extrato".
   Tela no mapa da Drogarema (folha-drogarema/fluxo_caixa.html): Diário (dias do mês) | Mensal 12 meses nas colunas; Entradas e Pagamentos
   por grupo › categoria (clique no grupo abre), Saldo por conta bancária e saldo real + previsto. Toda célula e indicador é rastreável
   (`RASTRO`/`compor`: abre saldo inicial + títulos e confere com o valor da célula). Em aberto em dia sem banco vai para o próximo dia útil. Conciliação só liga conta paga/recebida NA MESMA conta bancária.

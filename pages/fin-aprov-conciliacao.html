@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aprovação da conciliação</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/estilo.css?v=12">
+<style>
+  #tab td small { display: block; }
+  #tab td.acoes { white-space: nowrap; }
+  @media (max-width: 860px) { #tab .so-largo { display: none; } }
+</style>
+</head>
+<body>
+<div class="tela">
+  <div class="tela-cab"><h1>Aprovação da conciliação</h1><span class="sub">Pagamentos conciliados com o nome do extrato diferente do título · só a Fernanda e o Alexandre aprovam</span>
+    <div class="dir"><button type="button" class="btn" id="btnExportar">Exportar</button></div></div>
+  <div id="filtros"></div>
+  <div id="avisoBanco"></div>
+  <div class="abas-tela" id="abas"><button type="button" data-aba="aguardando" class="ativa">Aguardando <span id="nAg"></span></button><button type="button" data-aba="aprovadas">Aprovadas</button><button type="button" data-aba="recusadas">Recusadas</button></div>
+  <section class="kpis" id="kpis"></section>
+  <section class="cartao"><div class="cartao-cab"><h2 id="titulo">Aguardando aprovação</h2><span class="dir sub" id="contagem"></span></div>
+    <div class="rolagem"><table class="tabela" id="tab"></table></div></section>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="../assets/js/config.js?v=2"></script>
+<script src="../assets/js/banco.js?v=1"></script>
+<script src="../assets/js/menu.js?v=30"></script>
+<script src="../assets/js/icones.js?v=2"></script>
+<script src="../assets/js/tela.js?v=8"></script>
+<script src="../assets/js/exemplo.js?v=20"></script>
+<script src="../assets/js/cadastro.js?v=13"></script>
+<script src="../assets/js/financeiro.js?v=8"></script>
+<script src="../assets/js/nome-extrato.js?v=1"></script>
+<script>
+/* Aprovação da conciliação (regra do Alexandre, 12/12/2026).
+   A conciliação confronta o nome do destinatário do extrato com o favorecido do título a pagar (NOMEX).
+   Nome diferente (ex.: título do freelancer, Pix para a esposa): o financeiro concilia só com justificativa
+   e a linha cai aqui. Só quem tem a marca usuarios.acesso_rescisao (Fernanda e Alexandre) abre esta tela
+   e o banco barra a decisão de qualquer outro (gatilho extrato_conciliacao_aprovacao).
+   - Aguardando: linha conciliada cujo nome NÃO confere agora e que ainda não foi aprovada (inclui as
+     conciliadas antes desta regra, sem justificativa). Corrigiu o favorecido do título, some sozinha.
+   - Aprovar: fica conciliada, com quem e quando aprovou.
+   - Recusar: a ligação com o título é desfeita (motivo obrigatório) e a linha volta a pendente na Conciliação.
+     Se o título foi baixado pela conciliação, ele continua baixado: o financeiro estorna em Contas a pagar. */
+let REAL = false, aba = 'aguardando';
+const NOMES = {};
+janela.nota = 'Grava no banco';
+const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, periodo: true, unidade: false, placeholder: 'Nome, título, justificativa, valor… (atalho: /)' });
+filtro.de = ''; $('filtros').querySelector('[data-f="de"]').value = '';
+filtro.ate = ''; $('filtros').querySelector('[data-f="ate"]').value = '';
+
+const aprovador = () => { try { return window.parent.ACESSO_RESCISAO === true; } catch { return false; } };
+const titulo = x => x.conta_pagar_id ? FIN.L('contas_pagar').find(c => c.id === x.conta_pagar_id) : x.conta_receber_id ? FIN.L('contas_receber').find(c => c.id === x.conta_receber_id) : null;
+const tituloRecusado = x => x.titulo_recusado ? FIN.L('contas_pagar').find(c => c.id === x.titulo_recusado) || FIN.L('contas_receber').find(c => c.id === x.titulo_recusado) || null : null;
+const quem = id => id ? (NOMES[id] || 'usuário') : '';
+const quando = t => t ? new Date(t).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '';
+
+function itens() {
+  return FIN.L('extrato_lancamentos').map(x => {
+    const c = titulo(x), tipo = x.conta_pagar_id ? 'pagar' : 'receber';
+    const nd = c ? NOMEX.divergencia(x, c, tipo) : null;
+    const grupo = x.aprovacao === 'recusada' && !c ? 'recusadas' : x.aprovacao === 'aprovada' && c ? 'aprovadas' : c && nd ? 'aguardando' : null;
+    return grupo && { x, c, nd, grupo, tipo };
+  }).filter(Boolean)
+    .filter(i => (!filtro.de || i.x.data >= filtro.de) && (!filtro.ate || i.x.data <= filtro.ate)
+      && casaBusca([i.x.favorecido, i.x.cpf_cnpj, i.x.historico, i.c?.favorecido, i.c?.documento, i.x.justificativa, i.x.motivo_recusa, numero(Math.abs(i.x.valor), 2), FIN.dataBRIso(i.x.data)].join(' '), filtro.busca))
+    .sort((a, b) => b.x.data.localeCompare(a.x.data) || a.x.ordem - b.x.ordem);
+}
+
+function desenhar() {
+  if (!REAL) return;
+  const todos = itens(), ag = todos.filter(i => i.grupo === 'aguardando'), v = todos.filter(i => i.grupo === aba), s = l => l.reduce((a, i) => a + Math.abs(Number(i.x.valor)), 0);
+  $('nAg').innerHTML = ag.length ? `<span class="etiqueta perigo">${numero(ag.length)}</span>` : '';
+  const semJust = ag.filter(i => i.x.aprovacao !== 'pendente');
+  $('kpis').innerHTML = [
+    ['Aguardando', numero(ag.length), reais(s(ag))],
+    ['Sem justificativa', semJust.length ? `<span class="desce">${numero(semJust.length)}</span>` : '0', 'conciliadas antes da regra ou sem pedir aprovação'],
+    ['Aprovadas', numero(todos.filter(i => i.grupo === 'aprovadas').length), ''],
+    ['Recusadas', numero(todos.filter(i => i.grupo === 'recusadas').length), 'voltaram para a Conciliação']
+  ].map(([t, x, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${x}</div><div class="kpi-ctx">${c}</div></div>`).join('');
+  $('titulo').textContent = { aguardando: 'Aguardando aprovação', aprovadas: 'Aprovadas', recusadas: 'Recusadas' }[aba];
+  $('contagem').textContent = `${numero(v.length)} linha(s) · ${reais(s(v))}`;
+  const pode = aprovador();
+  $('tab').innerHTML = `<thead><tr><th>Data</th><th>No extrato (quem recebeu)</th><th>Título</th><th class="num">Valor</th><th class="so-largo">Justificativa</th><th>${aba === 'aguardando' ? '' : 'Decisão'}</th></tr></thead><tbody>${
+    v.slice(0, 500).map(({ x, c, nd }) => {
+      const t = c || tituloRecusado(x);
+      return `<tr data-id="${x.id}"><td class="mono">${FIN.dataBRIso(x.data)}</td>
+      <td><b>${esc(x.favorecido || '—')}</b><small class="sub">${esc([x.cpf_cnpj, x.historico].filter(Boolean).join(' · '))}</small></td>
+      <td>${t ? `<b>${esc(t.favorecido || '(sem favorecido)')}</b><small class="sub">${esc([FIN.nomeCategoria(t.categoria_id), nomeUnidade(FIN.codUnidade(t.unidade_id)), t.documento].filter(Boolean).join(' · '))}</small>` : '<span class="sub">—</span>'}
+        ${nd ? `<small class="desce">${esc(nd.texto)}</small>` : ''}</td>
+      <td class="num desce">${reais(x.valor)}</td>
+      <td class="so-largo">${x.justificativa ? esc(x.justificativa) : '<span class="etiqueta perigo">sem justificativa</span>'}<small class="sub">${x.conciliado_por ? 'conciliou: ' + esc(quem(x.conciliado_por)) + ' · ' + quando(x.conciliado_em) : ''}</small></td>
+      <td class="acoes">${aba === 'aguardando'
+        ? (pode ? `<button type="button" class="btn btn-mini btn-pri" data-aprovar>Aprovar</button> <button type="button" class="btn btn-mini" data-recusar>Recusar</button>` : '<span class="sub">só Fernanda/Alexandre</span>')
+        : `<small>${aba === 'aprovadas' ? 'aprovou' : 'recusou'}: ${esc(quem(x.aprovado_por))}</small><small class="sub">${quando(x.aprovado_em)}</small>${x.motivo_recusa ? `<small class="desce">${esc(x.motivo_recusa)}</small>` : ''}`}</td></tr>`;
+    }).join('') || `<tr><td colspan="6" class="vazio">${aba === 'aguardando' ? 'Nenhuma conciliação com nome diferente aguardando. Tudo certo.' : 'Nada aqui.'}</td></tr>`}</tbody>`;
+}
+
+// Relê a linha na hora de decidir: se outra pessoa mudou (ou o nome passou a conferir), não faz nada
+function confere(x) {
+  const atual = FIN.L('extrato_lancamentos').find(e => e.id === x.id);
+  if (!atual || atual.atualizado_em !== x.atualizado_em) return 'Esta linha mudou em outra tela. Nada foi feito: confira.';
+}
+function aprovar(x) {
+  const c = titulo(x), nd = c && NOMEX.divergencia(x, c, 'pagar');
+  janela('Aprovar conciliação', `<p>${FIN.dataBRIso(x.data)} · <b>${reais(x.valor)}</b> · ${esc(x.historico)}</p>
+    <p>No extrato: <b>${esc(x.favorecido || '—')}</b> ${esc(x.cpf_cnpj || '')}<br>Título: <b>${esc(c?.favorecido || '—')}</b> · ${esc(FIN.nomeCategoria(c?.categoria_id))}</p>
+    ${nd ? `<div class="aviso">${esc(nd.texto)}</div>` : ''}
+    <p class="sub">Justificativa: ${x.justificativa ? esc(x.justificativa) : '<b>sem justificativa</b> (conciliada antes da regra)'}</p>`, 'Aprovar', async () => {
+    const e = confere(x); if (e) { desenhar(); return e; }
+    const { data, error } = await db.from('extrato_lancamentos').update({ aprovacao: 'aprovada', motivo_recusa: null }).eq('id', x.id).eq('atualizado_em', x.atualizado_em).select('id');
+    if (error) return 'Não foi possível gravar: ' + error.message;
+    await FIN.gravou('extrato_lancamentos'); desenhar();
+    if (!data.length) return 'Esta linha mudou em outra tela. Nada foi feito: confira.';
+  });
+}
+function recusar(x) {
+  const c = titulo(x);
+  janela('Recusar conciliação', `<p>${FIN.dataBRIso(x.data)} · <b>${reais(x.valor)}</b> · ${esc(x.favorecido || '')} × título ${esc(c?.favorecido || '')}</p>
+    <p class="sub">A ligação com o título é desfeita e a linha volta a pendente na Conciliação, com o seu motivo. Se o título foi baixado pela conciliação, ele continua baixado: o financeiro estorna em Contas a pagar.</p>
+    <label style="display:block">Motivo da recusa (obrigatório)<textarea class="campo" name="motivo" rows="2" placeholder="Ex.: não reconheço este Pix; mande o comprovante"></textarea></label>`, 'Recusar', async f => {
+    const motivo = f.querySelector('[name="motivo"]').value.trim();
+    if (motivo.length < 5) return 'Escreva o motivo da recusa.';
+    const e = confere(x); if (e) { desenhar(); return e; }
+    const { data, error } = await db.from('extrato_lancamentos').update({ conta_pagar_id: null, conta_receber_id: null, aprovacao: 'recusada', motivo_recusa: motivo, titulo_recusado: x.conta_pagar_id || x.conta_receber_id })
+      .eq('id', x.id).eq('atualizado_em', x.atualizado_em).select('id');
+    if (error) return 'Não foi possível gravar: ' + error.message;
+    await FIN.gravou('extrato_lancamentos'); desenhar();
+    if (!data.length) return 'Esta linha mudou em outra tela. Nada foi feito: confira.';
+  });
+}
+
+$('abas').onclick = e => { const b = e.target.closest('[data-aba]'); if (!b) return; aba = b.dataset.aba; $('abas').querySelectorAll('button').forEach(x => x.classList.toggle('ativa', x === b)); desenhar(); };
+$('tab').addEventListener('click', e => {
+  const tr = e.target.closest('tr[data-id]'); if (!tr || !aprovador()) return;
+  const x = FIN.L('extrato_lancamentos').find(l => l.id === tr.dataset.id); if (!x) return;
+  if (e.target.closest('[data-aprovar]')) aprovar(x); else if (e.target.closest('[data-recusar]')) recusar(x);
+});
+$('btnExportar').onclick = () => exportarCSV('aprovacao-conciliacao-' + aba, ['Data', 'Nome no extrato', 'CPF/CNPJ', 'Histórico', 'Título (favorecido)', 'Valor', 'Diferença', 'Justificativa', 'Situação', 'Motivo da recusa'],
+  itens().filter(i => i.grupo === aba).map(({ x, c, nd }) => [FIN.dataBRIso(x.data), x.favorecido, x.cpf_cnpj, x.historico, c?.favorecido || '', numero(x.valor, 2), nd?.texto || '', x.justificativa || '', aba, x.motivo_recusa || '']));
+// Conciliou, corrigiu o favorecido, aprovou em outra aba: redesenha sozinho
+vigiarDados(['extrato_lancamentos', 'contas_pagar', 'contas_receber', 'categorias_financeiras', 'unidades', 'colaboradores', 'fornecedores'], desenhar);
+
+(async () => {
+  REAL = await FIN.usar();
+  if (!REAL) { $('avisoBanco').innerHTML = `<div class="aviso">${db ? 'As tabelas do financeiro ainda não estão no banco.' : 'Modo demonstração: esta tela precisa do banco ligado.'}</div>`; return; }
+  if (!aprovador()) $('avisoBanco').innerHTML = '<div class="aviso perigo">Só a Fernanda e o Alexandre aprovam ou recusam (marca de acesso no cadastro do usuário).</div>';
+  $('kpis').innerHTML = '<div class="kpi"><div class="kpi-tit">Lendo o banco…</div></div>';
+  try {
+    await FIN.garantir('extrato_lancamentos', 'contas_pagar', 'contas_receber');
+    const { data } = await db.from('usuarios').select('id, nome');
+    (data || []).forEach(u => { NOMES[u.id] = u.nome; });
+  } catch (e) { $('avisoBanco').innerHTML = `<div class="aviso perigo">Não foi possível ler: ${esc(e.message)}. Atualize a página.</div>`; }
+  desenhar();
+})();
+</script>
+</body>
+</html>
