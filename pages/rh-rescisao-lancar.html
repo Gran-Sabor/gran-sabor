@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rescisão (lançamento)</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/estilo.css?v=13">
+<style>
+  .valor-trct input { text-align: right; }
+  #tParc input.campo { max-width: 130px; }
+</style>
+</head>
+<body>
+<div class="tela">
+  <div class="tela-cab"><h1>Rescisão (lançamento)</h1><span class="sub">TRCT do contador: dá baixa no cadastro e lança as contas a pagar (líquido, FGTS, INSS e IRRF)</span>
+    <div class="dir"><span class="etiqueta exemplo oculto" id="etqExemplo" title="Dados fictícios: nada é gravado">exemplo</span>
+      <button type="button" class="btn" id="btnExportar">Exportar</button>
+      <button type="button" class="btn btn-pri" id="btnLancar">+ Lançar rescisão</button></div></div>
+  <div id="filtros"></div>
+  <section class="kpis" id="kpis"></section>
+  <section class="cartao"><div class="cartao-cab"><h2>Rescisões lançadas</h2><span class="dir sub" id="contagem"></span></div>
+    <div class="rolagem"><table class="tabela clicavel" id="tab"></table></div></section>
+  <div class="form-nota">Os valores vêm do TRCT (termo de rescisão) feito pelo contador. Ao lançar, o colaborador fica desligado (sai da folha e da escala depois do último dia)
+    e entram no contas a pagar: o líquido (à vista ou parcelado, Pix, Boleto ou FGTS), a guia do FGTS rescisório (com a multa), o INSS e o IRRF (dia 20 do mês seguinte).
+    Desfazer só enquanto nada foi pago; depois de pago, diferença vira acerto.</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="../assets/js/config.js?v=2"></script>
+<script src="../assets/js/banco.js?v=1"></script>
+<script src="../assets/js/menu.js?v=31"></script>
+<script src="../assets/js/icones.js?v=2"></script>
+<script src="../assets/js/tela.js?v=9"></script>
+<script src="../assets/js/exemplo.js?v=20"></script>
+<script src="../assets/js/folha.js?v=10"></script>
+<script src="../assets/js/escala.js?v=7"></script>
+<script src="../assets/js/cadastro.js?v=13"></script>
+<script src="../assets/js/rescisao.js?v=6"></script>
+<script>
+/* Rescisão (lançamento): o financeiro lança o TRCT do contador. Nada aqui é calculado pela projeção
+   (essa é só da Fernanda e do Alexandre): os valores são os do contador, digitados. Gravar é UMA função
+   do banco (registrar_rescisao): cadastro desligado + rescisão + contas a pagar, tudo ou nada. */
+const hoje = hojeISO();
+janela.nota = RESC.REAL ? 'Grava no banco e aparece na hora nas outras telas' : 'Exemplo: as alterações somem ao recarregar';
+$('etqExemplo').classList.toggle('oculto', RESC.REAL);
+const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, placeholder: 'Colaborador, matrícula, tipo… (atalho: /)' });
+const naTela = c => noFiltro(filtro, { empresa: c.empresa, unidade: c.unidade }) && casaBusca([c.nome, c.matricula, CARGOS[c.cargo] || c.cargo].join(' '), filtro.busca);
+const ativos = () => COLABORADORES.filter(c => c.ativo !== false && c.situacao !== 'desligado').sort((a, b) => a.nome.localeCompare(b.nome));
+const d = iso => iso ? dataBR(iso + 'T12:00') : '—';
+const kpi = (t, x, c) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${x}</div><div class="kpi-ctx">${c}</div></div>`;
+const num = t => { const s = String(t ?? '').trim(); if (!s) return NaN; return Number(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s); };
+
+/* ---------- Situação do pagamento (das contas a pagar, origem única) ---------- */
+function situacaoPagto(r) {
+  const cs = RESC.contas(r);
+  if (!cs.length) return ['sem conta', ''];
+  if (cs.every(x => x.pagoEm)) return ['pago', 'completa'];
+  const v = cs.filter(x => !x.pagoEm).map(x => x.vencimento).sort()[0], pagas = cs.filter(x => x.pagoEm).length;
+  return v < hoje ? [`atrasado (${d(v)}) · ${pagas} de ${cs.length} pagas`, 'perigo'] : [`a pagar até ${d(v)} · ${pagas} de ${cs.length} pagas`, 'pendente'];
+}
+const somaLiquido = r => FOLHA.r2(RESC.liquidoDe(r).reduce((a, x) => a + x.valor, 0));
+const contaDe = (r, t) => RESC.contas(r).find(x => x.chave === `rescisao-${t}:${r.id}`);
+const textoForma = r => { const ps = RESC.liquidoDe(r); if (!ps.length) return '';
+  const fs = [...new Set(ps.map(x => x.forma).filter(Boolean))].join(' + ');
+  return ps.length > 1 ? `parcelado ${ps.length}x${fs ? ' · ' + fs : ''}` : (fs ? 'à vista · ' + fs : 'à vista'); };
+
+/* ---------- Tela ---------- */
+function desenhar() {
+  const regs = RESC.lista().map(r => ({ r, c: colab(r.colaborador_id) })).filter(x => naTela(x.c)).sort((a, b) => b.r.data_saida.localeCompare(a.r.data_saida));
+  const contas = regs.flatMap(x => RESC.contas(x.r));
+  const aberto = contas.filter(x => !x.pagoEm), prox = aberto.map(x => x.vencimento).sort()[0];
+  const atrasadas = aberto.filter(x => x.vencimento < hoje);
+  $('kpis').innerHTML = [
+    kpi('Rescisões lançadas', regs.length, 'com os filtros acima'),
+    kpi('A pagar', reais(aberto.reduce((a, x) => a + x.valor, 0)), prox ? `próximo vencimento ${d(prox)}` : 'nada em aberto'),
+    kpi('Atrasadas', atrasadas.length, atrasadas.length ? `<span class="desce">${reais(atrasadas.reduce((a, x) => a + x.valor, 0))} vencido</span>` : 'nenhuma'),
+    kpi('Pago', reais(contas.filter(x => x.pagoEm).reduce((a, x) => a + x.valor, 0)), `${contas.filter(x => x.pagoEm).length} conta(s)`)
+  ].join('');
+  $('contagem').textContent = `${regs.length} rescisão(ões)`;
+  $('tab').innerHTML = `<thead><tr><th>Colaborador</th><th>Tipo</th><th class="so-largo">Aviso</th><th>Último dia</th><th class="num">Líquido</th><th class="num so-largo">FGTS</th><th class="num so-largo">INSS + IRRF</th><th>Pagamento</th></tr></thead><tbody>
+    ${regs.map(({ r, c }) => { const s = situacaoPagto(r), fg = contaDe(r, 'fgts'), ii = (contaDe(r, 'inss')?.valor || 0) + (contaDe(r, 'irrf')?.valor || 0);
+      return `<tr data-resc="${r.id}" tabindex="0"><td><b>${esc(c.nome)}</b> <small class="sub">${esc(nomeUnidade(c.unidade))}</small></td><td>${esc(RESC.TIPOS[r.tipo]?.curto || r.tipo)}</td>
+        <td class="so-largo">${d(r.data_aviso)}</td><td>${d(r.data_saida)}</td>
+        <td class="num">${reais(somaLiquido(r))} <small class="sub">${esc(textoForma(r))}</small></td><td class="num so-largo">${reais(fg?.valor || 0)}</td><td class="num so-largo">${reais(ii)}</td>
+        <td><span class="etiqueta ${s[1]}">${s[0]}</span></td></tr>`; }).join('')
+    || '<tr><td colspan="8" class="vazio">Nenhuma rescisão lançada.</td></tr>'}</tbody>`;
+}
+
+/* ---------- Lançar o TRCT do contador ---------- */
+$('btnLancar').onclick = () => {
+  const cs = ativos();
+  if (!cs.length) return alert('Nenhum colaborador ativo para desligar.');
+  const opForma = sel => RESC.FORMAS.map(x => `<option${x === sel ? ' selected' : ''}>${x}</option>`).join('');
+  const campoValor = (n, rot, dica) => `<label class="c3 valor-trct">${rot}<input name="${n}" class="campo" inputmode="decimal" placeholder="0,00"><small class="sub">${dica}</small></label>`;
+  const v = janela('Lançar rescisão · TRCT do contador', `
+    <div class="form-grade">
+      <label class="c12">Colaborador<select name="colab" class="campo"><option value="">— escolha —</option>${cs.map(c => `<option value="${c.id}">${esc(c.nome)} · ${esc(nomeUnidade(c.unidade))}</option>`).join('')}</select></label>
+      <label class="c6">Tipo de desligamento<select name="tipo" class="campo">${Object.entries(RESC.TIPOS).map(([k, t]) => `<option value="${k}">${esc(t.nome)}</option>`).join('')}</select></label>
+      <label class="c6">Aviso prévio<select name="aviso" class="campo"></select></label>
+      <label class="c6">Data do aviso<input name="dataAviso" type="date" class="campo" value="${hoje}"></label>
+      <label class="c6">Último dia trabalhado<input name="saida" type="date" class="campo" value="${hoje}"></label>
+    </div>
+    <fieldset><legend>Valores do TRCT (como o contador mandou)</legend><div class="form-grade">
+      ${campoValor('liquido', 'Líquido', 'a pagar ao colaborador')}
+      ${campoValor('guiaFgts', 'Guia do FGTS', 'GRRF, já com a multa')}
+      ${campoValor('inss', 'INSS', 'descontado (mês + 13º)')}
+      ${campoValor('irrf', 'IRRF', 'retido (DARF)')}
+    </div><div class="form-nota" id="notaGuias"></div></fieldset>
+    <fieldset><legend>Pagamento do líquido</legend><div class="form-grade">
+      <label class="c4">Como pagar<select name="modo" class="campo"><option value="vista">À vista</option><option value="parcelado">Parcelado</option></select></label>
+      <label class="c4" data-parc>Parcelas<input name="np" class="campo" inputmode="numeric" value="2"></label>
+      <label class="c4" data-vista>Forma<select name="formaV" class="campo">${opForma('Pix')}</select></label>
+      <label class="c4">Vencimento<input name="venc" type="date" class="campo"><small class="sub">até 10 dias depois do último dia (FGTS também)</small></label></div>
+      <div data-parc><table class="tabela" style="margin-top:6px"><thead><tr><th>Parcela</th><th>Vencimento</th><th class="num">Valor (R$)</th><th>Forma</th></tr></thead><tbody id="tParc"></tbody>
+        <tfoot><tr><td>Soma</td><td></td><td class="num" id="somaParc"></td><td></td></tr></tfoot></table>
+        <div class="form-nota">Cada parcela vira uma conta a pagar da rescisão com a forma escolhida (Pix, Boleto ou FGTS). A soma precisa dar o líquido do TRCT.</div></div></fieldset>
+    <div class="form-grade"><label class="c12">Observação (motivo, quem comunicou…)<input name="obs" class="campo" maxlength="500"></label></div>
+    <div class="aviso" id="resumoLanc"></div>`,
+    'Lançar e desligar', async fm => {
+      if (!fm.colab.value) return 'Escolha o colaborador.';
+      const c = colab(fm.colab.value);
+      const vals = valores(fm), op = opDe(fm);
+      const e = await RESC.lancar({ c: foto[c.id] }, op, vals, fm.obs.value.trim(), fm.modo.value === 'parcelado' ? lerParcelas(fm) : [{ vencimento: vals.vencimento, valor: vals.liquido, forma: fm.formaV.value }]);
+      if (e) return e;
+      desenhar();
+    });
+  const fm = v.querySelector('form');
+  // Foto do cadastro de cada um quando a janela abriu: se mudar em outra tela, o lançamento não grava
+  const foto = Object.fromEntries(cs.map(c => [c.id, { ...c }]));
+  const opDe = f => ({ tipo: f.tipo.value, aviso: f.aviso.value, dataAviso: f.dataAviso.value, saida: f.saida.value });
+  const valores = f => ({ liquido: FOLHA.r2(num(f.liquido.value || '0')), guiaFgts: FOLHA.r2(num(f.guiaFgts.value || '0')),
+    inss: FOLHA.r2(num(f.inss.value || '0')), irrf: FOLHA.r2(num(f.irrf.value || '0')), vencimento: f.venc.value });
+  let vencMexido = false;
+  function lerParcelas(f) {
+    return [...v.querySelectorAll('#tParc tr')].map(tr => ({ vencimento: tr.querySelector('[data-v]').value, valor: FOLHA.r2(num(tr.querySelector('[data-r]').value)), forma: tr.querySelector('[data-f]').value }));
+  }
+  const montarAvisos = () => { const ok = RESC.avisosDo(fm.tipo.value), ant = fm.aviso.value;
+    fm.aviso.innerHTML = ok.map(k => `<option value="${k}">${esc(RESC.AVISOS[k])}</option>`).join('');
+    fm.aviso.value = ok.includes(ant) ? ant : ok[0]; fm.aviso.disabled = ok.length < 2; };
+  const somar = () => { if (fm.modo.value !== 'parcelado') return; const liq = valores(fm).liquido, s = FOLHA.r2(lerParcelas(fm).reduce((a, p) => a + (p.valor || 0), 0));
+    v.querySelector('#somaParc').innerHTML = Math.abs(s - liq) > 0.009 ? `<span class="desce">${reais(s)} (falta ${reais(liq - s)})</span>` : `<b>${reais(s)}</b>`; };
+  const montar = () => { const n = Math.min(24, Math.max(2, Math.round(num(fm.np.value)) || 2)), liq = valores(fm).liquido;
+    v.querySelector('#tParc').innerHTML = RESC.sugerirParcelas(liq, n, fm.venc.value || hoje).map((p, i) => `<tr><td>${i + 1}/${n}</td>
+      <td><input type="date" class="campo" data-v value="${p.vencimento}"></td><td class="num"><input class="campo" data-r inputmode="decimal" value="${numero(p.valor, 2)}" style="text-align:right"></td>
+      <td><select class="campo" data-f>${opForma(p.forma)}</select></td></tr>`).join(''); somar(); };
+  const ver = () => { const parc = fm.modo.value === 'parcelado';
+    v.querySelectorAll('[data-parc]').forEach(e => e.classList.toggle('oculto', !parc)); v.querySelectorAll('[data-vista]').forEach(e => e.classList.toggle('oculto', parc)); };
+  const resumo = () => {
+    const c = fm.colab.value ? colab(fm.colab.value) : null, x = valores(fm), op = opDe(fm);
+    if (!vencMexido && op.saida) fm.venc.value = RESC.prazoDe(op.saida);
+    v.querySelector('#notaGuias').textContent = op.saida ? `INSS e IRRF vencem em ${d(RESC.guiaDe(op.saida))} (dia 20 do mês seguinte).` : '';
+    v.querySelector('#resumoLanc').innerHTML = c ? `Ao lançar, <b>${esc(c.nome)}</b> fica <b>desligado(a)</b> a partir de ${d(op.saida)} e entram no contas a pagar:
+      líquido <b>${reais(x.liquido)}</b>, FGTS <b>${reais(x.guiaFgts)}</b>, INSS <b>${reais(x.inss)}</b> e IRRF <b>${reais(x.irrf)}</b>.` : 'Escolha o colaborador.';
+  };
+  fm.tipo.onchange = () => { montarAvisos(); resumo(); };
+  fm.venc.addEventListener('change', () => { vencMexido = true; });
+  fm.modo.onchange = () => { ver(); if (fm.modo.value === 'parcelado') montar(); };
+  fm.np.onchange = montar;
+  fm.liquido.addEventListener('change', () => { if (fm.modo.value === 'parcelado') montar(); });
+  fm.addEventListener('input', () => { resumo(); somar(); });
+  fm.addEventListener('change', resumo);
+  montarAvisos(); ver(); resumo();
+};
+
+/* ---------- Detalhe e desfazer ---------- */
+function detalhe(id) {
+  const r = RESC.lista().find(x => x.id === id); if (!r) return;
+  const foto = { ...r }, c = colab(r.colaborador_id), cs = RESC.contas(r), pago = cs.some(x => x.pagoEm);
+  const corpo = `<div class="sub">${esc(nomeEmpresa(c.empresa))} · ${esc(nomeUnidade(c.unidade))} · matrícula ${esc(c.matricula)} · ${esc(RESC.TIPOS[r.tipo]?.nome || r.tipo)} ·
+      aviso ${d(r.data_aviso)} (${esc(RESC.AVISOS[r.aviso] || r.aviso)}) · último dia ${d(r.data_saida)}</div>
+    ${r.obs ? `<div class="form-nota">${esc(r.obs)}</div>` : ''}
+    <h3 style="margin:10px 0 4px;font-size:13px">Contas a pagar da rescisão · ${esc(textoForma(r))}</h3>
+    <table class="tabela"><thead><tr><th>Documento</th><th>Vencimento</th><th>Forma</th><th class="num">Valor</th><th>Situação</th></tr></thead><tbody>
+      ${cs.map(x => `<tr><td>${esc(x.documento)}</td><td>${d(x.vencimento)}</td><td>${esc(x.forma || '—')}</td><td class="num">${reais(x.valor)}</td>
+        <td>${x.pagoEm ? `<span class="etiqueta completa">pago ${d(String(x.pagoEm).slice(0, 10))}</span>` : x.vencimento < hoje ? '<span class="etiqueta perigo">atrasado</span>' : '<span class="etiqueta pendente">a pagar</span>'}</td></tr>`).join('')
+        || '<tr><td colspan="5" class="vazio">Nenhuma conta.</td></tr>'}</tbody>
+      <tfoot><tr><td colspan="3">Total</td><td class="num"><b>${reais(cs.reduce((a, x) => a + x.valor, 0))}</b></td><td></td></tr></tfoot></table>
+    <div class="form-nota">Pagamento: ${esc(situacaoPagto(r)[0])}. Pague em <a href="#" data-abrir="pagar">Financeiro › Contas a pagar</a>.
+      ${pago ? 'Já houve pagamento: não dá para desfazer; diferença vira acerto.' : '<button type="button" class="btn btn-mini" data-desfazer>Desfazer o lançamento</button> (volta o colaborador para ativo e cancela as contas)'}</div>`;
+  const v = janela(`Rescisão · ${c.nome}`, corpo, 'Imprimir', () => { imprimir(c, corpo); return ''; });
+  v.querySelector('[data-desfazer]')?.addEventListener('click', async () => {
+    const e = await RESC.desfazer(foto);
+    if (e) { v.querySelector('#fMsg').textContent = e; return; }
+    v.remove(); desenhar();
+  });
+}
+function imprimir(c, corpo) {
+  const w = window.open('', '_blank'); if (!w) return;
+  w.document.write(`<!doctype html><meta charset="utf-8"><title>Rescisão · ${esc(c.nome)}</title><link rel="stylesheet" href="../assets/css/estilo.css?v=13"><body style="padding:20px;background:#fff"><h2>Rescisão · ${esc(c.nome)}</h2>${corpo}<script>setTimeout(()=>print(),300)<\/script>`);
+  w.document.close();
+}
+
+/* ---------- Eventos ---------- */
+$('tab').onclick = e => { const tr = e.target.closest('tr[data-resc]'); if (tr) detalhe(tr.dataset.resc); };
+$('tab').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.closest('tr')?.click(); });
+$('btnExportar').onclick = () => exportarCSV('rescisoes-lancadas', ['Empresa', 'Unidade', 'Colaborador', 'Tipo', 'Aviso', 'Último dia', 'Líquido', 'Forma', 'Guia FGTS', 'INSS', 'IRRF', 'Pagamento'],
+  RESC.lista().map(r => { const c = colab(r.colaborador_id); return [nomeEmpresa(c.empresa), nomeUnidade(c.unidade), c.nome, RESC.TIPOS[r.tipo]?.curto, d(r.data_aviso), d(r.data_saida),
+    somaLiquido(r), textoForma(r), contaDe(r, 'fgts')?.valor || 0, contaDe(r, 'inss')?.valor || 0, contaDe(r, 'irrf')?.valor || 0, situacaoPagto(r)[0]]; }));
+
+vigiarDados(['colaboradores', 'contas_pagar', 'rescisoes', 'categorias_financeiras'], desenhar);
+RESC.garantir().catch(e => console.warn('Rescisões ainda não estão no banco:', e.message)).finally(desenhar);
+desenhar();
+</script>
+</body>
+</html>
