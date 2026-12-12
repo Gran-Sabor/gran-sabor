@@ -48,11 +48,13 @@ const ESC = (() => {
     });
     if (t === 'escala_dias') return COLABORADORES.some(c => c.id === 'c0304') ? [{ id: 'd1', colaborador_id: 'c0304', data: diasDaqui(-2), tipo: 'falta', turno: null, unidade_id: null, obs: 'Não avisou', atualizado_em: agora }] : [];
     if (t === 'freelancers') return [
-      { id: 'fl1', nome: 'Freelancer Exemplo A', cpf: null, telefone: '', pix: '', funcao: 'Ajud. cozinha', diaria: 120, ativo: true, obs: '', atualizado_em: agora },
-      { id: 'fl2', nome: 'Freelancer Exemplo B', cpf: null, telefone: '', pix: '', funcao: 'Atendente', diaria: 110, ativo: true, obs: '', atualizado_em: agora }];
+      { id: 'fl1', nome: 'Freelancer Exemplo A', cpf: null, telefone: '', pix: 'pix-exemplo-a', funcao: 'Ajud. cozinha', diaria: 120, ativo: true, obs: '', atualizado_em: agora },
+      { id: 'fl2', nome: 'Freelancer Exemplo B', cpf: null, telefone: '', pix: '', funcao: 'Atendente', diaria: 110, ativo: true, obs: '', atualizado_em: agora },
+      { id: 'fl3', nome: 'Freelancer Exemplo C', cpf: null, telefone: '', pix: 'pix-exemplo-c', funcao: '', diaria: 0, ativo: true, cadastro_pendente: true, obs: '', atualizado_em: agora }];
     if (t === 'freela_diarias') return [
-      { id: 'fd1', freelancer_id: 'fl1', unidade_id: 'loja3', data: diasDaqui(-2), entrada: '10:00', saida: '18:20', funcao: 'Ajud. cozinha', motivo: 'falta', cobre_colaborador_id: 'c0304', valor: 120, situacao: 'trabalhou', conta_pagar_id: null, obs: '', atualizado_em: agora },
-      { id: 'fd2', freelancer_id: 'fl2', unidade_id: 'loja1', data: diasDaqui(2), entrada: '11:00', saida: '15:00', funcao: 'Atendente', motivo: 'demanda', cobre_colaborador_id: null, valor: 60, situacao: 'combinada', conta_pagar_id: null, obs: 'Evento na região', atualizado_em: agora }];
+      { id: 'fd1', freelancer_id: 'fl1', unidade_id: 'loja3', data: diasDaqui(-2), entrada: '10:00', saida: '18:20', funcao: 'Ajud. cozinha', motivo: 'falta', cobre_colaborador_id: 'c0304', valor: 120, forma_pagamento: 'banco', situacao: 'trabalhou', avaliacao: 4, conta_pagar_id: null, obs: '', atualizado_em: agora },
+      { id: 'fd3', freelancer_id: 'fl3', unidade_id: 'loja2', data: diasDaqui(-1), entrada: '11:00', saida: '15:00', funcao: 'Atendente', motivo: 'demanda', cobre_colaborador_id: null, valor: 70, forma_pagamento: 'dinheiro', situacao: 'combinada', conta_pagar_id: null, obs: '', atualizado_em: agora },
+      { id: 'fd2', freelancer_id: 'fl2', unidade_id: 'loja1', data: diasDaqui(2), entrada: '11:00', saida: '15:00', funcao: 'Atendente', motivo: 'demanda', cobre_colaborador_id: null, valor: 60, forma_pagamento: 'banco', situacao: 'combinada', conta_pagar_id: null, obs: 'Evento na região', atualizado_em: agora }];
     return [];
   }
   const L = t => REAL ? cb().lista(t) : dadoComum('ESC_' + t, () => semente(t));
@@ -252,32 +254,31 @@ ESC.SITUACOES = { combinada: 'Combinada', trabalhou: 'Trabalhou', nao_veio: 'Nã
 // Motivo da diária conforme o dia de quem é coberto
 ESC.MOTIVO_DO_DIA = { falta: 'falta', atestado: 'falta', abonada: 'falta', folga: 'folga', ferias: 'ferias', afastado: 'falta' };
 ESC.janelaDiaria = function (atual, preset = {}) {
-  const x = atual || { unidade_id: ESC.unId(preset.unidade || 'loja1'), data: preset.data || hojeISO(), entrada: preset.entrada || '11:00', saida: preset.saida || '15:00',
+  // Etapa 1 (solicitação). Unidade sempre em branco: escolhida à mão e obrigatória (pedido do Alexandre, 12/12/2026).
+  const x = atual || { unidade_id: '', forma_pagamento: '', data: preset.data || hojeISO(), entrada: preset.entrada || '11:00', saida: preset.saida || '15:00',
     motivo: preset.motivo || 'demanda', cobre_colaborador_id: preset.cobre || null, situacao: 'combinada', valor: null, funcao: '', obs: '', freelancer_id: '' };
   const foto = atual ? JSON.parse(JSON.stringify(atual)) : null, temConta = !!x.conta_pagar_id, ro = temConta ? ' disabled' : '';
   // precisa de freelas.js (FL) na página: regras de bloqueio, frequência e ficha moram lá
   const un = ESC.unCod(x.unidade_id);
-  const opUn = ESC.unidadesEscala().map(u => `<option value="${u.id}"${u.id === un ? ' selected' : ''}>${esc(u.nome)}</option>`).join('');
+  const opUn = `<option value="">— escolha a unidade —</option>` + ESC.unidadesEscala().map(u => `<option value="${u.id}"${u.id === un ? ' selected' : ''}>${esc(u.nome)}</option>`).join('');
   const corpo = `<div class="form-grade">
     <label class="c6">Freelancer *<input name="flBusca" class="campo" maxlength="80" placeholder="Digite nome, função, telefone ou CPF"${ro}></label>
     <div class="c6 ficha-escolhida" id="flFicha" aria-live="polite">Escolha da lista ou digite o nome de alguém novo.</div>
-    <label class="c4">Unidade<select name="un" class="campo"${ro}>${opUn}</select></label>
-    <label class="c4">Dia<input name="data" type="date" class="campo" value="${x.data}"${ro}></label>
+    <label class="c4">Unidade *<select name="un" class="campo"${ro}>${opUn}</select></label>
+    <label class="c4">Dia da execução *<input name="data" type="date" class="campo" value="${x.data}"${ro}></label>
     <label class="c2">Entrada<input name="ent" type="time" class="campo" value="${ESC.hm(x.entrada)}"></label>
     <label class="c2">Saída<input name="sai" type="time" class="campo" value="${ESC.hm(x.saida)}"></label>
     <label class="c4">Motivo<select name="motivo" class="campo">${Object.entries(ESC.MOTIVOS).map(([k, n]) => `<option value="${k}"${k === x.motivo ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
     <label class="c8">Cobrindo quem<input name="cobreBusca" class="campo" maxlength="80" placeholder="Ninguém · digite para procurar"></label>
     <label class="c4">Função<input name="funcao" class="campo" maxlength="40" value="${esc(x.funcao)}" placeholder="Ex.: Ajud. cozinha"></label>
-    <label class="c4">Valor (R$)<input name="valor" class="campo" inputmode="decimal" value="${x.valor != null ? numero(x.valor, 2) : ''}"${ro}></label>
-    <label class="c4">Situação<select name="sit" class="campo"${ro}>${Object.entries(ESC.SITUACOES).map(([k, n]) => `<option value="${k}"${k === x.situacao ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
-    <label class="c4">Chegou às<input name="entR" type="time" class="campo" value="${ESC.hm(x.entrada_real)}"></label>
-    <label class="c4">Saiu às<input name="saiR" type="time" class="campo" value="${ESC.hm(x.saida_real)}"></label>
-    <label class="c4">Avaliação do dia<select name="nota" class="campo"><option value="">—</option>${[5, 4, 3, 2, 1].map(n => `<option value="${n}"${Number(x.avaliacao) === n ? ' selected' : ''}>${'★'.repeat(n)} ${n}</option>`).join('')}</select></label>
+    <label class="c4">Valor (R$) *<input name="valor" class="campo" inputmode="decimal" value="${x.valor != null ? numero(x.valor, 2) : ''}"${ro}></label>
+    <label class="c4">Forma de pagamento *<select name="forma" class="campo"${ro}><option value="">— escolha —</option>${Object.entries(FL.FORMAS).map(([k, n]) => `<option value="${k}"${k === x.forma_pagamento ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+    <label class="c8 oculto" data-pix-novo>Chave Pix do freelancer novo<input name="pixNovo" class="campo" maxlength="80" placeholder="Para pagar pelo banco (o financeiro completa o resto do cadastro)"></label>
     <label class="c12">Observação<input name="obs" class="campo" maxlength="200" value="${esc(x.obs)}"></label></div>
-    <div class="form-nota">${temConta ? 'Pagamento já gerado em Contas a pagar: valor, dia e situação ficam travados. Diferença? Ajuste em Contas a pagar, com acerto visível.'
-      : 'Depois que o freelancer trabalhar, marque "Trabalhou" (chegada, saída e avaliação) e gere o pagamento em RH › Freelancers: vira conta a pagar na hora.'}
-    ${atual && !temConta ? ' <button type="button" class="btn btn-mini" data-excluir>Cancelar diária</button>' : ''}</div>`;
-  const v = janela(atual ? `Diária · ${ESC.freelancer(x.freelancer_id).nome}` : 'Novo freelancer na escala', corpo, 'Salvar', async f => {
+    <div class="form-nota">${temConta ? 'Pagamento já gerado em Contas a pagar: valor, dia e forma ficam travados. Diferença? Ajuste em Contas a pagar, com acerto visível.'
+      : 'Esta é a solicitação (etapa 1). Depois do dia, a loja confirma se trabalhou e a qualidade (etapa 2) e o financeiro gera o pagamento (etapa 3), em RH › Freelancers.'}
+    ${atual && !temConta ? ' <button type="button" class="btn btn-mini" data-excluir>Cancelar solicitação</button>' : ''}</div>`;
+  const v = janela(atual ? `Solicitação · ${ESC.freelancer(x.freelancer_id).nome}` : 'Solicitar freelancer', corpo, 'Salvar', async f => {
     const valor = f.valor.value.trim() === '' ? 0 : Number(f.valor.value.replace(/\./g, '').replace(',', '.'));
     const nomeNovo = f.flBusca.value.trim();
     let fl = busFl.id();
@@ -286,38 +287,43 @@ ESC.janelaDiaria = function (atual, preset = {}) {
     if (!fl && nomeNovo.length < 3) return 'Escolha o freelancer na lista (digite parte do nome) ou o nome completo de alguém novo.';
     if (!fl && !busFl.novo() && FL.itensBusca(f.un.value, f.data.value, x).some(i => casaBusca([i.nome, i.sub, i.busca].join(' '), nomeNovo)))
       return `Já existe freelancer com “${nomeNovo}”: escolha na lista. Se for outra pessoa, escolha “+ Cadastrar novo”.`;
+    if (!f.un.value) return 'Escolha a unidade.';
     if (!f.data.value || !f.ent.value || !f.sai.value) return 'Informe dia, entrada e saída.';
-    if (!(valor >= 0)) return 'Valor inválido.';
+    if (!temConta && !(valor > 0)) return 'Informe o valor da diária.';
+    if (!f.forma.value) return 'Escolha a forma de pagamento (banco ou dinheiro).';
     if (f.cobreBusca.value.trim() && !busCob.id()) return 'Em "Cobrindo quem", escolha a pessoa na lista (ou apague o texto).';
     if (atual) { const agora = ESC.diarias().find(y => y.id === atual.id); const m = mudouDesde(foto, agora, Object.keys(foto), 'A diária'); if (m) return m; }
     if (fl && !FL.ehColab(fl) && fl !== x.freelancer_id && !FL.podeChamar(ESC.freelancers().find(y => y.id === fl))) return 'Este freelancer está bloqueado ou inativo.';
     // mesmo freelancer em outra diária no mesmo dia, em horário que encosta: não deixa marcar duas vezes
-    if (fl && !FL.ehColab(fl) && f.sit.value !== 'cancelada') {
+    if (fl && !FL.ehColab(fl) && x.situacao !== 'cancelada') {
       const [a, b] = ESC.faixa(f.ent.value, f.sai.value) || [0, 0];
       const choque = ESC.diarias().find(y => y.id !== x.id && y.freelancer_id === fl && y.data === f.data.value && ESC.valeDiaria(y) && (() => { const [c, d] = ESC.faixa(y.entrada, y.saida) || [0, 0]; return a < d && c < b; })());
       if (choque) return `${ESC.freelancer(fl).nome} já está na escala neste dia: ${nomeUnidade(ESC.unCod(choque.unidade_id))}, ${ESC.hm(choque.entrada)}–${ESC.hm(choque.saida)}.`;
     }
     // Frequência alta (risco de vínculo): avisa uma vez; Salvar de novo confirma
-    const aviso = fl && !FL.ehColab(fl) && !temConta && f.sit.value !== 'cancelada' && (!atual || f.data.value !== x.data || fl !== x.freelancer_id) ? FL.avisoHabitual(fl, f.data.value) : '';
+    const aviso = fl && !FL.ehColab(fl) && !temConta && (!atual || f.data.value !== x.data || fl !== x.freelancer_id) ? FL.avisoHabitual(fl, f.data.value) : '';
     if (aviso && f.dataset.avisado !== aviso) { f.dataset.avisado = aviso; return '⚠ ' + aviso + ' Para marcar mesmo assim, clique em Salvar de novo.'; }
-    if ((f.entR.value || f.saiR.value || f.nota.value) && f.sit.value !== 'trabalhou') return 'Chegada, saída e avaliação só valem para quem trabalhou: marque a situação "Trabalhou".';
     if (!fl) {
       fl = ESC.novoId();
-      const e = await ESC.salvar('freelancers', { id: fl, nome: nomeNovo, funcao: f.funcao.value.trim(), diaria: valor, ativo: true });
+      // nome novo digitado na solicitação: cadastro pendente (o financeiro completa CPF e documentos)
+      const e = await ESC.salvar('freelancers', { id: fl, nome: nomeNovo, funcao: f.funcao.value.trim(), diaria: valor, ativo: true, pix: f.pixNovo.value.trim(), cadastro_pendente: true });
       if (e) return e;
     }
     if (FL.ehColab(fl)) { const r = await FL.virarFreelancer(fl, { funcao: f.funcao.value.trim(), diaria: valor }); if (r.erro) return r.erro; fl = r.id; }
-    const dados = { entrada: f.ent.value, saida: f.sai.value, motivo: f.motivo.value, cobre_colaborador_id: busCob.id() || null, funcao: f.funcao.value.trim(), obs: f.obs.value.trim(),
-      entrada_real: f.entR.value || null, saida_real: f.saiR.value || null, avaliacao: f.nota.value ? Number(f.nota.value) : null };
-    if (!temConta) Object.assign(dados, { freelancer_id: fl, unidade_id: ESC.unId(f.un.value), data: f.data.value, valor, situacao: f.sit.value });
+    const dados = { entrada: f.ent.value, saida: f.sai.value, motivo: f.motivo.value, cobre_colaborador_id: busCob.id() || null, funcao: f.funcao.value.trim(), obs: f.obs.value.trim() };
+    if (!temConta) Object.assign(dados, { freelancer_id: fl, unidade_id: ESC.unId(f.un.value), data: f.data.value, valor, forma_pagamento: f.forma.value });
+    if (!atual) dados.situacao = 'combinada';
     return ESC.salvar('freela_diarias', dados, atual);
   });
   const f = v.querySelector('form'), ficha = v.querySelector('#flFicha');
 
   let valorAuto = '', funcaoAuto = '';
+  // nome novo (sem cadastro): pede a chave Pix ali mesmo
+  const verPix = () => v.querySelector('[data-pix-novo]').classList.toggle('oculto', !!busFl.id() || f.flBusca.value.trim().length < 3 || temConta);
   function mostrarFicha(fl, item) {
+    setTimeout(verPix);
     if (!fl) { ficha.innerHTML = item?.novo || (f.flBusca.value.trim().length >= 3 && !busFl.id())
-      ? `<span class="etiqueta destaque">novo</span> <b>${esc(f.flBusca.value.trim())}</b> será cadastrado ao salvar. Complete a ficha (CPF, Pix, termo) em RH › Freelancers.`
+      ? `<span class="etiqueta destaque">novo</span> <b>${esc(f.flBusca.value.trim())}</b> será cadastrado ao salvar (cadastro pendente: o financeiro completa CPF e documentos em RH › Freelancers).`
       : 'Escolha da lista ou digite o nome de alguém novo.'; return; }
     const p = FL.pendencias(fl), av = FL.avaliacao(fl.id), h = FL.habitualidade(fl.id, f.data.value || hojeISO());
     ficha.innerHTML = [fl.funcao && esc(fl.funcao), fl.diaria ? 'diária ' + reais(fl.diaria) : '', fl.telefone && esc(fl.telefone),
@@ -356,7 +362,7 @@ ESC.janelaDiaria = function (atual, preset = {}) {
         etq: fora ? ` <span class="etiqueta ${r.tipo === 'falta' ? 'perigo' : 'pendente'}">${esc(ESC.NOME[r.tipo])}</span>` : '' };
     }).sort((a, b) => b.fora - a.fora || a.nome.localeCompare(b.nome));
   };
-  const busCob = campoBusca(f.cobreBusca, { itens: itensCob, vazio: 'Ninguém desta unidade com esse nome.',
+  const busCob = campoBusca(f.cobreBusca, { itens: itensCob, vazio: 'Escolha a unidade antes (a lista é de quem trabalha nela).',
     aoEscolher: it => {
       if (!it) return;
       // o motivo segue o dia da pessoa; o horário vem do dia em que ela trabalharia (escala padrão)
