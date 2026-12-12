@@ -19,6 +19,7 @@
     <div class="dir"><span class="etiqueta exemplo" id="etqExemplo" title="Dados fictícios: nada é gravado">exemplo</span>
       <button type="button" class="btn oculto" id="btnImportar" title="Planilha de produtos exportada do PDV (Saipos): .xlsx ou .csv">Importar planilha</button>
       <input type="file" id="arqImportar" accept=".xlsx,.xls,.csv" class="oculto">
+      <button type="button" class="btn oculto" id="btnCatLote" title="Escolhe a categoria financeira de todos os produtos que estão na lista agora (use a categoria e a busca para separar)">Categoria financeira em lote</button>
       <button type="button" class="btn" id="btnExportar">Exportar</button>
       <button type="button" class="btn btn-pri" id="btnNovo">+ Novo produto</button></div></div>
   <div id="filtros"></div>
@@ -493,6 +494,35 @@ document.addEventListener('click', async e => { if (e.target.id !== 'btnCatPadra
 $('tab').onclick = e => { const tr = e.target.closest('tr[data-id]'); if (tr) abrir(produtos.find(p => p.id === tr.dataset.id)); };
 $('tab').onkeydown = e => { if (e.key === 'Enter') e.target.closest('tr[data-id]')?.click(); };
 $('btnNovo').onclick = () => abrir();
+// Categoria financeira em lote: vale para os produtos que estão na lista agora (aba + categoria + busca).
+// Cada linha grava com conferência (atualizado_em): se outra tela mudou o produto, ele fica de fora e aparece no aviso.
+$('btnCatLote').onclick = () => {
+  const alvo = visiveis().filter(p => p.ativo), semCat = alvo.filter(p => !p.catFin).length;
+  if (!alvo.length) return janela('Categoria financeira em lote', '<p>Nenhum produto ativo na lista. Use a aba, a categoria e a busca para mostrar os produtos que quer mudar.</p>', 'Fechar', () => '');
+  const foto = new Map(alvo.map(p => [p.id, p.atualizadoEm])), filtroTxt = [ABAS.find(a => a[0] === aba)[1], selCat.value ? nomeGrupo(selCat.value) : '', filtro.busca ? `busca "${filtro.busca}"` : ''].filter(Boolean).join(' · ');
+  janela('Categoria financeira em lote', `
+    <p>Vale para os <b>${alvo.length}</b> produto(s) ativo(s) que aparecem agora na lista (${esc(filtroTxt)}); ${semCat} estão sem categoria.</p>
+    <div class="form-grade">
+      <label class="c8">Categoria financeira (DRE) *<select name="catFin" class="campo"><option value="">Escolha…</option>
+        ${['receita', 'despesa'].map(t => `<optgroup label="${t === 'receita' ? 'Receitas' : 'Despesas'}">${catsProduto({}).filter(c => c.tipo === t && c.ativo !== false).map(c => `<option value="${c.id}">${esc(c.codigo)} ${esc(c.nome)}</option>`).join('')}</optgroup>`).join('')}</select></label>
+      <label class="c4 marcar"><input type="checkbox" name="todos"${semCat ? '' : ' checked'}> Trocar também os que já têm categoria</label>
+    </div>
+    <div class="form-nota">A venda de cada produto entra na DRE, no Resultado e em Vendas do dia "Por categoria financeira" por esta categoria. Categoria de receita nova (ex.: bebidas, sobremesas): crie em Cadastros › Categoria financeira e volte aqui.</div>`,
+  'Aplicar', async fm => {
+    if (!fm.catFin.value) return 'Escolha a categoria financeira.';
+    const lista = alvo.filter(p => (fm.todos.checked || !p.catFin) && p.catFin !== fm.catFin.value);
+    if (!lista.length) return 'Nada a mudar: esses produtos já estão nessa categoria (ou já têm categoria; marque "Trocar também").';
+    let mudou = 0; const fora = [];
+    for (let k = 0; k < lista.length; k += 8) {
+      const res = await Promise.all(lista.slice(k, k + 8).map(p => db.from('produtos').update({ categoria_financeira_id: fm.catFin.value }).eq('id', p.id).eq('atualizado_em', foto.get(p.id)).select('id')));
+      const e = res.find(r => r.error);
+      if (e) { await recarregar(); return `Parou no meio (${mudou} gravado(s)): ${e.error.message}. Faça de novo para completar.`; }
+      res.forEach((r, i) => { if (r.data && r.data.length) mudou++; else fora.push(lista[k + i].nome); });
+    }
+    await recarregar();
+    $('avisoBanco').innerHTML = `<div class="aviso">Categoria financeira gravada em ${mudou} produto(s).${fora.length ? ` ${fora.length} mudaram em outra tela enquanto a janela estava aberta e ficaram como estavam: ${esc(fora.slice(0, 5).join(', '))}${fora.length > 5 ? '…' : ''}. Confira e faça de novo.` : ''}</div>`;
+  });
+};
 $('btnImportar').onclick = () => $('arqImportar').click();
 $('arqImportar').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importar(f); };
 $('btnExportar').onclick = () => exportarCSV('cardapio-margens', ['Código', 'Produto', 'Categoria', 'Vende por', 'Convênio', 'Ativo', 'Custo', 'Empresa', 'Preço', 'Imposto + cartão', 'Margem R$', 'Margem %', 'CMV %', 'Meta CMV %'],
@@ -505,7 +535,7 @@ vigiarDados(['produtos', 'fichas', 'insumos', 'categorias_financeiras', 'categor
 (async () => {
   if (REAL) {
     janela.nota = 'Grava no banco';
-    $('etqExemplo').classList.add('oculto'); $('btnImportar').classList.remove('oculto');
+    $('etqExemplo').classList.add('oculto'); $('btnImportar').classList.remove('oculto'); $('btnCatLote').classList.remove('oculto');
     const { data, error } = await db.from('unidades').select('id, codigo, nome').eq('tipo', 'loja').eq('ativo', true).order('ordem').order('nome');
     if (error) $('avisoBanco').innerHTML = '<div class="aviso perigo">Não foi possível ler as lojas. Atualize a página.</div>';
     lojas = data || [];
