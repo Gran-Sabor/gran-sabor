@@ -51,6 +51,10 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   dia trabalhado, horário real, qualidade 1–5 obrigatória, `confirmado_em`), 3 Pagamento (financeiro = quem abre `pagar`; a função do banco também exige
   `pode_alguma(['pagar'])`, mesma forma no grupo, conta com `forma` Pix/Dinheiro). Gerente cadastra só nome + Pix (`FL.janelaCadastroRapido`, nome novo digitado
   na solicitação também): `freelancers.cadastro_pendente` = true até o financeiro salvar a ficha com CPF e Pix; pendente ou banco sem Pix não paga.
+  Voltar etapa e cancelar (12/12/2026): `FL.janelaVoltar` (confirmação → solicitação apaga confirmação e nota; pagamento → confirmação pela função
+  `voltar_pagamento_freela`, só financeiro: cancela a conta em aberto com motivo e solta as diárias juntas), `FL.janelaCancelar` (motivo obrigatório,
+  `ESC.apagar(t, atual, motivo)`). Diária PAGA não muda nada (`FL.janelaPaga` só leitura + gatilho `freela_diaria_paga_trava`). Botão "Histórico"
+  (auditoria) só para quem tem `acesso_rescisao` (Fernanda e Alexandre).
 - Folha do contador: `eventos_folha` (códigos do contador, tipo, incidências, categoria financeira, "revisado") e `holerites_contador`
   (um holerite por pessoa × mês × tipo, itens em jsonb). Entram pela tela RH › Holerites do contador › "Importar holerites (PDF)":
   `assets/js/holerites-pdf.js` (HPDF) lê a "Folha de Pagamento Analítica" no navegador (pdf.js) e confere cada holerite com o

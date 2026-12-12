@@ -238,6 +238,67 @@ const FL = (() => {
     });
   }
 
+  /* ---------- Cancelar a solicitação e voltar uma etapa (Alexandre, 12/12/2026) ----------
+     Nada se exclui: cancelar grava cancelado_em + motivo (fica em Configurações › Cancelados).
+     Voltar: confirmação → solicitação (apaga a confirmação e a nota); pagamento → confirmação (cancela a conta a pagar em aberto,
+     com motivo, e solta todas as diárias juntas nela; paga não volta: estorne antes em Contas a pagar). */
+  const podePagar = () => { try { return window.parent?.telaLiberada ? window.parent.telaLiberada('pagar') : true; } catch { return true; } };
+  function etapaVoltar(x) {
+    if (x.conta_pagar_id) { const c = ESC.contaDe(x); return c?.pago ? { erro: 'O pagamento já foi feito. Estorne antes em Contas a pagar.' }
+      : !podePagar() ? { erro: 'Só o financeiro volta uma diária que já está em Contas a pagar.' } : { de: 'pagamento', para: 'confirmação', conta: c }; }
+    if (['trabalhou', 'nao_veio'].includes(x.situacao)) return { de: 'confirmação', para: 'solicitação' };
+    return { erro: 'A diária já está na solicitação (etapa 1).' };
+  }
+  function janelaVoltar(atual) {
+    const foto = JSON.parse(JSON.stringify(atual)), e = etapaVoltar(atual), f0 = ESC.freelancer(atual.freelancer_id);
+    if (e.erro) return janela('Voltar etapa', `<p>${esc(e.erro)}</p>`, 'Entendi', () => '');
+    const juntas = atual.conta_pagar_id ? ESC.diarias().filter(y => y.conta_pagar_id === atual.conta_pagar_id) : [atual];
+    return janela(`Voltar etapa · ${f0.nome}`, `<p>${dataBR(atual.data + 'T12:00')} · ${esc(nomeUnidade(unidade(atual)))} · ${reais(atual.valor)}: volta do <b>${e.de}</b> para a <b>${e.para}</b>.</p>
+      ${e.de === 'pagamento' ? `<p>${e.conta ? `A conta a pagar de ${reais(e.conta.valor)} (vencimento ${ESC.dm(e.conta.vencimento)}) será CANCELADA` : 'A conta a pagar já não existe (cancelada)'}${juntas.length > 1 ? ` e as ${juntas.length} diárias juntas nela voltam também` : ''}. Depois, gere o pagamento de novo.</p>`
+        : '<p>A confirmação (trabalhou, dia e qualidade) é apagada e a diária volta a esperar confirmação.</p>'}
+      <div class="form-grade"><label class="c12">Motivo *<input name="motivo" class="campo" maxlength="200" placeholder="Ex.: forma de pagamento errada; confirmado por engano"></label></div>`, 'Voltar etapa', async f => {
+      const motivo = f.motivo.value.trim(); if (motivo.length < 5) return 'Diga o motivo (fica no histórico).';
+      const agora = ESC.diarias().find(y => y.id === atual.id);
+      const m = mudouDesde(foto, agora, Object.keys(foto), 'A diária'); if (m) return m;
+      if (e.de === 'confirmação') return ESC.salvar('freela_diarias', { situacao: 'combinada', confirmado_em: null, avaliacao: null, entrada_real: null, saida_real: null,
+        obs: ('Voltou para solicitação: ' + motivo + (agora.obs ? ' · ' + agora.obs : '')).slice(0, 200) }, agora);
+      if (ESC.REAL) {
+        const { error } = await db.rpc('voltar_pagamento_freela', { p_diaria: agora.id, p_foto: agora.atualizado_em, p_motivo: motivo });
+        await ESC.avisar('freela_diarias', 'contas_pagar');
+        if (error) return /DIARIA_MUDOU/.test(error.message) ? 'A diária mudou em outra tela. Nada foi feito: confira.' : error.message;
+        return '';
+      }
+      const i = CONTAS_PAGAR.findIndex(c => c.id === agora.conta_pagar_id); if (i >= 0) { if (CONTAS_PAGAR[i].pagoEm) return 'O pagamento já foi feito.'; CONTAS_PAGAR.splice(i, 1); }
+      const t = new Date().toISOString(); ESC.diarias().filter(y => y.conta_pagar_id === agora.conta_pagar_id).forEach(y => Object.assign(y, { conta_pagar_id: null, atualizado_em: t }));
+      avisarMudanca('freela_diarias', 'contas_pagar'); return '';
+    });
+  }
+  // Histórico da auditoria (quem mudou o quê): só para quem vê a auditoria (Fernanda e Alexandre) e com banco
+  const podeHistorico = () => ESC.REAL && typeof podeVerAuditoria === 'function' && podeVerAuditoria();
+  const historico = x => verHistorico('freela_diarias', x.id, `Diária · ${ESC.freelancer(x.freelancer_id).nome} · ${ESC.dm(x.data)}`);
+  // Diária paga: só leitura
+  function janelaPaga(x) {
+    const c = ESC.contaDe(x), f0 = ESC.freelancer(x.freelancer_id);
+    const v = janela(`Diária paga · ${f0.nome}`, `<p>${dataBR(x.data + 'T12:00')} · ${esc(nomeUnidade(unidade(x)))} · ${ESC.hm(x.entrada_real || x.entrada)}–${ESC.hm(x.saida_real || x.saida)} · ${reais(x.valor)} · ${esc(FORMAS[x.forma_pagamento] || '—')}
+      ${x.avaliacao ? ' · <span class="estrelas">' + estrelas(x.avaliacao) + '</span>' : ''}</p>
+      <p>Paga em ${ESC.dm(c.pagoEm)}. Diária paga pelo financeiro não muda mais. Erro no valor? Acerte em Contas a pagar (acerto visível).</p>
+      ${podeHistorico() ? '<button type="button" class="btn btn-mini" data-hist>Histórico de alterações</button>' : ''}`, 'Fechar', () => '');
+    v.querySelector('[data-hist]')?.addEventListener('click', () => historico(x));
+    return v;
+  }
+  function janelaCancelar(atual) {
+    const foto = JSON.parse(JSON.stringify(atual)), f0 = ESC.freelancer(atual.freelancer_id);
+    if (atual.conta_pagar_id) return janela('Cancelar solicitação', '<p>Esta diária já está em Contas a pagar. Use antes "Voltar etapa" (cancela a conta) e depois cancele a solicitação.</p>', 'Entendi', () => '');
+    return janela(`Cancelar solicitação · ${f0.nome}`, `<p>${dataBR(atual.data + 'T12:00')} · ${esc(nomeUnidade(unidade(atual)))} · ${reais(atual.valor)}. A solicitação sai das listas e do custo, mas fica guardada em Configurações › Cancelados.</p>
+      <div class="form-grade"><label class="c12">Motivo *<input name="motivo" class="campo" maxlength="200" placeholder="Ex.: lançada por teste; a loja não precisou mais"></label></div>`, 'Cancelar solicitação', async f => {
+      const motivo = f.motivo.value.trim(); if (motivo.length < 5) return 'Diga o motivo (fica no histórico).';
+      const agora = ESC.diarias().find(y => y.id === atual.id);
+      const m = mudouDesde(foto, agora, Object.keys(foto), 'A diária'); if (m) return m;
+      if (agora.conta_pagar_id) return 'Esta diária acabou de ir para Contas a pagar. Nada foi cancelado.';
+      return ESC.apagar('freela_diarias', agora, motivo);
+    });
+  }
+
   /* ---------- Convite pelo WhatsApp (mensagem pronta) ---------- */
   function linkConvite(x) {
     const f = ESC.freelancer(x.freelancer_id), tel = String(f.telefone || '').replace(/\D/g, '');
@@ -269,5 +330,5 @@ const FL = (() => {
   }
 
   return { REGRA, habitualidade, etqHabitual, avisoHabitual, pendencias, situacao, podeChamar, avaliacao, estrelas,
-    custo, soma, contaDe, gerarPagamentos, linkConvite, recibo, doFreela, itensBusca, ehColab, virarFreelancer, FORMAS, janelaConfirmar, janelaCadastroRapido };
+    custo, soma, contaDe, gerarPagamentos, linkConvite, recibo, doFreela, itensBusca, ehColab, virarFreelancer, FORMAS, janelaConfirmar, janelaCadastroRapido, etapaVoltar, janelaVoltar, janelaCancelar, janelaPaga, podeHistorico, historico };
 })();
