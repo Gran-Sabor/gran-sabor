@@ -98,7 +98,8 @@ montarCadastro({
     { campo: 'jornadaTxt', titulo: 'Jornada e folga', fmt: (v, l) => `<small>${esc(ESC.jornada(l).texto)}</small>`, busca: l => ESC.jornada(l).texto, csv: l => ESC.jornada(l).texto },
     { campo: 'prazos', titulo: 'Prazos', fmt: (v, l) => etqPrazos(l) || '<span class="sub">—</span>', busca: l => prazosDe(l).map(p => p.txt + (p.nivel ? ' prazo' : '')).join(' '), csv: l => prazosDe(l).map(p => p.txt).join(' | ') },
     { campo: 'salario', titulo: 'Salário', num: true, fmt: v => reais(v), csv: l => numero(l.salario, 2) },
-    { campo: 'turno', titulo: 'Turno', fmt: v => esc(TURNOS[v]?.[0] || v) },
+    { campo: 'turno', titulo: 'Turno', fmt: (v, l) => ESC.jornada(l).proprio ? `Manual <small class="sub">${esc(ESC.jornada(l).entrada)}–${esc(ESC.jornada(l).saida)}</small>` : esc(TURNOS[v]?.[0] || v),
+      busca: l => ESC.jornada(l).proprio ? 'manual horário manual' : (TURNOS[l.turno]?.[0] || l.turno), csv: l => ESC.jornada(l).proprio ? `Manual ${ESC.jornada(l).entrada}–${ESC.jornada(l).saida}` : (TURNOS[l.turno]?.[0] || l.turno) },
     { campo: 'situacao', titulo: 'Situação', fmt: (v, l) => `<span class="etiqueta ${SIT[v]?.[1] || ''}">${SIT[v]?.[0] || v}</span>${v !== 'desligado' && faltaFolha(l).length ? ` <span class="etiqueta pendente" title="Falta para a folha: ${esc(faltaFolha(l).join(', '))}">incompleto</span>` : ''}`,
       busca: l => (SIT[l.situacao]?.[0] || l.situacao) + (faltaFolha(l).length ? ' incompleto' : '') }
   ],
@@ -130,11 +131,12 @@ montarCadastro({
     { campo: campoAdm, titulo: 'Data de registro (admissão)', tipo: 'data', obrig: !REAL, larg: 'c4', secao: 'Contrato' },
     { campo: 'demissao', titulo: 'Data de saída (pela Rescisão)', tipo: 'data', somenteLeitura: 'sempre', larg: 'c4', secao: 'Contrato' },
     { campo: 'salario', titulo: 'Salário (R$)', tipo: 'dinheiro', obrig: true, larg: 'c4', secao: 'Contrato' },
-    { campo: 'turno', titulo: 'Turno padrão', tipo: 'select', opcoes: () => Object.entries(TURNOS).filter(([k]) => k !== 'F').map(([k, [n, h]]) => [k, `${n} ${h}`]), larg: 'c4', secao: 'Contrato' },
-    { campo: 'horaEntrada', titulo: 'Entrada', tipo: 'hora', larg: 'c3', secao: 'Jornada e folga' },
-    { campo: 'almocoInicio', titulo: 'Almoço (saída)', tipo: 'hora', larg: 'c3', secao: 'Jornada e folga' },
-    { campo: 'almocoFim', titulo: 'Almoço (volta)', tipo: 'hora', larg: 'c3', secao: 'Jornada e folga' },
-    { campo: 'horaSaida', titulo: 'Saída', tipo: 'hora', larg: 'c3', secao: 'Jornada e folga' },
+    // Turno: um dos turnos da Configuração da escala OU "Horário manual" (entrada e saída digitadas, gravadas no padrão do colaborador)
+    { campo: 'turno', titulo: 'Turno', tipo: 'select', opcoes: () => [...Object.entries(TURNOS).filter(([k]) => k !== 'F').map(([k, [n, h]]) => [k, `${n} ${h}`]), [MANUAL, 'Horário manual (digitar)']], larg: 'c4', secao: 'Jornada e folga' },
+    { campo: 'horaEntrada', titulo: 'Entrada', tipo: 'hora', larg: 'c2', secao: 'Jornada e folga' },
+    { campo: 'horaSaida', titulo: 'Saída', tipo: 'hora', larg: 'c2', secao: 'Jornada e folga' },
+    { campo: 'almocoInicio', titulo: 'Almoço (saída)', tipo: 'hora', larg: 'c2', secao: 'Jornada e folga' },
+    { campo: 'almocoFim', titulo: 'Almoço (volta)', tipo: 'hora', larg: 'c2', secao: 'Jornada e folga' },
     { campo: 'folgasSem', titulo: 'Folga fixa na semana', tipo: 'multi', opcoes: [1, 2, 3, 4, 5, 6].map(d => [String(d), ESC.SEM[d]]), larg: 'c8', secao: 'Jornada e folga' },
     { campo: 'domingo', titulo: 'Domingo', tipo: 'select', opcoes: () => Object.entries(ESC.DOMINGO), larg: 'c4', secao: 'Jornada e folga' },
     { campo: 'vt', titulo: 'Vale-transporte por dia (R$)', tipo: 'dinheiro', larg: 'c4', dica: '0 = não usa', secao: 'Benefícios' },
@@ -154,10 +156,21 @@ montarCadastro({
   novo: f => ({ unidade: f.unidade || 'loja1', cargo: 'atendente', turno: 'M', situacao: 'ativo', [campoAdm]: hojeISO(), dependentes: 0, vt: 0, optanteVT: false, ativo: true, matricula: proxMatricula() }),
   extraItem: item => {
     const p = item.id ? ESC.padraoDe(item.id) : null; fotoPadrao = p ? { ...p } : null;
-    return { horaEntrada: p?.entrada, horaSaida: p?.saida, almocoInicio: p?.almoco_inicio, almocoFim: p?.almoco_fim, folgasSem: (p?.folgas || []).map(String), domingo: p?.domingo || 'folga' };
+    const t = ESC.turno(item.turno), manual = !!p?.entrada;
+    return { turno: manual ? MANUAL : item.turno, horaEntrada: manual ? p.entrada : t?.entrada, horaSaida: manual ? p.saida : t?.saida, almocoInicio: p?.almoco_inicio, almocoFim: p?.almoco_fim, folgasSem: (p?.folgas || []).map(String), domingo: p?.domingo || 'folga' };
   },
   extraForm: item => item.id ? caixaPrazos(item) : '',
+  depoisForm: ligarTurnoManual,
   validar: (d, item) => {
+    // Turno fixo: vale o horário do turno (entrada/saída não se gravam). Manual: entrada e saída digitadas, obrigatórias.
+    if (d.turno === MANUAL) {
+      if (!d.horaEntrada || !d.horaSaida) return 'Horário manual: digite a entrada e a saída.';
+      d.turno = TURNOS[item.turno] && item.turno !== 'F' ? item.turno : (Object.keys(TURNOS).find(k => k !== 'F') || 'M');   // o banco guarda um turno base
+    } else {
+      const t = ESC.turno(d.turno);
+      if (t && (ESC.hm(t.entrada) !== (d.horaEntrada || '') || ESC.hm(t.saida) !== (d.horaSaida || ''))) return 'O horário é diferente do turno escolhido: escolha "Horário manual" no Turno.';
+      d.horaEntrada = null; d.horaSaida = null;
+    }
     if (!!d.horaEntrada !== !!d.horaSaida) return 'Jornada: informe entrada e saída (ou deixe as duas vazias para usar o horário do turno).';
     if (d.horaEntrada && d.horaEntrada === d.horaSaida) return 'Entrada e saída iguais.';
     if (!!d.almocoInicio !== !!d.almocoFim) return 'Almoço: informe a saída e a volta (ou deixe os dois vazios).';
@@ -206,6 +219,20 @@ montarCadastro({
   depoisSalvar: REAL ? null : (d, id) => salvarJornada(id, d),
   rodapeForm: () => 'A empresa da folha é a do CNPJ que registra (sem ele, a da unidade). Desligar: tela Rescisão. Mudou o salário? Holerite, adiantamento, 13º e férias recalculam sozinhos. Rateio: a conta a pagar continua uma só (um pagamento), dividida entre as lojas nos relatórios. Jornada e folga valem para a Escala (o mesmo dado da Configuração da escala). Experiência: 45 + 45 dias contados da data de registro.'
 });
+/* ---------- Turno × horário manual no formulário ----------
+   Escolheu um turno: entrada e saída mostram o horário dele. Escolheu "Horário manual" ou digitou outro horário: vira manual. */
+const MANUAL = 'MANUAL';
+function ligarTurnoManual(v) {
+  const f = v.querySelector('form'), sel = f.elements.turno, ent = f.elements.horaEntrada, sai = f.elements.horaSaida;
+  if (!sel || !ent || !sai) return;
+  sel.addEventListener('change', () => {
+    if (sel.value === MANUAL) { ent.focus(); return; }
+    const t = ESC.turno(sel.value); ent.value = ESC.hm(t?.entrada) || ''; sai.value = ESC.hm(t?.saida) || '';
+  });
+  const digitou = () => { const t = sel.value !== MANUAL && ESC.turno(sel.value);
+    if (t && (ESC.hm(t.entrada) !== ent.value || ESC.hm(t.saida) !== sai.value)) sel.value = MANUAL; };
+  ent.addEventListener('input', digitou); sai.addEventListener('input', digitou);
+}
 /* ---------- Jornada e folga: moram em escala_padrao (a mesma da Configuração da escala) ---------- */
 let fotoPadrao = null;
 async function salvarJornada(cId, d) {
