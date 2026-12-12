@@ -52,7 +52,7 @@ const ESC = (() => {
       { id: 'fl2', nome: 'Freelancer Exemplo B', cpf: null, telefone: '', pix: '', funcao: 'Atendente', diaria: 110, ativo: true, obs: '', atualizado_em: agora },
       { id: 'fl3', nome: 'Freelancer Exemplo C', cpf: null, telefone: '', pix: 'pix-exemplo-c', funcao: '', diaria: 0, ativo: true, cadastro_pendente: true, obs: '', atualizado_em: agora }];
     if (t === 'freela_diarias') return [
-      { id: 'fd1', freelancer_id: 'fl1', unidade_id: 'loja3', data: diasDaqui(-2), entrada: '10:00', saida: '18:20', funcao: 'Ajud. cozinha', motivo: 'falta', cobre_colaborador_id: 'c0304', valor: 120, forma_pagamento: 'banco', situacao: 'trabalhou', avaliacao: 4, conta_pagar_id: null, obs: '', atualizado_em: agora },
+      { id: 'fd1', freelancer_id: 'fl1', unidade_id: 'loja3', data: diasDaqui(-2), entrada: '10:00', saida: '18:20', funcao: 'Ajud. cozinha', motivo: 'falta', cobre_colaborador_id: 'c0304', valor: 120, forma_pagamento: 'banco', situacao: 'trabalhou', avaliacao: 4, previsao_pagamento: diasDaqui(3), conta_pagar_id: null, obs: '', atualizado_em: agora },
       { id: 'fd3', freelancer_id: 'fl3', unidade_id: 'loja2', data: diasDaqui(-1), entrada: '11:00', saida: '15:00', funcao: 'Atendente', motivo: 'demanda', cobre_colaborador_id: null, valor: 70, forma_pagamento: 'dinheiro', situacao: 'combinada', conta_pagar_id: null, obs: '', atualizado_em: agora },
       { id: 'fd2', freelancer_id: 'fl2', unidade_id: 'loja1', data: diasDaqui(2), entrada: '11:00', saida: '15:00', funcao: 'Atendente', motivo: 'demanda', cobre_colaborador_id: null, valor: 60, forma_pagamento: 'banco', situacao: 'combinada', conta_pagar_id: null, obs: 'Evento na região', atualizado_em: agora }];
     return [];

@@ -48,7 +48,7 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   (id `col:<id>`, etiqueta "funcionário"); ao salvar, `FL.virarFreelancer` cria o cadastro de freelancer com nome, CPF e Pix dele (não repete: mesmo CPF ou nome).
   Três etapas (Alexandre, 12/12/2026), abas da tela: 1 Solicitações (`ESC.janelaDiaria`: unidade SEMPRE em branco e obrigatória, dia da execução, valor e
   `freela_diarias.forma_pagamento` banco|dinheiro obrigatórios; também no "Chamar freelancer" da Escala), 2 Confirmação (`FL.janelaConfirmar`: trabalhou/não veio,
-  dia trabalhado, horário real, qualidade 1–5 obrigatória, `confirmado_em`), 3 Pagamento (financeiro = quem abre `pagar`; a função do banco também exige
+  dia trabalhado, horário real, qualidade 1–5 e `previsao_pagamento` obrigatórias, `confirmado_em`; a previsão vira o vencimento da conta), 3 Pagamento (financeiro = quem abre `pagar`; a função do banco também exige
   `pode_alguma(['pagar'])`, mesma forma no grupo, conta com `forma` Pix/Dinheiro). Gerente cadastra só nome + Pix (`FL.janelaCadastroRapido`, nome novo digitado
   na solicitação também): `freelancers.cadastro_pendente` = true até o financeiro salvar a ficha com CPF e Pix; pendente ou banco sem Pix não paga.
   Voltar etapa e cancelar (12/12/2026): `FL.janelaVoltar` (confirmação → solicitação apaga confirmação e nota; pagamento → confirmação pela função
