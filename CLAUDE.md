@@ -105,8 +105,10 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   entra em Contas a receber pelo botão "Importar planilha (recebido do dia)" (`assets/js/receber-planilha.js`, RPLAN; lê com `HIST.ler(arq, de, ate)`):
   só o bloco RECEBIMENTO, de 01/12 até hoje, cada célula = título EM ABERTO (vencimento = dia, 1.01, "Consumidor final", forma = linha, origem `fluxo`,
   chave `plan|loja|dia|r|forma`, sem conta). Reimportar não duplica; em aberto com valor novo é ajustado; baixado com valor diferente só aparece na prévia.
-  A baixa de contas a receber E a pagar em aberto é na Conciliação, pela linha do extrato (`baixar` em fin-conciliacao: data, conta e valor do extrato;
-  a pagar pelo `pagar_conta`, excesso = juros; a receber até o valor do título). Aba "Títulos não baixados" lista o vencido sem baixa com "Achar no extrato".
+  A baixa de contas a receber E a pagar em aberto é na Conciliação, pela linha do extrato (`baixar` em fin-conciliacao: data e conta do extrato,
+  a pagar pelo `pagar_conta`). Conciliação 100% (regra do Alexandre, 12/12/2026): sem tolerância de data nem de centavo. Baixado = mesma data e
+  mesmo valor do extrato; em aberto = mesmo valor (baixa na data do extrato). O parecido aparece com o que acertar (`problemas`: estornar a baixa,
+  corrigir o valor) e não concilia; o automático só liga o único que bate (em aberto, com vencimento no dia do extrato). Aba "Títulos não baixados" lista o vencido sem baixa com "Achar no extrato".
   Tela no mapa da Drogarema (folha-drogarema/fluxo_caixa.html): Diário (dias do mês) | Mensal 12 meses nas colunas; Entradas e Pagamentos
   por grupo › categoria (clique no grupo abre), Saldo por conta bancária e saldo real + previsto. Toda célula e indicador é rastreável
   (`RASTRO`/`compor`: abre saldo inicial + títulos e confere com o valor da célula). Em aberto em dia sem banco vai para o próximo dia útil. Conciliação só liga conta paga/recebida NA MESMA conta bancária.
