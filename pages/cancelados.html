@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cancelados</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../assets/css/estilo.css?v=12">
+<link rel="stylesheet" href="../assets/css/estilo.css?v=13">
 <style>
   .filtros-canc { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
   .filtros-canc .campo { width: auto; min-width: 140px; }
@@ -39,9 +39,9 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=29"></script>
+<script src="../assets/js/menu.js?v=30"></script>
 <script src="../assets/js/icones.js?v=2"></script>
-<script src="../assets/js/tela.js?v=8"></script>
+<script src="../assets/js/tela.js?v=9"></script>
 <script>
 // Cada tabela que cancela: nome na tela e a tela de origem (para abrir com um clique)
 const TIPOS = [
@@ -49,7 +49,7 @@ const TIPOS = [
   ['lancamentos', 'Lançamentos da folha', 'lancamentos'], ['adiantamentos', 'Adiantamentos', 'adiantamento'], ['fechamentos_folha', 'Fechamentos da folha', 'holerites'],
   ['autorizacoes_consumo', 'Autorizações de consumo', 'consumo_interno'], ['ferias', 'Férias', 'ferias'], ['contratos_experiencia', 'Contratos de experiência', 'experiencia'],
   ['rescisoes', 'Rescisões', 'rescisao'], ['escala_dias', 'Escala (dias)', 'escala'], ['escala_padrao', 'Escala (folga padrão)', 'escala_config'], ['feriados', 'Feriados', 'escala_config'],
-  ['freela_diarias', 'Diárias de freelancer', 'faltas_freelas'], ['holerites_contador', 'Holerites do contador', 'holerites_contador'],
+  ['freela_diarias', 'Diárias de freelancer', 'freelancers'], ['holerites_contador', 'Holerites do contador', 'holerites_contador'],
   ['caixas', 'Caixas (PDV)', 'fechamento_cx'], ['vendas', 'Vendas (PDV)', 'vendas_dia'], ['comandas', 'Comandas (PDV)', 'vendas_dia'],
   ['fornecedores', 'Fornecedores', 'fornecedores'], ['clientes_pj', 'Clientes PJ', 'clientes'], ['centros', 'Centros de custo', 'centros_custo'],
   ['consumos_pj', 'Consumo dos convênios', 'faturamento_pj'], ['fechamentos_pj', 'Fechamentos PJ', 'faturamento_pj'], ['receber_outros', 'Cartões e repasses', 'receber'],

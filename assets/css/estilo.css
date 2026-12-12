@@ -340,3 +340,16 @@ kbd { display: inline-block; min-width: 18px; padding: 0 4px; border: 1px solid 
 .faixa-sessao { position: fixed; top: 0; left: 50%; transform: translateX(-50%); z-index: 100000; color: #fff; font-size: 12.5px; font-weight: 600; padding: 7px 14px; border-radius: 0 0 10px 10px; box-shadow: 0 6px 18px rgba(0,0,0,.25); max-width: calc(100vw - 32px); text-align: center; line-height: 1.4; }
 .faixa-sessao + .faixa-sessao { top: 40px; }
 .faixa-sessao .btn { margin-left: 8px; padding: 2px 10px; min-height: 0; background: #fff; color: #1d4ed8; font-weight: 700; }
+
+/* Campo de pesquisa com sugestão ao digitar (campoBusca em tela.js) */
+.sugestoes { position: fixed; z-index: 200; background: var(--superficie); border: 1px solid var(--borda-forte); border-radius: var(--raio); box-shadow: var(--sombra); overflow-y: auto; font-size: 13px; }
+.sugestoes .sug { padding: 6px 10px; cursor: pointer; border-bottom: 1px solid var(--borda); }
+.sugestoes .sug:last-child { border-bottom: 0; }
+.sugestoes .sug.ativo { background: var(--marca-suave); }
+.sugestoes .sug.bloq { cursor: not-allowed; opacity: .6; }
+.sugestoes .sug.novo { color: var(--marca-texto); font-weight: 600; }
+.sugestoes .sug-l1 { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sugestoes .sug-l2 { font-size: 11.5px; color: var(--texto-2); }
+.sugestoes .sug-mais { padding: 6px 10px; font-size: 11.5px; color: var(--texto-3); }
+.ficha-escolhida { align-self: end; font-size: 12px; color: var(--texto-2); background: var(--superficie-2); border: 1px solid var(--borda); border-radius: var(--raio); padding: 6px 10px; min-height: 34px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.estrelas { color: #c98a00; letter-spacing: 1px; white-space: nowrap; }

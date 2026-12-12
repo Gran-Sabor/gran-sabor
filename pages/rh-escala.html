@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Escala</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../assets/css/estilo.css?v=12">
+<link rel="stylesheet" href="../assets/css/estilo.css?v=13">
 <style>
   .esc td.dia, .esc th.dia { text-align: center; padding-left: 2px; padding-right: 2px; min-width: 38px; }
   .esc th.dia small { display: block; font-weight: 500; color: var(--texto-3); }
@@ -42,7 +42,8 @@
     <div class="dir"><span class="etiqueta exemplo oculto" id="etqExemplo" title="Dados fictícios: nada é gravado">exemplo</span>
       <span class="comp-nav"><button type="button" class="btn btn-ico" id="semAnt" aria-label="Semanas anteriores">‹</button><b id="perTxt"></b><button type="button" class="btn btn-ico" id="semProx" aria-label="Próximas semanas">›</button></span>
       <button type="button" class="btn" id="btnHoje">Hoje</button>
-      <button type="button" class="btn" data-abrir="faltas_freelas">Faltas e freelancers</button>
+      <button type="button" class="btn" data-abrir="faltas_freelas">Faltas</button>
+      <button type="button" class="btn" data-abrir="freelancers">Freelancers</button>
       <button type="button" class="btn" data-abrir="escala_config">Configurar</button>
       <button type="button" class="btn" id="btnExportar">Exportar</button></div></div>
   <div id="filtros"></div>
@@ -54,12 +55,13 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../assets/js/config.js?v=2"></script>
 <script src="../assets/js/banco.js?v=1"></script>
-<script src="../assets/js/menu.js?v=29"></script>
+<script src="../assets/js/menu.js?v=30"></script>
 <script src="../assets/js/icones.js?v=2"></script>
-<script src="../assets/js/tela.js?v=8"></script>
+<script src="../assets/js/tela.js?v=9"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/folha.js?v=10"></script>
-<script src="../assets/js/escala.js?v=6"></script>
+<script src="../assets/js/escala.js?v=7"></script>
+<script src="../assets/js/freelas.js?v=1"></script>
 <script src="../assets/js/cadastro.js?v=13"></script>
 <script>
 /* Escala: tudo sai de escala.js (a mesma regra que a folha usa para descontar falta).
@@ -152,7 +154,6 @@ function editarDia(c, d) {
   const opcoes = [...ESC.turnos().map(t => ['t:' + t.codigo, `${t.codigo} · ${t.nome} ${ESC.hm(t.entrada)}–${ESC.hm(t.saida)}`]), ['t:', 'Outro horário'],
     ['folga', 'Folga'], ['falta', 'Falta (desconta na folha)'], ['atestado', 'Atestado'], ['abonada', 'Falta abonada']];
   const turnoP = p.tipo === 'turno' ? `${p.entrada ? '' : p.turno + ' '}${ESC.horario(p)}` : ESC.NOME[p.tipo];
-  const fls = ESC.freelancers().filter(f => f.ativo);
   const corpo = `<p class="sub" style="margin:0 0 6px">${ESC.SEMANA[ESC.dow(d)]}, ${dataBR(d + 'T12:00')}${FERIADOS[d] ? ' · feriado: ' + esc(FERIADOS[d]) : ''} · pelo padrão: <b>${esc(turnoP)}</b></p>
     <div class="opcoes-dia" role="radiogroup">${opcoes.map(([k, n]) => `<label><input type="radio" name="tipo" value="${k}"${k === atualTipo ? ' checked' : ''}> ${esc(n)}</label>`).join('')}</div>
     <div class="form-grade" style="margin-top:8px">
@@ -161,8 +162,7 @@ function editarDia(c, d) {
       <label class="c3" data-so-turno>Saída<input name="sai" type="time" class="campo" value="${ESC.hm(hr.saida)}"></label>
       <label class="c6">Observação<input name="obs" class="campo" maxlength="200" value="${esc(ex?.obs || '')}" placeholder="Ex.: trocou com a Ana; atestado de 1 dia"></label>
       <label class="c12 marcar" data-so-ausencia><input type="checkbox" name="cobrir"> Chamar freelancer para cobrir este dia</label>
-      <label class="c6" data-so-cobrir>Freelancer<select name="fl" class="campo"><option value="">— escolha —</option>${fls.map(f => `<option value="${f.id}">${esc(f.nome)}${f.funcao ? ' · ' + esc(f.funcao) : ''}</option>`).join('')}</select></label>
-      <label class="c6" data-so-cobrir>ou novo (nome)<input name="flNovo" class="campo" maxlength="80"></label>
+      <label class="c12" data-so-cobrir>Freelancer<input name="flBusca" class="campo" maxlength="80" placeholder="Digite nome, função, telefone ou CPF (ou o nome completo de alguém novo)"></label>
       <label class="c3" data-so-cobrir>Entrada<input name="flE" type="time" class="campo" value="${ESC.hm(ESC.horas(p)?.entrada) || '11:00'}"></label>
       <label class="c3" data-so-cobrir>Saída<input name="flS" type="time" class="campo" value="${ESC.hm(ESC.horas(p)?.saida) || '15:00'}"></label>
       <label class="c6" data-so-cobrir>Valor (R$)<input name="flV" class="campo" inputmode="decimal"></label></div>
@@ -189,12 +189,19 @@ function editarDia(c, d) {
     const igual = (dados.tipo === 'turno' ? p.tipo === 'turno' && hp && hd && ESC.hm(hp.entrada) === ESC.hm(hd.entrada) && ESC.hm(hp.saida) === ESC.hm(hd.saida) && (p.turno === dados.turno || !dados.turno) && !dados.unidade_id
       : p.tipo === dados.tipo) && !dados.obs;
     const cobrir = f.cobrir.checked && ['folga', 'falta', 'atestado', 'abonada'].includes(dados.tipo);
-    if (cobrir && !f.fl.value && !f.flNovo.value.trim()) return 'Escolha o freelancer (ou digite o nome de um novo) ou desmarque "Chamar freelancer".';
+    let fl = busFl.id(); const nomeNovo = f.flBusca.value.trim();
+    if (cobrir && !fl && nomeNovo) { const igual = ESC.freelancers().find(y => normalizar(y.nome) === normalizar(nomeNovo)); if (igual) fl = igual.id; }
+    if (cobrir && !fl && nomeNovo.length < 3) return 'Escolha o freelancer na lista (ou digite o nome completo de um novo) ou desmarque "Chamar freelancer".';
+    if (cobrir && !fl && !busFl.novo() && FL.itensBusca(c.unidade, d).some(i => casaBusca([i.nome, i.sub, i.busca].join(' '), nomeNovo)))
+      return `Já existe freelancer com “${nomeNovo}”: escolha na lista. Se for outra pessoa, escolha “+ Cadastrar novo”.`;
+    if (cobrir && fl && !FL.podeChamar(ESC.freelancers().find(y => y.id === fl))) return 'Este freelancer está bloqueado ou inativo.';
+    // Frequência alta do freelancer (risco de vínculo): avisa uma vez antes de gravar; Salvar de novo confirma
+    const aviso = cobrir && fl ? FL.avisoHabitual(fl, d) : '';
+    if (aviso && f.dataset.avisado !== aviso) { f.dataset.avisado = aviso; return '⚠ ' + aviso + ' Para chamar mesmo assim, clique em Salvar de novo.'; }
     let erro = igual ? (foto ? await ESC.apagar('escala_dias', foto) : '') : await ESC.salvar('escala_dias', { colaborador_id: c.id, data: d, ...dados }, foto);
     if (erro || !cobrir) return erro;
-    let fl = f.fl.value;
     const valor = f.flV.value.trim() ? Number(f.flV.value.replace(/\./g, '').replace(',', '.')) : Number(ESC.freelancer(fl).diaria || 0);
-    if (!fl) { fl = ESC.novoId(); erro = await ESC.salvar('freelancers', { id: fl, nome: f.flNovo.value.trim(), funcao: nomeCargo(c), diaria: valor || 0, ativo: true }); if (erro) return 'O dia foi gravado, mas o freelancer não: ' + erro; }
+    if (!fl) { fl = ESC.novoId(); erro = await ESC.salvar('freelancers', { id: fl, nome: nomeNovo, funcao: nomeCargo(c), diaria: valor || 0, ativo: true }); if (erro) return 'O dia foi gravado, mas o freelancer não: ' + erro; }
     erro = await ESC.salvar('freela_diarias', { freelancer_id: fl, unidade_id: ESC.unId(c.unidade), data: d, entrada: f.flE.value || '11:00', saida: f.flS.value || '15:00',
       funcao: nomeCargo(c).slice(0, 40), motivo: dados.tipo === 'folga' ? 'folga' : 'falta', cobre_colaborador_id: c.id, valor: valor || 0, situacao: 'combinada' });
     return erro ? 'O dia foi gravado, mas a diária do freelancer não: ' + erro : '';
@@ -208,7 +215,10 @@ function editarDia(c, d) {
   // escolheu um turno: preenche entrada e saída com o horário dele (dá para mudar)
   f.querySelectorAll('[name=tipo]').forEach(x => x.addEventListener('change', () => { const t = x.checked && ESC.turno(x.value.slice(2));
     if (t) { f.ent.value = ESC.hm(t.entrada); f.sai.value = ESC.hm(t.saida); } else if (x.checked && x.value === 't:') f.ent.focus(); }));
-  f.fl.onchange = () => { const x = ESC.freelancer(f.fl.value); if (x.diaria && !f.flV.value) f.flV.value = numero(x.diaria, 2); };
+  // freelancer: pesquisa ao digitar (quem já trabalhou nesta unidade primeiro); escolher traz a diária do cadastro
+  const busFl = campoBusca(f.flBusca, { itens: () => FL.itensBusca(c.unidade, d), vazio: 'Ninguém com esse nome. Digite o nome completo para cadastrar.',
+    novo: q => q.length >= 3 ? `+ Cadastrar novo freelancer: “${q}”` : '',
+    aoEscolher: it => { const x = it && ESC.freelancer(it.id); if (x?.diaria && !f.flV.value) f.flV.value = numero(x.diaria, 2); } });
   ver();
   v.querySelector('[data-voltar]')?.addEventListener('click', async () => {
     const erro = await ESC.apagar('escala_dias', foto); if (erro) v.querySelector('#fMsg').textContent = erro; else v.remove(); });
