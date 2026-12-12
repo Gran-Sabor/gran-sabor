@@ -32,6 +32,8 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
 - RH e escala no banco: `colaboradores`, `escala_turnos`, `escala_funcionamento` (abre/fecha/mínimo por unidade e dia da semana),
   `escala_padrao` (folgas), `escala_dias` (troca, folga, falta, atestado), `feriados`, `freelancers`, `freela_diarias`.
   A casca (`carregarRH` em sistema.js) monta `COLABORADORES`, `TURNOS` e `FERIADOS` a partir do banco e refaz no mesmo objeto a cada mudança.
+  Turno no cadastro do colaborador (Alexandre, 12/12/2026): um turno da Configuração OU "Horário manual (digitar)" com entrada e saída digitadas
+  (gravadas em `escala_padrao.entrada/saida`; `colaboradores.turno` guarda o turno base). Digitar horário diferente do turno vira manual sozinho.
   `assets/js/escala.js` (ESC) é a regra da escala num lugar só (dia de cada pessoa, cobertura mínima, faltas, pagamento de freelancer);
   a folha desconta falta direto da escala (`ESC.faltasNoMes`), sem lançamento. `UNIDADE_EMPRESA` mora em menu.js.
   Colaboradores reais entram pela tela (Novo ou "Importar planilha"), nunca pelo repositório.
