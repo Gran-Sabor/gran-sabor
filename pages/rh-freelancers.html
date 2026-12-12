@@ -15,14 +15,14 @@
 </head>
 <body>
 <div class="tela">
-  <div class="tela-cab"><h1>Freelancers</h1><span class="sub">Contratação, diárias, pagamento e custo · cada diária vira conta a pagar</span>
+  <div class="tela-cab"><h1>Freelancers</h1><span class="sub">1 Solicitação (loja) · 2 Confirmação (loja) · 3 Pagamento (financeiro)</span>
     <div class="dir"><span class="etiqueta exemplo oculto" id="etqExemplo" title="Dados fictícios: nada é gravado">exemplo</span>
       <button type="button" class="btn" data-abrir="escala">Ver escala</button>
       <button type="button" class="btn" id="btnExportar">Exportar</button>
       <button type="button" class="btn" id="btnNovoFl">+ Freelancer</button>
-      <button type="button" class="btn btn-pri" id="btnNovo">+ Nova diária</button></div></div>
+      <button type="button" class="btn btn-pri" id="btnNovo">+ Solicitar freelancer</button></div></div>
   <div id="filtros"></div>
-  <div class="abas-tela" id="abas"><button type="button" data-aba="diarias" class="ativa">Diárias</button><button type="button" data-aba="cadastro">Freelancers e contratação</button><button type="button" data-aba="custos">Custos</button></div>
+  <div class="abas-tela" id="abas"><button type="button" data-aba="solic" class="ativa">1 · Solicitações</button><button type="button" data-aba="conf">2 · Confirmação</button><button type="button" data-aba="pagto">3 · Pagamento</button><button type="button" data-aba="cadastro">Cadastro</button><button type="button" data-aba="custos">Custos</button></div>
   <section class="kpis" id="kpis"></section>
   <div id="conteudo"></div>
 </div>
@@ -35,14 +35,16 @@
 <script src="../assets/js/tela.js?v=9"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/folha.js?v=10"></script>
-<script src="../assets/js/escala.js?v=8"></script>
-<script src="../assets/js/freelas.js?v=2"></script>
+<script src="../assets/js/escala.js?v=9"></script>
+<script src="../assets/js/freelas.js?v=3"></script>
 <script src="../assets/js/cadastro.js?v=13"></script>
 <script>
-/* Freelancers: cadastro e ficha de contratação, diárias (convite, confirmação, avaliação), pagamento e custo.
-   Regras e contas em freelas.js (FL) e escala.js (ESC): nada calculado aqui fica guardado.
-   As 3 empresas sempre separadas: filtro, indicadores por empresa e agrupamento. */
-let aba = 'diarias';
+/* Freelancers em três etapas (pedido do Alexandre, 12/12/2026):
+   1. Solicitação (gerente da loja): freelancer, unidade (sempre escolhida à mão), dia, horário, valor e forma de pagamento.
+   2. Confirmação (loja): trabalhou ou não veio, dia em que trabalhou e qualidade do serviço.
+   3. Pagamento (financeiro): gera a conta a pagar; só com o cadastro completo (o gerente cadastra só nome e Pix).
+   Regras e contas em freelas.js (FL) e escala.js (ESC): nada calculado aqui fica guardado. As 3 empresas sempre separadas. */
+let aba = 'solic';
 janela.nota = ESC.REAL ? 'Grava no banco e aparece na hora nas outras telas' : 'Exemplo: as alterações somem ao recarregar';
 $('etqExemplo').classList.toggle('oculto', ESC.REAL);
 const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, periodo: true, placeholder: 'Função, motivo, unidade, observação… (atalho: /)' });
@@ -51,88 +53,132 @@ $('filtros').insertAdjacentHTML('beforeend', '<input class="campo" id="fFreela" 
 const fFreela = campoBusca($('fFreela'), { vazio: 'Ninguém com esse nome.',
   itens: () => ESC.freelancers().slice().sort((a, b) => (b.ativo - a.ativo) || a.nome.localeCompare(b.nome)).map(f => ({ id: f.id, nome: f.nome,
     busca: [f.cpf, f.telefone, String(f.telefone || '').replace(/\D/g, '')].join(' '),
-    sub: [f.funcao, f.diaria ? reais(f.diaria) : '', FL.situacao(f) !== 'ativo' ? FL.situacao(f) : ''].filter(Boolean).join(' · ') })),
+    sub: [f.funcao, f.diaria ? reais(f.diaria) : '', FL.situacao(f) !== 'ativo' ? FL.situacao(f) : '', f.cadastro_pendente ? 'cadastro pendente' : ''].filter(Boolean).join(' · ') })),
   aoEscolher: it => { filtro.freela = it ? it.id : ''; desenhar(); } });
 $('fFreela').addEventListener('input', () => { if (!$('fFreela').value.trim() && filtro.freela) { filtro.freela = ''; desenhar(); } });
 const porEmpresa = (itens, valor) => EMPRESAS.map(e => `${e.nome.replace('Empresa ', 'E')}: ${valor(itens.filter(i => i.empresa === e.id))}`).join(' · ');
 const soma = l => reais(FL.soma(l));
 const kpis = l => l.map(([t, v, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${v}</div><div class="kpi-ctx">${c || ''}</div></div>`).join('');
 const diaBR = iso => `${dataBR(iso + 'T12:00')} <small class="sub">${ESC.SEM[ESC.dow(iso)]}</small>`;
+const vermelho = n => `<span class="${n ? 'desce' : ''}">${n}</span>`;
+// Etapa 3 é do financeiro: só quem abre Contas a pagar gera o pagamento e completa o cadastro
+const ehFinanceiro = () => { try { return window.parent?.telaLiberada ? window.parent.telaLiberada('pagar') : true; } catch { return true; } };
+const forma = x => FL.FORMAS[x.forma_pagamento] ? esc(FL.FORMAS[x.forma_pagamento]) : '<span class="pend">sem forma</span>';
 
-/* ---------- Diárias ---------- */
+/* ---------- Diárias do período (base das três etapas) ---------- */
 function diarias() {
   const de = filtro.de || '0000', ate = filtro.ate || '9999';
   return ESC.diarias().filter(x => x.data >= de && x.data <= ate).map(x => { const un = ESC.unCod(x.unidade_id), fl = ESC.freelancer(x.freelancer_id);
     return { x, un, empresa: UNIDADE_EMPRESA[un], fl, conta: FL.contaDe(x), valor: Number(x.valor || 0) }; })
     .filter(i => noFiltro(filtro, { empresa: i.empresa, unidade: i.un }) && (!filtro.freela || i.x.freelancer_id === filtro.freela) && casaBusca([i.fl.nome, i.x.funcao, ESC.MOTIVOS[i.x.motivo], i.x.obs, nomeUnidade(i.un),
-      i.x.cobre_colaborador_id ? colab(i.x.cobre_colaborador_id).nome : ''].join(' '), filtro.busca))
+      FL.FORMAS[i.x.forma_pagamento], i.x.cobre_colaborador_id ? colab(i.x.cobre_colaborador_id).nome : ''].join(' '), filtro.busca))
     .sort((a, b) => b.x.data.localeCompare(a.x.data) || ESC.hm(a.x.entrada).localeCompare(ESC.hm(b.x.entrada)));
 }
+const aConfirmar = l => l.filter(i => i.x.situacao === 'combinada' && i.x.data <= hojeISO());
 const aPagar = l => l.filter(i => i.x.situacao === 'trabalhou' && !i.x.conta_pagar_id);
-const aConfirmar = l => l.filter(i => i.x.situacao === 'combinada' && i.x.data < hojeISO());
-function abaDiarias() {
-  const ds = diarias(), valem = ds.filter(i => ESC.valeDiaria(i.x));
-  const sem = aPagar(ds), conf = aConfirmar(ds), pagas = ds.filter(i => i.conta?.pago), abertas = ds.filter(i => i.conta && !i.conta.pago);
-  $('kpis').innerHTML = kpis([
-    ['Diárias no período', valem.length, porEmpresa(valem, l => l.length)],
-    ['Custo das diárias', soma(valem), porEmpresa(valem, l => soma(l).replace('R$', '').trim())],
-    ['Passou do dia, sem confirmar', `<span class="${conf.length ? 'desce' : ''}">${conf.length}</span>`, 'marque se trabalhou ou não veio'],
-    ['Trabalhou, sem pagamento', `<span class="${sem.length ? 'desce' : ''}">${sem.length}</span>`, soma(sem)],
-    ['Em contas a pagar', abertas.length, soma(abertas)],
-    ['Pagas', pagas.length, soma(pagas)]
-  ]);
+// por que a diária trabalhada ainda não pode ir para contas a pagar ('' = pode)
+const travaPagto = i => !(i.valor > 0) ? 'sem valor' : !FL.FORMAS[i.x.forma_pagamento] ? 'sem forma de pagamento'
+  : i.fl.cadastro_pendente ? 'cadastro pendente' : i.x.forma_pagamento === 'banco' && !String(i.fl.pix || '').trim() ? 'sem chave Pix' : '';
+// em que etapa a diária está
+function etapa(i) {
+  const x = i.x;
+  if (x.situacao === 'cancelada') return '<span class="etiqueta">cancelada</span>';
+  if (x.situacao === 'nao_veio') return '<span class="etiqueta perigo">não veio</span>';
+  if (x.situacao === 'combinada') return x.data <= hojeISO() ? '<span class="etiqueta pendente">2 · confirmar</span>' : '<span class="etiqueta">1 · solicitada</span>';
+  if (i.conta) return i.conta.pago ? `<span class="etiqueta completa">pago ${ESC.dm(i.conta.pagoEm)}</span>` : `<span class="etiqueta pendente">3 · a pagar ${ESC.dm(i.conta.vencimento)}</span>`;
+  if (x.conta_pagar_id) return '<span class="etiqueta pendente">conta não encontrada</span>';
+  return '<span class="etiqueta pendente">3 · financeiro</span>';
+}
+const nomeFl = i => `<b>${esc(i.fl.nome)}</b> <small class="sub">${esc(i.x.funcao)}</small>${i.fl.cadastro_pendente ? ' <span class="etiqueta pendente" title="Cadastro feito na loja: o financeiro completa">cadastro pendente</span>' : ''}`;
+const motivo = i => esc(ESC.MOTIVOS[i.x.motivo]) + (i.x.cobre_colaborador_id ? ` <small class="sub">cobre ${esc(colab(i.x.cobre_colaborador_id).nome.split(' ')[0])}</small>` : '');
+function tabela(ds, cab, linha, vazio) {
   const grupos = EMPRESAS.map(e => [e, ds.filter(i => i.empresa === e.id)]).filter(([, l]) => l.length);
-  const pag = i => i.conta ? (i.conta.pago ? `<span class="etiqueta completa">pago ${ESC.dm(i.conta.pagoEm)}</span>` : `<span class="etiqueta pendente">a pagar ${ESC.dm(i.conta.vencimento)}</span>`)
-      + (i.conta.diarias > 1 ? ` <small class="sub">junto com ${i.conta.diarias - 1}</small>` : '')
-      + (Math.abs(i.conta.valor - i.conta.somaDiarias) >= 0.01 ? ` <span class="etiqueta perigo" title="As diárias somam ${reais(i.conta.somaDiarias)} e a conta a pagar está com ${reais(i.conta.valor)}">dif. ${reais(i.conta.somaDiarias - i.conta.valor)}</span>` : '')
-    : i.x.conta_pagar_id ? '<span class="etiqueta pendente">conta apagada?</span>'
-    : i.x.situacao === 'trabalhou' ? `<button type="button" class="btn btn-mini" data-pagar="${i.x.id}">Gerar pagamento</button>` : '<span class="sub">—</span>';
-  const acoes = i => {
-    const b = [];
-    if (i.x.situacao === 'combinada') { const w = FL.linkConvite(i.x); if (w) b.push(`<a class="btn btn-mini" href="${esc(w)}" target="_blank" rel="noopener" title="Abrir o WhatsApp com a mensagem pronta">WhatsApp</a>`);
-      if (i.x.data <= hojeISO()) b.push(`<button type="button" class="btn btn-mini" data-veio="${i.x.id}">Trabalhou</button><button type="button" class="btn btn-mini" data-naoveio="${i.x.id}">Não veio</button>`); }
-    return b.join('');
-  };
-  const sit = i => esc(ESC.SITUACOES[i.x.situacao]) + (i.x.avaliacao ? ` <span class="estrelas" title="Avaliação do dia">${FL.estrelas(i.x.avaliacao)}</span>` : '')
-    + (i.x.entrada_real || i.x.saida_real ? ` <small class="sub">real ${ESC.hm(i.x.entrada_real) || '?'}–${ESC.hm(i.x.saida_real) || '?'}</small>` : '');
-  return `${conf.length ? `<div class="aviso">${conf.length} diária(s) já passaram e continuam "combinada": confirme se o freelancer trabalhou (o pagamento só sai depois disso).</div>` : ''}
-    ${sem.length ? `<div class="aviso">${sem.length} diária(s) trabalhada(s) ainda sem pagamento (${soma(sem)}). <button type="button" class="btn btn-mini" data-pagartodas>Gerar pagamento de todas</button></div>` : ''}
-    <section class="cartao"><div class="rolagem"><table class="tabela clicavel"><thead><tr><th>Dia</th><th>Unidade</th><th>Freelancer</th><th>Horário</th><th>Motivo</th><th class="num">Valor</th><th>Situação</th><th>Pagamento</th><th></th></tr></thead><tbody>
-    ${grupos.map(([e, l]) => `<tr class="grupo"><td colspan="9">${esc(e.nome)} <span class="sub">${l.length} · ${soma(l.filter(i => ESC.valeDiaria(i.x)))}</span></td></tr>` + l.map(i => `<tr data-diaria="${i.x.id}" tabindex="0"${ESC.valeDiaria(i.x) ? '' : ' class="inativa"'}>
-      <td>${diaBR(i.x.data)}</td><td>${esc(nomeUnidade(i.un))}</td><td><b>${esc(i.fl.nome)}</b> <small class="sub">${esc(i.x.funcao)}</small> ${FL.etqHabitual(FL.habitualidade(i.x.freelancer_id, i.x.data))}</td>
-      <td>${ESC.hm(i.x.entrada)}–${ESC.hm(i.x.saida)}</td><td>${esc(ESC.MOTIVOS[i.x.motivo])}${i.x.cobre_colaborador_id ? ` <small class="sub">cobre ${esc(colab(i.x.cobre_colaborador_id).nome.split(' ')[0])}</small>` : ''}</td>
-      <td class="num">${reais(i.valor)}</td><td>${sit(i)}</td><td>${pag(i)}</td><td class="acoes">${acoes(i)}</td></tr>`).join('')).join('')
-      || '<tr><td colspan="9" class="vazio">Nenhuma diária no período. Use "+ Nova diária" ou chame pela Escala (clique no dia de quem faltou).</td></tr>'}</tbody></table></div></section>
-    <div class="form-nota">Gerar pagamento cria a conta em Contas a pagar na unidade da diária (favorecido "Freelancer · nome"). Dá para juntar as diárias de cada freelancer numa conta só.
-      Depois de gerada, valor e dia ficam travados; diferença se acerta em Contas a pagar, com acerto visível.</div>`;
+  return `<section class="cartao"><div class="rolagem"><table class="tabela clicavel"><thead><tr>${cab.map(c => `<th${c.startsWith('$') ? ' class="num"' : ''}>${c.replace('$', '')}</th>`).join('')}</tr></thead><tbody>
+    ${grupos.map(([e, l]) => `<tr class="grupo"><td colspan="${cab.length}">${esc(e.nome)} <span class="sub">${l.length} · ${soma(l.filter(i => ESC.valeDiaria(i.x)))}</span></td></tr>` + l.map(linha).join('')).join('')
+    || `<tr><td colspan="${cab.length}" class="vazio">${vazio}</td></tr>`}</tbody></table></div></section>`;
+}
+
+/* ---------- 1. Solicitações ---------- */
+function abaSolic() {
+  const ds = diarias(), valem = ds.filter(i => ESC.valeDiaria(i.x)), futuras = ds.filter(i => i.x.situacao === 'combinada' && i.x.data > hojeISO());
+  const porForma = k => valem.filter(i => i.x.forma_pagamento === k);
+  $('kpis').innerHTML = kpis([
+    ['Solicitações no período', valem.length, porEmpresa(valem, l => l.length)],
+    ['Valor solicitado', soma(valem), porEmpresa(valem, l => soma(l).replace('R$', '').trim())],
+    ['Ainda vão acontecer', futuras.length, soma(futuras)],
+    ['Pelo banco (Pix)', soma(porForma('banco')), `${porForma('banco').length} diária(s)`],
+    ['Em dinheiro', soma(porForma('dinheiro')), `${porForma('dinheiro').length} diária(s)`]
+  ]);
+  return tabela(ds, ['Dia da execução', 'Unidade', 'Freelancer', 'Horário', 'Motivo', '$Valor', 'Forma', 'Etapa', ''], i => `<tr data-diaria="${i.x.id}" tabindex="0"${ESC.valeDiaria(i.x) ? '' : ' class="inativa"'}>
+      <td>${diaBR(i.x.data)}</td><td>${esc(nomeUnidade(i.un))}</td><td>${nomeFl(i)} ${FL.etqHabitual(FL.habitualidade(i.x.freelancer_id, i.x.data))}</td>
+      <td>${ESC.hm(i.x.entrada)}–${ESC.hm(i.x.saida)}</td><td>${motivo(i)}</td><td class="num">${reais(i.valor)}</td><td>${forma(i.x)}</td><td>${etapa(i)}</td>
+      <td class="acoes">${i.x.situacao === 'combinada' && FL.linkConvite(i.x) ? `<a class="btn btn-mini" href="${esc(FL.linkConvite(i.x))}" target="_blank" rel="noopener" title="Abrir o WhatsApp com a mensagem pronta">WhatsApp</a>` : ''}</td></tr>`,
+    'Nenhuma solicitação no período. Use "+ Solicitar freelancer" ou chame pela Escala (clique no dia de quem faltou).')
+    + `<div class="form-nota">A solicitação leva freelancer, unidade, dia da execução, valor e forma de pagamento (banco ou dinheiro). Clique na linha para corrigir enquanto não tem pagamento.
+      Freelancer novo: "+ Freelancer" (só nome e Pix) ou digite o nome na própria solicitação; o financeiro completa o cadastro.</div>`;
+}
+
+/* ---------- 2. Confirmação ---------- */
+function abaConf() {
+  const ds = diarias(), pend = aConfirmar(ds), feitas = ds.filter(i => ['trabalhou', 'nao_veio'].includes(i.x.situacao));
+  const notas = feitas.filter(i => i.x.avaliacao), media = notas.length ? notas.reduce((a, i) => a + Number(i.x.avaliacao), 0) / notas.length : 0;
+  $('kpis').innerHTML = kpis([
+    ['Aguardando confirmação', vermelho(pend.length), soma(pend)],
+    ['Trabalhou', feitas.filter(i => i.x.situacao === 'trabalhou').length, soma(feitas.filter(i => i.x.situacao === 'trabalhou'))],
+    ['Não veio', feitas.filter(i => i.x.situacao === 'nao_veio').length, 'não gera pagamento'],
+    ['Qualidade média', notas.length ? `<span class="estrelas">${FL.estrelas(media)}</span> ${numero(media, 1)}` : '—', `${notas.length} avaliação(ões)`]
+  ]);
+  const lista = [...pend, ...feitas];
+  return `${pend.length ? `<div class="aviso">${pend.length} solicitação(ões) já chegaram no dia e esperam confirmação: confirme se trabalhou, o dia e a qualidade do serviço. Sem isso o financeiro não paga.</div>` : ''}`
+    + tabela(lista, ['Dia solicitado', 'Unidade', 'Freelancer', '$Valor', 'Etapa', 'Dia trabalhado', 'Qualidade', 'Confirmado em', ''], i => `<tr data-conf="${i.x.id}" tabindex="0">
+      <td>${diaBR(i.x.data)}</td><td>${esc(nomeUnidade(i.un))}</td><td>${nomeFl(i)}</td><td class="num">${reais(i.valor)}</td><td>${etapa(i)}</td>
+      <td>${i.x.situacao === 'trabalhou' ? `${ESC.dm(i.x.data)} <small class="sub">${ESC.hm(i.x.entrada_real || i.x.entrada)}–${ESC.hm(i.x.saida_real || i.x.saida)}</small>` : '<span class="sub">—</span>'}</td>
+      <td>${i.x.avaliacao ? `<span class="estrelas">${FL.estrelas(i.x.avaliacao)}</span>` : '<span class="sub">—</span>'}</td>
+      <td>${i.x.confirmado_em ? dataBR(i.x.confirmado_em) : '<span class="sub">—</span>'}</td>
+      <td class="acoes">${i.x.conta_pagar_id ? '' : `<button type="button" class="btn btn-mini${i.x.situacao === 'combinada' ? ' btn-pri' : ''}" data-confirmar="${i.x.id}">${i.x.situacao === 'combinada' ? 'Confirmar' : 'Corrigir'}</button>`}</td></tr>`,
+    'Nada para confirmar no período. A solicitação aparece aqui a partir do dia da execução.')
+    + '<div class="form-nota">Confirmar = dizer se trabalhou (dia e horário real) e dar a nota da qualidade do serviço. Depois que o financeiro gera o pagamento, a confirmação trava.</div>';
+}
+
+/* ---------- 3. Pagamento (financeiro) ---------- */
+function abaPagto() {
+  const ds = diarias().filter(i => i.x.situacao === 'trabalhou'), sem = aPagar(ds), prontas = sem.filter(i => !travaPagto(i)), travadas = sem.filter(travaPagto);
+  const abertas = ds.filter(i => i.conta && !i.conta.pago), pagas = ds.filter(i => i.conta?.pago), fin = ehFinanceiro();
+  $('kpis').innerHTML = kpis([
+    ['Prontas para pagar', vermelho(prontas.length), soma(prontas)],
+    ['Travadas', vermelho(travadas.length), 'cadastro pendente, sem Pix ou sem forma'],
+    ['Em contas a pagar', abertas.length, soma(abertas)],
+    ['Pagas', pagas.length, soma(pagas)],
+    ['Banco × dinheiro (a gerar)', `${soma(prontas.filter(i => i.x.forma_pagamento === 'banco'))} · ${soma(prontas.filter(i => i.x.forma_pagamento === 'dinheiro'))}`, 'Pix · dinheiro']
+  ]);
+  const pag = i => { if (i.conta) return etapa(i) + (i.conta.diarias > 1 ? ` <small class="sub">junto com ${i.conta.diarias - 1}</small>` : '')
+      + (Math.abs(i.conta.valor - i.conta.somaDiarias) >= 0.01 ? ` <span class="etiqueta perigo" title="As diárias somam ${reais(i.conta.somaDiarias)} e a conta a pagar está com ${reais(i.conta.valor)}">dif. ${reais(i.conta.somaDiarias - i.conta.valor)}</span>` : '');
+    const t = travaPagto(i);
+    if (t) return `<span class="pend">${esc(t)}</span>` + (fin && /cadastro|Pix/.test(t) ? ` <button type="button" class="btn btn-mini" data-freela="${i.fl.id}">Completar cadastro</button>` : '');
+    return fin ? `<button type="button" class="btn btn-mini btn-pri" data-pagar="${i.x.id}">Gerar pagamento</button>` : '<span class="sub">aguarda o financeiro</span>'; };
+  return `${!fin ? '<div class="aviso">Esta etapa é do financeiro: aqui você acompanha, mas só quem abre Contas a pagar gera o pagamento e completa o cadastro.</div>' : ''}
+    ${fin && prontas.length ? `<div class="aviso">${prontas.length} diária(s) confirmada(s) prontas para pagar (${soma(prontas)}). <button type="button" class="btn btn-mini" data-pagartodas>Gerar pagamento de todas</button></div>` : ''}`
+    + tabela(ds, ['Dia trabalhado', 'Unidade', 'Freelancer', '$Valor', 'Forma', 'Pix', 'Qualidade', 'Pagamento'], i => `<tr data-diaria="${i.x.id}" tabindex="0">
+      <td>${diaBR(i.x.data)}</td><td>${esc(nomeUnidade(i.un))}</td><td>${nomeFl(i)}</td><td class="num">${reais(i.valor)}</td><td>${forma(i.x)}</td>
+      <td>${i.x.forma_pagamento === 'banco' ? (esc(i.fl.pix) || '<span class="pend">sem Pix</span>') : '<span class="sub">—</span>'}</td>
+      <td>${i.x.avaliacao ? `<span class="estrelas">${FL.estrelas(i.x.avaliacao)}</span>` : '—'}</td><td class="acoes">${pag(i)}</td></tr>`,
+    'Nenhuma diária confirmada como "Trabalhou" no período.')
+    + `<div class="form-nota">Gerar pagamento cria a conta em Contas a pagar na unidade da diária (favorecido "Freelancer · nome", categoria 4.09, forma Pix ou Dinheiro conforme a solicitação).
+      Dá para juntar as diárias do mesmo freelancer, unidade e forma numa conta só. Cadastro pendente (feito na loja) precisa de CPF e Pix antes de pagar. Depois de gerada, valor e dia ficam travados.</div>`;
 }
 function gerarPagamentos(itens) {
+  itens = itens.filter(i => !travaPagto(i));
+  if (!itens.length) return janela('Nada para gerar', '<p>As diárias escolhidas estão travadas (cadastro pendente, sem Pix ou sem forma de pagamento).</p>', 'Entendi', () => '');
   const total = itens.reduce((a, i) => a + i.valor, 0), fotos = itens.map(i => ({ ...i.x }));
-  const varias = new Set(itens.map(i => i.x.freelancer_id + '|' + i.x.unidade_id)).size < itens.length;
-  janela(itens.length > 1 ? `Gerar ${itens.length} pagamentos` : `Pagamento · ${itens[0].fl.nome}`, `<p>${itens.map(i => `${esc(i.fl.nome)} · ${ESC.dm(i.x.data)} · ${esc(nomeUnidade(i.un))} · <b>${reais(i.valor)}</b>`).join('<br>')}</p>
+  const varias = new Set(itens.map(i => i.x.freelancer_id + '|' + i.x.unidade_id + '|' + i.x.forma_pagamento)).size < itens.length;
+  janela(itens.length > 1 ? `Gerar ${itens.length} pagamentos` : `Pagamento · ${itens[0].fl.nome}`, `<p>${itens.map(i => `${esc(i.fl.nome)} · ${ESC.dm(i.x.data)} · ${esc(nomeUnidade(i.un))} · ${esc(FL.FORMAS[i.x.forma_pagamento])} · <b>${reais(i.valor)}</b>`).join('<br>')}</p>
     <div class="form-grade"><label class="c4">Vencimento<input name="venc" type="date" class="campo" value="${hojeISO()}"></label>
-    ${varias ? '<label class="c8 marcar"><input type="checkbox" name="juntar" checked> Uma conta só por freelancer e unidade (paga tudo num Pix)</label>' : ''}</div>
+    ${varias ? '<label class="c8 marcar"><input type="checkbox" name="juntar" checked> Uma conta só por freelancer, unidade e forma de pagamento</label>' : ''}</div>
     <div class="form-nota">Total ${reais(total)}. Ao confirmar, o sistema relê cada diária: se alguma mudou em outra tela, ela não é gerada e aparece o valor novo.</div>`, 'Gerar', async f => {
     if (!f.venc.value) return 'Informe o vencimento.';
     await ESC.garantirPagar();
     return FL.gerarPagamentos(fotos, f.venc.value, !!f.juntar?.checked);
   });
-}
-// Confirmação rápida do dia (relê antes de gravar)
-async function marcar(id, situacao) {
-  const atual = ESC.diarias().find(x => x.id === id);
-  if (!atual || atual.situacao !== 'combinada') return desenhar();
-  if (situacao === 'nao_veio') {
-    return janela(`Não veio · ${ESC.freelancer(atual.freelancer_id).nome}`, `<p>${ESC.dm(atual.data)} · ${esc(nomeUnidade(ESC.unCod(atual.unidade_id)))}. A diária fica registrada como "Não veio" e não gera pagamento.</p>
-      <div class="form-grade"><label class="c12">Observação<input name="obs" class="campo" maxlength="200" value="${esc(atual.obs)}" placeholder="Ex.: não avisou"></label>
-      <label class="c6 marcar"><input type="checkbox" name="bloq"> Bloquear este freelancer (não chamar mais)</label></div>`, 'Confirmar', async f => {
-      const e = await ESC.salvar('freela_diarias', { situacao: 'nao_veio', obs: f.obs.value.trim() }, { ...atual });
-      if (e || !f.bloq.checked) return e;
-      const fl = ESC.freelancers().find(y => y.id === atual.freelancer_id);
-      return ESC.salvar('freelancers', { bloqueado: true, motivo_bloqueio: ('Não veio em ' + ESC.dm(atual.data) + (f.obs.value.trim() ? ': ' + f.obs.value.trim() : '')).slice(0, 200) }, fl);
-    });
-  }
-  ESC.janelaDiaria(atual).querySelector('[name=sit]').value = 'trabalhou';
 }
 
 /* ---------- Freelancers e contratação ---------- */
@@ -147,28 +193,32 @@ function doPeriodo(f) {
 function abaCadastro() {
   const fs = freelasFiltrados(), ativos = fs.filter(FL.podeChamar);
   const hs = Object.fromEntries(fs.map(f => [f.id, FL.habitualidade(f.id)]));
-  const incompletos = ativos.filter(f => FL.pendencias(f).length), risco = ativos.filter(f => hs[f.id].nivel);
+  const incompletos = ativos.filter(f => FL.pendencias(f).length), risco = ativos.filter(f => hs[f.id].nivel), pendentes = fs.filter(f => f.cadastro_pendente && f.ativo);
   $('kpis').innerHTML = kpis([
     ['Freelancers ativos', ativos.length, `${fs.length} cadastrado(s) · ${fs.filter(f => f.bloqueado).length} bloqueado(s)`],
+    ['Cadastro pendente', vermelho(pendentes.length), 'feito na loja (nome e Pix): o financeiro completa'],
     ['Ficha incompleta', `<span class="${incompletos.length ? 'desce' : ''}">${incompletos.length}</span>`, 'documentos, termo, Pix ou telefone'],
     ['Frequência alta', `<span class="${risco.length ? 'desce' : ''}">${risco.length}</span>`, `risco de vínculo · ${FL.REGRA.semanaAtencao}+/semana ou ${FL.REGRA.trintaAtencao}+ em 30 dias`],
     ['Chamados no período', fs.filter(f => doPeriodo(f).length).length, 'com ao menos 1 diária'],
     ['Diária média', reais(fs.filter(f => f.diaria > 0).reduce((a, f, _, l) => a + f.diaria / l.length, 0)), 'valor de referência']
   ]);
   const sit = f => f.bloqueado ? `<span class="etiqueta perigo" title="${esc(f.motivo_bloqueio)}">bloqueado</span>` : f.ativo ? '<span class="etiqueta completa">ativo</span>' : '<span class="etiqueta">inativo</span>';
-  return `${risco.length ? `<div class="aviso">Frequência alta: ${risco.map(f => `<b>${esc(f.nome)}</b> (${esc(hs[f.id].texto)})`).join(', ')}. Chamar a mesma pessoa com frequência pode caracterizar vínculo de emprego: alterne ou avalie contratar (regra de exemplo, confirmar com o contador).</div>` : ''}
+  return `${pendentes.length && ehFinanceiro() ? `<div class="aviso">${pendentes.length} cadastro(s) feito(s) na loja aguardam o financeiro: ${pendentes.map(f => `<b>${esc(f.nome)}</b>`).join(', ')}. Clique na linha e complete CPF e documentos (sem isso o pagamento não sai).</div>` : ''}
+    ${risco.length ? `<div class="aviso">Frequência alta: ${risco.map(f => `<b>${esc(f.nome)}</b> (${esc(hs[f.id].texto)})`).join(', ')}. Chamar a mesma pessoa com frequência pode caracterizar vínculo de emprego: alterne ou avalie contratar (regra de exemplo, confirmar com o contador).</div>` : ''}
     <section class="cartao"><div class="rolagem"><table class="tabela clicavel"><thead><tr><th>Nome</th><th>Situação</th><th>Função</th><th>Telefone</th><th>Ficha</th><th>Avaliação</th><th class="num">Diária</th><th class="num">Últimos 30 dias</th><th class="num">No período</th><th></th></tr></thead><tbody>
     ${fs.map(f => { const l = doPeriodo(f), p = FL.pendencias(f), av = FL.avaliacao(f.id), h = hs[f.id];
-      return `<tr data-freela="${f.id}" tabindex="0"${FL.podeChamar(f) ? '' : ' class="inativa"'}><td><b>${esc(f.nome)}</b></td><td>${sit(f)}</td><td>${esc(f.funcao) || '—'}</td><td>${esc(f.telefone) || '—'}</td>
+      return `<tr data-freela="${f.id}" tabindex="0"${FL.podeChamar(f) ? '' : ' class="inativa"'}><td><b>${esc(f.nome)}</b></td><td>${sit(f)}${f.cadastro_pendente ? ' <span class="etiqueta pendente">cadastro pendente</span>' : ''}</td><td>${esc(f.funcao) || '—'}</td><td>${esc(f.telefone) || '—'}</td>
       <td>${p.length ? `<span class="pend" title="Falta: ${esc(p.join(', '))}">falta ${p.length}: ${esc(p.slice(0, 2).join(', '))}${p.length > 2 ? '…' : ''}</span>` : '<span class="etiqueta completa">completa</span>'}</td>
       <td>${av ? `<span class="estrelas">${FL.estrelas(av.media)}</span> <small class="sub">${numero(av.media, 1)} (${av.n})</small>` : '<span class="sub">—</span>'}</td>
       <td class="num">${reais(f.diaria)}</td><td class="num">${h.trinta} ${FL.etqHabitual(h)}</td><td class="num">${l.length}<small class="sub">${soma(l)}</small></td>
       <td class="acoes"><button type="button" class="btn btn-mini" data-recibo="${f.id}">Recibo</button></td></tr>`; }).join('')
-      || '<tr><td colspan="10" class="vazio">Nenhum freelancer cadastrado. Use "+ Freelancer".</td></tr>'}</tbody></table></div></section>
+      || '<tr><td colspan="10" class="vazio">Nenhum freelancer cadastrado. Use "+ Freelancer" (nome e Pix).</td></tr>'}</tbody></table></div></section>
     <div class="form-nota">Contratação: confira documento com foto, CPF e comprovante de endereço, e colha a assinatura do termo de prestação de serviço autônomo antes da primeira diária.
       Recibo: lista as diárias trabalhadas no período do filtro para o freelancer assinar.</div>`;
 }
 function editarFreela(fl) {
+  if (fl && !ehFinanceiro()) return janela(fl.nome, `<p>${fl.cadastro_pendente ? 'Cadastro pendente: o financeiro completa CPF, documentos e termo.' : 'Cadastro completo.'}
+    Pix: <b>${esc(fl.pix) || '—'}</b>. Para mudar o cadastro, fale com o financeiro.</p>`, 'OK', () => '');
   const foto = fl ? { ...fl } : null, x = fl || { nome: '', cpf: '', telefone: '', pix: '', funcao: '', diaria: 0, ativo: true, obs: '', doc_identidade: false, doc_endereco: false, termo_assinado_em: null, bloqueado: false, motivo_bloqueio: '' };
   const h = fl ? FL.habitualidade(fl.id) : null, av = fl ? FL.avaliacao(fl.id) : null;
   const v = janela(fl ? fl.nome : 'Novo freelancer', `<div class="form-grade">
@@ -186,17 +236,20 @@ function editarFreela(fl) {
     <label class="c4 marcar"><input type="checkbox" name="bloq"${x.bloqueado ? ' checked' : ''}> Bloqueado (não chamar)</label>
     <label class="c8">Motivo do bloqueio<input name="motivo" class="campo" maxlength="200" value="${esc(x.motivo_bloqueio || '')}"></label>
     <label class="c12">Observação<input name="obs" class="campo" maxlength="200" value="${esc(x.obs)}"></label></div>
+    ${fl?.cadastro_pendente ? '<div class="aviso">Cadastro feito na loja (só nome e Pix). Complete CPF e Pix e salve: o pagamento das diárias fica liberado.</div>' : ''}
     ${fl ? `<div class="form-nota">Últimos 30 dias: ${h.trinta} diária(s)${h.texto ? ' · <b>' + esc(h.texto) + '</b>' : ''} · avaliação ${av ? numero(av.media, 1) + ' em ' + av.n + ' dia(s)' : 'sem nota'}.</div>` : ''}`, 'Salvar', async f => {
     const cpf = f.cpf.value.replace(/\D/g, ''), diaria = Number(f.diaria.value.replace(/\./g, '').replace(',', '.') || 0);
     if (f.nome.value.trim().length < 2) return 'Informe o nome.';
-    if (cpf && cpf.length !== 11) return 'CPF com 11 números (ou deixe em branco).';
+    if (cpf && (cpf.length !== 11 || !cpfValido(cpf))) return 'CPF inválido: confira os 11 números (ou deixe em branco).';
     if (!(diaria >= 0)) return 'Diária inválida.';
     if (f.bloq.checked && !f.motivo.value.trim()) return 'Diga o motivo do bloqueio (aparece para quem for chamar).';
     if (cpf && ESC.freelancers().some(y => y.cpf === cpf && y.id !== fl?.id)) return 'Já existe freelancer com este CPF.';
     if (foto) { const m = mudouDesde(foto, ESC.freelancers().find(y => y.id === fl.id), ['atualizado_em'], 'Este cadastro'); if (m) return m; }
     return ESC.salvar('freelancers', { nome: f.nome.value.trim(), cpf: cpf || null, telefone: f.tel.value.trim(), pix: f.pix.value.trim(), funcao: f.funcao.value.trim(), diaria,
       ativo: f.ativo.checked, obs: f.obs.value.trim(), doc_identidade: f.docId.checked, doc_endereco: f.docEnd.checked, termo_assinado_em: f.termo.value || null,
-      bloqueado: f.bloq.checked, motivo_bloqueio: f.bloq.checked ? f.motivo.value.trim() : '' }, foto);
+      bloqueado: f.bloq.checked, motivo_bloqueio: f.bloq.checked ? f.motivo.value.trim() : '',
+      // pendente até ter CPF e Pix (é o que o pagamento precisa)
+      cadastro_pendente: !(cpf && f.pix.value.trim()) }, foto);
   });
   return v;
 }
@@ -229,18 +282,22 @@ function abaCustos() {
 
 function desenhar() {
   $('abas').querySelectorAll('button').forEach(b => b.classList.toggle('ativa', b.dataset.aba === aba));
-  $('conteudo').innerHTML = { diarias: abaDiarias, cadastro: abaCadastro, custos: abaCustos }[aba]();
+  $('conteudo').innerHTML = { solic: abaSolic, conf: abaConf, pagto: abaPagto, cadastro: abaCadastro, custos: abaCustos }[aba]();
 }
 $('abas').onclick = e => { const b = e.target.closest('[data-aba]'); if (b) { aba = b.dataset.aba; desenhar(); } };
-$('btnNovo').onclick = () => ESC.janelaDiaria(null, { unidade: filtro.unidade || 'loja1' });
-$('btnNovoFl').onclick = () => editarFreela(null);
+$('btnNovo').onclick = () => { aba = 'solic'; desenhar(); ESC.janelaDiaria(null); };
+// gerente: só nome e Pix; financeiro também pode abrir a ficha completa depois (clique na linha)
+$('btnNovoFl').onclick = () => FL.janelaCadastroRapido();
 $('conteudo').onclick = e => {
   const t = e.target, d = s => t.closest(`[${s}]`)?.getAttribute(s);
   if (t.closest('a[href]')) return;
   if (t.closest('[data-pagartodas]')) return gerarPagamentos(aPagar(diarias()));
   if (d('data-pagar')) return gerarPagamentos(diarias().filter(i => i.x.id === d('data-pagar')));
-  if (d('data-veio')) return marcar(d('data-veio'), 'trabalhou');
-  if (d('data-naoveio')) return marcar(d('data-naoveio'), 'nao_veio');
+  if (d('data-freela') && t.closest('button')) return editarFreela(ESC.freelancers().find(x => x.id === d('data-freela')));
+  if (d('data-confirmar') || d('data-conf')) { const x = ESC.diarias().find(y => y.id === (d('data-confirmar') || d('data-conf')));
+    if (!x) return; if (x.conta_pagar_id) return ESC.janelaDiaria(x);
+    if (x.situacao === 'combinada' && x.data > hojeISO()) return janela('Ainda não', `<p>A diária é em ${dataBR(x.data + 'T12:00')}: a confirmação abre a partir desse dia.</p>`, 'Entendi', () => '');
+    return FL.janelaConfirmar(x); }
   if (d('data-recibo')) { const m = FL.recibo(d('data-recibo'), filtro.de, filtro.ate); if (m) janela('Recibo', `<p>${esc(m)}</p>`, 'OK', () => ''); return; }
   if (d('data-diaria')) return ESC.janelaDiaria(ESC.diarias().find(x => x.id === d('data-diaria')));
   if (d('data-freela')) return editarFreela(ESC.freelancers().find(x => x.id === d('data-freela')));
@@ -250,9 +307,9 @@ $('btnExportar').onclick = () => aba === 'cadastro'
   ? exportarCSV('freelancers', ['Nome', 'Situação', 'Função', 'Telefone', 'Pix', 'Diária', 'Ficha pendente', 'Termo assinado', 'Avaliação', 'Diárias 30 dias', 'Motivo do bloqueio'],
       freelasFiltrados().map(f => { const av = FL.avaliacao(f.id); return [f.nome, FL.situacao(f), f.funcao, f.telefone, f.pix, numero(f.diaria, 2), FL.pendencias(f).join(', '),
         f.termo_assinado_em ? dataBR(f.termo_assinado_em + 'T12:00') : '', av ? numero(av.media, 1) : '', FL.habitualidade(f.id).trinta, f.motivo_bloqueio || '']; }))
-  : exportarCSV('diarias-freelancer', ['Empresa', 'Unidade', 'Dia', 'Freelancer', 'Função', 'Entrada', 'Saída', 'Chegou', 'Saiu', 'Motivo', 'Cobre', 'Valor', 'Situação', 'Avaliação', 'Pagamento'],
+  : exportarCSV('diarias-freelancer', ['Empresa', 'Unidade', 'Dia', 'Freelancer', 'Função', 'Entrada', 'Saída', 'Chegou', 'Saiu', 'Motivo', 'Cobre', 'Valor', 'Forma de pagamento', 'Situação', 'Avaliação', 'Confirmado em', 'Pagamento'],
       diarias().map(i => [nomeEmpresa(i.empresa), nomeUnidade(i.un), dataBR(i.x.data + 'T12:00'), i.fl.nome, i.x.funcao, ESC.hm(i.x.entrada), ESC.hm(i.x.saida), ESC.hm(i.x.entrada_real), ESC.hm(i.x.saida_real),
-        ESC.MOTIVOS[i.x.motivo], i.x.cobre_colaborador_id ? colab(i.x.cobre_colaborador_id).nome : '', numero(i.valor, 2), ESC.SITUACOES[i.x.situacao], i.x.avaliacao || '',
+        ESC.MOTIVOS[i.x.motivo], i.x.cobre_colaborador_id ? colab(i.x.cobre_colaborador_id).nome : '', numero(i.valor, 2), FL.FORMAS[i.x.forma_pagamento] || '', ESC.SITUACOES[i.x.situacao], i.x.avaliacao || '', i.x.confirmado_em ? dataBR(i.x.confirmado_em) : '',
         i.conta ? (i.conta.pago ? 'pago' : 'a pagar') : '']));
 ESC.aoGravar = desenhar;
 vigiarDados(['colaboradores', 'freelancers', 'freela_diarias', 'contas_pagar', 'unidades'], desenhar);

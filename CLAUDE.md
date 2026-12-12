@@ -46,6 +46,11 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   "já na Loja X" se tem diária no dia); "Cobrindo quem" mostra primeiro quem está fora no dia e acerta motivo e horário. Usar campoBusca em
   todo campo de escolha com lista grande. Funcionário também faz freelance (Alexandre, 12/12/2026): todo colaborador ativo aparece na busca
   (id `col:<id>`, etiqueta "funcionário"); ao salvar, `FL.virarFreelancer` cria o cadastro de freelancer com nome, CPF e Pix dele (não repete: mesmo CPF ou nome).
+  Três etapas (Alexandre, 12/12/2026), abas da tela: 1 Solicitações (`ESC.janelaDiaria`: unidade SEMPRE em branco e obrigatória, dia da execução, valor e
+  `freela_diarias.forma_pagamento` banco|dinheiro obrigatórios; também no "Chamar freelancer" da Escala), 2 Confirmação (`FL.janelaConfirmar`: trabalhou/não veio,
+  dia trabalhado, horário real, qualidade 1–5 obrigatória, `confirmado_em`), 3 Pagamento (financeiro = quem abre `pagar`; a função do banco também exige
+  `pode_alguma(['pagar'])`, mesma forma no grupo, conta com `forma` Pix/Dinheiro). Gerente cadastra só nome + Pix (`FL.janelaCadastroRapido`, nome novo digitado
+  na solicitação também): `freelancers.cadastro_pendente` = true até o financeiro salvar a ficha com CPF e Pix; pendente ou banco sem Pix não paga.
 - Folha do contador: `eventos_folha` (códigos do contador, tipo, incidências, categoria financeira, "revisado") e `holerites_contador`
   (um holerite por pessoa × mês × tipo, itens em jsonb). Entram pela tela RH › Holerites do contador › "Importar holerites (PDF)":
   `assets/js/holerites-pdf.js` (HPDF) lê a "Folha de Pagamento Analítica" no navegador (pdf.js) e confere cada holerite com o
