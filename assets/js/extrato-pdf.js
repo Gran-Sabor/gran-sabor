@@ -28,8 +28,12 @@ const EPDF = (() => {
      centavos: devolve as leituras possíveis (a mais provável primeiro) e a conferência pelo saldo escolhe. */
   function dinheiro(txt) {
     const s = String(txt || '').replace(/[Oo]/g, '0').trim(), dig = s.replace(/\D/g, '');
-    if (dig.length < 3 || !/[CD]\s*$/i.test(s)) return [];
+    if (dig.length < 3) return [];
+    // sem o C/D (o OCR às vezes perde a letra): vale o que fechar o saldo, positivo ou negativo
+    const temCD = /[CD]\s*$/i.test(s);
+    if (!temCD && !/\d,\d{2}$/.test(s)) return [];
     const sinal = /D\s*$/i.test(s) ? -1 : 1, v = d => sinal * Number(d.slice(0, -2) + '.' + d.slice(-2)), out = [v(dig)];
+    if (!temCD) out.push(-v(dig));
     const cent = /,(\d+)\D*$/.exec(s);
     if (cent && cent[1].length === 3) {   // três dígitos depois da vírgula: um sobra
       const ant = dig.slice(0, -3), c = cent[1];
@@ -64,44 +68,57 @@ const EPDF = (() => {
   }
 
   /* ---------- Palavras de cada página: { largura, palavras: [{ t, x0, x1, y0, y1 }] } ---------- */
+  // PDF em imagem: várias páginas ao mesmo tempo, um leitor (worker) por núcleo do computador, até 4
+  const LEITORES = () => Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
   async function paginasDoPdf(arquivo, andar = () => {}) {
-    const lib = await pdfjs(), doc = await lib.getDocument({ data: await arquivo.arrayBuffer() }).promise, out = [];
-    let worker = null;
+    const lib = await pdfjs(), doc = await lib.getDocument({ data: await arquivo.arrayBuffer() }).promise, N = doc.numPages;
+    const out = new Array(N), imagens = [];
+    for (let n = 1; n <= N; n++) {
+      const pag = await doc.getPage(n), vp = pag.getViewport({ scale: 1 });
+      const itens = (await pag.getTextContent()).items.filter(i => i.str && i.str.trim());
+      if (itens.some(i => /\d{2}\/\d{2}\/\d{4}/.test(i.str))) {
+        // PDF com texto: y do pdf.js conta de baixo para cima
+        out[n - 1] = { largura: vp.width, palavras: itens.map(i => ({ t: i.str.trim(), x0: i.transform[4], x1: i.transform[4] + i.width,
+          y0: vp.height - i.transform[5] - (i.height || 8), y1: vp.height - i.transform[5] })) };
+      } else imagens.push(n);
+    }
+    if (!imagens.length) return out;
+    if (typeof Tesseract === 'undefined') await carregar(TESS, 'leitor de imagem (OCR)');
+    const qtd = Math.min(LEITORES(), imagens.length);
+    andar(`Preparando a leitura (${N} página(s) em imagem)…`);
+    const leitores = await Promise.all(Array.from({ length: qtd }, () => Tesseract.createWorker('por', 1)));
+    let prox = 0, prontas = 0;
     try {
-      for (let n = 1; n <= doc.numPages; n++) {
-        const pag = await doc.getPage(n), vp = pag.getViewport({ scale: 1 });
-        const tc = await pag.getTextContent();
-        const itens = tc.items.filter(i => i.str && i.str.trim());
-        if (itens.filter(i => /\d{2}\/\d{2}\/\d{4}/.test(i.str)).length >= 1) {
-          // PDF com texto: y do pdf.js conta de baixo para cima
-          out.push({ largura: vp.width, palavras: itens.map(i => ({ t: i.str.trim(), x0: i.transform[4], x1: i.transform[4] + i.width,
-            y0: vp.height - i.transform[5] - (i.height || 8), y1: vp.height - i.transform[5] })) });
-          andar(`Lendo página ${n} de ${doc.numPages}…`);
-          continue;
+      await Promise.all(leitores.map(async w => {
+        while (prox < imagens.length) {
+          const n = imagens[prox++];
+          out[n - 1] = await lerImagem(await doc.getPage(n), w);
+          andar(`Lendo as páginas: ${++prontas} de ${imagens.length} prontas…`);
         }
-        // PDF em imagem: desenha a ~2000 px de largura e lê por OCR
-        andar(`Lendo página ${n} de ${doc.numPages} (imagem: pode levar alguns segundos por página)…`);
-        const esc = 2000 / vp.width, v2 = pag.getViewport({ scale: esc }), tela = document.createElement('canvas');
-        tela.width = Math.round(v2.width); tela.height = Math.round(v2.height);
-        await pag.render({ canvasContext: tela.getContext('2d'), viewport: v2 }).promise;
-        if (!worker) {
-          if (typeof Tesseract === 'undefined') await carregar(TESS, 'leitor de imagem (OCR)');
-          worker = await Tesseract.createWorker('por', 1);
-        }
-        await worker.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '3' });
-        const { data } = await worker.recognize(tela);
-        // 2ª leitura só da faixa de valor e saldo, aceitando só dígitos, ponto, vírgula, C e D (erra menos número)
-        //    (a faixa é ampliada 2 vezes: com letra maior o OCR confunde menos 3 com 8)
-        const x0 = Math.round(tela.width * 0.72), faixa = document.createElement('canvas'), fx = faixa.getContext('2d');
-        faixa.width = (tela.width - x0) * 2; faixa.height = tela.height * 2; fx.imageSmoothingQuality = 'high';
-        fx.drawImage(tela, x0, 0, tela.width - x0, tela.height, 0, 0, faixa.width, faixa.height);
-        await worker.setParameters({ tessedit_char_whitelist: '0123456789.,CD', tessedit_pageseg_mode: '6' });
-        const r2 = await worker.recognize(faixa);
-        out.push({ largura: tela.width, palavras: (data.words || []).map(w => ({ t: w.text, ...w.bbox })),
-          numeros: (r2.data.words || []).map(w => ({ t: w.text, x0: x0 + w.bbox.x0 / 2, x1: x0 + w.bbox.x1 / 2, y0: w.bbox.y0 / 2, y1: w.bbox.y1 / 2 })) });
-      }
-    } finally { if (worker) await worker.terminate(); }
+      }));
+    } finally { await Promise.all(leitores.map(w => w.terminate())); }
     return out;
+  }
+  // Uma página em imagem: desenha a ~2000 px de largura e lê em duas passadas
+  async function lerImagem(pag, worker) {
+    const vp = pag.getViewport({ scale: 1 }), v2 = pag.getViewport({ scale: 2000 / vp.width }), tela = document.createElement('canvas');
+    tela.width = Math.round(v2.width); tela.height = Math.round(v2.height);
+    await pag.render({ canvasContext: tela.getContext('2d'), viewport: v2 }).promise;
+    const W = tela.width, H = tela.height, xNum = Math.round(W * 0.72);
+    // 1ª: só a faixa de valor e saldo, aceitando só dígitos, ponto, vírgula, C e D, ampliada 2 vezes
+    //     (com letra maior o OCR confunde menos o 3 com 8)
+    const faixa = document.createElement('canvas'), fx = faixa.getContext('2d');
+    faixa.width = (W - xNum) * 2; faixa.height = H * 2; fx.imageSmoothingQuality = 'high';
+    fx.drawImage(tela, xNum, 0, W - xNum, H, 0, 0, faixa.width, faixa.height);
+    await worker.setParameters({ tessedit_char_whitelist: '0123456789.,CD', tessedit_pageseg_mode: '6' });
+    const r2 = await worker.recognize(faixa);
+    const numeros = (r2.data.words || []).map(w => ({ t: w.text, x0: xNum + w.bbox.x0 / 2, x1: xNum + w.bbox.x1 / 2, y0: w.bbox.y0 / 2, y1: w.bbox.y1 / 2 }));
+    // 2ª: data, documento, histórico, favorecido e CPF, só até onde começa a coluna do valor (menos área = mais rápido)
+    const xs = numeros.filter(p => dinheiro(p.t).length).map(p => p.x0).sort((a, b) => a - b);
+    const ate = xs.length ? Math.max(W * 0.5, xs[Math.floor(xs.length * 0.1)] - 8) : W;
+    await worker.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '6' });
+    const r1 = await worker.recognize(tela, { rectangle: { left: 0, top: 0, width: Math.round(ate), height: H } });
+    return { largura: W, palavras: (r1.data.words || []).map(w => ({ t: w.text, ...w.bbox })), numeros };
   }
 
   /* ---------- Linhas de uma página: palavras com o mesmo y, da esquerda para a direita ---------- */
@@ -123,19 +140,29 @@ const EPDF = (() => {
     let saldoAnterior = null;
     paginas.forEach(pg => {
       const W = pg.largura;
+      // OCR: a coluna do valor e a do saldo saem da própria 2ª leitura (meio do caminho entre as duas)
+      const xs = (pg.numeros || []).filter(p => dinheiro(p.t).length).map(p => p.x0).sort((a, b) => a - b);
+      const corte = xs.length > 4 ? (xs[Math.floor(xs.length * 0.1)] + xs[Math.floor(xs.length * 0.9)]) / 2 : col.saldo * W;
       linhasDaPagina(pg).forEach(ps => {
         // texto da linha com a posição de cada palavra no texto
         let txt = ''; const ini = [];
         ps.forEach(p => { if (txt) txt += ' '; ini.push(txt.length); txt += p.t.trim(); });
         const sem = txt.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
         // cabeçalho da tabela: acerta as colunas por onde estão "Favorecido", "CPF/CNPJ" e "Valor"
-        if (/favorecido/.test(sem) && /valor/.test(sem)) {
+        if (/favorecido/.test(sem) && /cpf|valor/.test(sem)) {
           ps.forEach(p => { const s = p.t.toLowerCase();
             if (/^favorecido/.test(s)) col.fav = p.x0 / W - 0.01; else if (/^cpf/.test(s)) col.cpf = p.x0 / W - 0.01;
             else if (/^valor/.test(s)) col.valor = p.x0 / W - 0.01; else if (/^saldo/.test(s)) col.saldo = p.x0 / W - 0.02; });
           return;
         }
-        if (/saldo anterior/.test(sem)) { const m = /(\d{1,3}(?:\.\d{3})*,\d{2})\s*([CD])/.exec(txt); if (m) saldoAnterior = num(m[1], m[2]); return; }
+        const yc = ps.reduce((t, p) => t + (p.y0 + p.y1) / 2, 0) / ps.length, alt = ps[0].y1 - ps[0].y0;
+        const mesmaAltura = p => Math.abs((p.y0 + p.y1) / 2 - yc) <= alt * 0.7;
+        if (/saldo anterior/.test(sem)) {
+          const m = /(\d{1,3}(?:\.\d{3})*,\d{2})\s*([CD])/.exec(txt);
+          if (m) saldoAnterior = num(m[1], m[2]);
+          else { const v = dinheiro((pg.numeros || []).filter(mesmaAltura).map(p => p.t).join('')); if (v.length) saldoAnterior = v[0]; }
+          return;
+        }
         const a = INICIO.exec(txt);
         if (!a) return;
         // cada palavra vai para a coluna onde começa: histórico | favorecido | CPF/CNPJ | valor | saldo
@@ -144,10 +171,9 @@ const EPDF = (() => {
           const x = p.x0 / W, t = p.t.trim();
           c[x >= col.saldo ? 'saldo' : x >= col.valor ? 'valor' : x >= col.cpf || (/\*/.test(t) && /\d/.test(t) && x >= col.fav) ? 'cpf' : x >= col.fav ? 'fav' : 'hist'].push(t); });
         // 2ª leitura só dos números (quando houve OCR): palavras da mesma altura, nas colunas de valor e saldo
-        const yc = ps.reduce((t, p) => t + (p.y0 + p.y1) / 2, 0) / ps.length, alt = ps[0].y1 - ps[0].y0;
         const n2 = { valor: [], saldo: [] };
-        (pg.numeros || []).forEach(p => { if (Math.abs((p.y0 + p.y1) / 2 - yc) > alt * 0.7) return;
-          const x = p.x0 / W; if (x >= col.saldo) n2.saldo.push(p.t); else if (x >= col.valor) n2.valor.push(p.t); });
+        (pg.numeros || []).forEach(p => { if (!mesmaAltura(p)) return;
+          if (p.x0 >= corte) n2.saldo.push(p.t); else n2.valor.push(p.t); });
         const opcoes = (a, b) => [...new Set([...dinheiro(b.join('')), ...dinheiro(a.join(''))])];
         const cv = opcoes(c.valor, n2.valor), cs = opcoes(c.saldo, n2.saldo);
         if (/^saldo/i.test(c.hist.join(' '))) return;
@@ -159,7 +185,7 @@ const EPDF = (() => {
     });
     const linhas = brutas.filter(l => !/^saldo/i.test(l.historico));
     const correcoes = corrigirPeloSaldo(linhas, saldoAnterior);
-    linhas.forEach(l => delete l.opcoes);
+    linhas.forEach(l => { delete l.opcoes; delete l.lidoComo; });   // só os campos da tabela vão para o banco
     return { linhas, saldoAnterior, correcoes };
   }
 
@@ -209,6 +235,6 @@ const EPDF = (() => {
     return r.linhas;
   }
 
-  return { ler, montar, linhasDaPagina, corrigirPeloSaldo };
+  return { ler, montar, paginasDoPdf, linhasDaPagina, corrigirPeloSaldo };
 })();
 if (typeof module !== 'undefined') module.exports = EPDF;
