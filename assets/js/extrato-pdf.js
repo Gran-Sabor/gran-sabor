@@ -159,7 +159,7 @@ const EPDF = (() => {
     });
     const linhas = brutas.filter(l => !/^saldo/i.test(l.historico));
     const correcoes = corrigirPeloSaldo(linhas, saldoAnterior);
-    if (!montar.manterOpcoes) linhas.forEach(l => delete l.opcoes);
+    linhas.forEach(l => delete l.opcoes);
     return { linhas, saldoAnterior, correcoes };
   }
 
