@@ -42,7 +42,8 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   `ESC.janelaDiaria` carrega freelas.js. Pesquisa ao digitar: `campoBusca(input, op)` em tela.js (lista com setas/Enter, item bloqueado
   aparece sem poder escolher, "+ Cadastrar novo"); freelancer pela lista `FL.itensBusca(unidade, dia)` (quem já trabalhou na unidade primeiro,
   "já na Loja X" se tem diária no dia); "Cobrindo quem" mostra primeiro quem está fora no dia e acerta motivo e horário. Usar campoBusca em
-  todo campo de escolha com lista grande.
+  todo campo de escolha com lista grande. Funcionário também faz freelance (Alexandre, 12/12/2026): todo colaborador ativo aparece na busca
+  (id `col:<id>`, etiqueta "funcionário"); ao salvar, `FL.virarFreelancer` cria o cadastro de freelancer com nome, CPF e Pix dele (não repete: mesmo CPF ou nome).
 - Folha do contador: `eventos_folha` (códigos do contador, tipo, incidências, categoria financeira, "revisado") e `holerites_contador`
   (um holerite por pessoa × mês × tipo, itens em jsonb). Entram pela tela RH › Holerites do contador › "Importar holerites (PDF)":
   `assets/js/holerites-pdf.js` (HPDF) lê a "Folha de Pagamento Analítica" no navegador (pdf.js) e confere cada holerite com o

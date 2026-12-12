@@ -290,15 +290,15 @@ ESC.janelaDiaria = function (atual, preset = {}) {
     if (!(valor >= 0)) return 'Valor inválido.';
     if (f.cobreBusca.value.trim() && !busCob.id()) return 'Em "Cobrindo quem", escolha a pessoa na lista (ou apague o texto).';
     if (atual) { const agora = ESC.diarias().find(y => y.id === atual.id); const m = mudouDesde(foto, agora, Object.keys(foto), 'A diária'); if (m) return m; }
-    if (fl && fl !== x.freelancer_id && !FL.podeChamar(ESC.freelancers().find(y => y.id === fl))) return 'Este freelancer está bloqueado ou inativo.';
+    if (fl && !FL.ehColab(fl) && fl !== x.freelancer_id && !FL.podeChamar(ESC.freelancers().find(y => y.id === fl))) return 'Este freelancer está bloqueado ou inativo.';
     // mesmo freelancer em outra diária no mesmo dia, em horário que encosta: não deixa marcar duas vezes
-    if (fl && f.sit.value !== 'cancelada') {
+    if (fl && !FL.ehColab(fl) && f.sit.value !== 'cancelada') {
       const [a, b] = ESC.faixa(f.ent.value, f.sai.value) || [0, 0];
       const choque = ESC.diarias().find(y => y.id !== x.id && y.freelancer_id === fl && y.data === f.data.value && ESC.valeDiaria(y) && (() => { const [c, d] = ESC.faixa(y.entrada, y.saida) || [0, 0]; return a < d && c < b; })());
       if (choque) return `${ESC.freelancer(fl).nome} já está na escala neste dia: ${nomeUnidade(ESC.unCod(choque.unidade_id))}, ${ESC.hm(choque.entrada)}–${ESC.hm(choque.saida)}.`;
     }
     // Frequência alta (risco de vínculo): avisa uma vez; Salvar de novo confirma
-    const aviso = fl && !temConta && f.sit.value !== 'cancelada' && (!atual || f.data.value !== x.data || fl !== x.freelancer_id) ? FL.avisoHabitual(fl, f.data.value) : '';
+    const aviso = fl && !FL.ehColab(fl) && !temConta && f.sit.value !== 'cancelada' && (!atual || f.data.value !== x.data || fl !== x.freelancer_id) ? FL.avisoHabitual(fl, f.data.value) : '';
     if (aviso && f.dataset.avisado !== aviso) { f.dataset.avisado = aviso; return '⚠ ' + aviso + ' Para marcar mesmo assim, clique em Salvar de novo.'; }
     if ((f.entR.value || f.saiR.value || f.nota.value) && f.sit.value !== 'trabalhou') return 'Chegada, saída e avaliação só valem para quem trabalhou: marque a situação "Trabalhou".';
     if (!fl) {
@@ -306,6 +306,7 @@ ESC.janelaDiaria = function (atual, preset = {}) {
       const e = await ESC.salvar('freelancers', { id: fl, nome: nomeNovo, funcao: f.funcao.value.trim(), diaria: valor, ativo: true });
       if (e) return e;
     }
+    if (FL.ehColab(fl)) { const r = await FL.virarFreelancer(fl, { funcao: f.funcao.value.trim(), diaria: valor }); if (r.erro) return r.erro; fl = r.id; }
     const dados = { entrada: f.ent.value, saida: f.sai.value, motivo: f.motivo.value, cobre_colaborador_id: busCob.id() || null, funcao: f.funcao.value.trim(), obs: f.obs.value.trim(),
       entrada_real: f.entR.value || null, saida_real: f.saiR.value || null, avaliacao: f.nota.value ? Number(f.nota.value) : null };
     if (!temConta) Object.assign(dados, { freelancer_id: fl, unidade_id: ESC.unId(f.un.value), data: f.data.value, valor, situacao: f.sit.value });
@@ -326,6 +327,11 @@ ESC.janelaDiaria = function (atual, preset = {}) {
   const busFl = campoBusca(f.flBusca, { itens: () => FL.itensBusca(f.un.value, f.data.value, x), vazio: 'Ninguém com esse nome. Digite o nome completo para cadastrar.',
     novo: q => q.length >= 3 ? `+ Cadastrar novo freelancer: “${q}”` : '',
     aoEscolher: (it, bruto) => {
+      if (it?.colab) {   // funcionário: vira freelancer ao salvar; função do cargo
+        if (!temConta && (!f.funcao.value || f.funcao.value === funcaoAuto)) { const c = COLABORADORES.find(y => 'col:' + y.id === it.id); f.funcao.value = funcaoAuto = (CARGOS[c?.cargo] || c?.cargo || '').slice(0, 40); }
+        ficha.innerHTML = `<span class="etiqueta">funcionário</span> ${esc(it.sub)}. Ao salvar vira também freelancer (nome, CPF e Pix do cadastro). Informe o valor da diária.`;
+        return;
+      }
       const fl = it ? ESC.freelancers().find(y => y.id === it.id) : null;
       // valor e função vêm do cadastro (só troca o que ainda não foi mexido à mão)
       if (fl && !temConta) {

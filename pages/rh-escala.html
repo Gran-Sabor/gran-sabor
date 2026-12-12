@@ -60,8 +60,8 @@
 <script src="../assets/js/tela.js?v=9"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/folha.js?v=10"></script>
-<script src="../assets/js/escala.js?v=7"></script>
-<script src="../assets/js/freelas.js?v=1"></script>
+<script src="../assets/js/escala.js?v=8"></script>
+<script src="../assets/js/freelas.js?v=2"></script>
 <script src="../assets/js/cadastro.js?v=13"></script>
 <script>
 /* Escala: tudo sai de escala.js (a mesma regra que a folha usa para descontar falta).
@@ -194,14 +194,15 @@ function editarDia(c, d) {
     if (cobrir && !fl && nomeNovo.length < 3) return 'Escolha o freelancer na lista (ou digite o nome completo de um novo) ou desmarque "Chamar freelancer".';
     if (cobrir && !fl && !busFl.novo() && FL.itensBusca(c.unidade, d).some(i => casaBusca([i.nome, i.sub, i.busca].join(' '), nomeNovo)))
       return `Já existe freelancer com “${nomeNovo}”: escolha na lista. Se for outra pessoa, escolha “+ Cadastrar novo”.`;
-    if (cobrir && fl && !FL.podeChamar(ESC.freelancers().find(y => y.id === fl))) return 'Este freelancer está bloqueado ou inativo.';
+    if (cobrir && fl && !FL.ehColab(fl) && !FL.podeChamar(ESC.freelancers().find(y => y.id === fl))) return 'Este freelancer está bloqueado ou inativo.';
     // Frequência alta do freelancer (risco de vínculo): avisa uma vez antes de gravar; Salvar de novo confirma
-    const aviso = cobrir && fl ? FL.avisoHabitual(fl, d) : '';
+    const aviso = cobrir && fl && !FL.ehColab(fl) ? FL.avisoHabitual(fl, d) : '';
     if (aviso && f.dataset.avisado !== aviso) { f.dataset.avisado = aviso; return '⚠ ' + aviso + ' Para chamar mesmo assim, clique em Salvar de novo.'; }
     let erro = igual ? (foto ? await ESC.apagar('escala_dias', foto) : '') : await ESC.salvar('escala_dias', { colaborador_id: c.id, data: d, ...dados }, foto);
     if (erro || !cobrir) return erro;
     const valor = f.flV.value.trim() ? Number(f.flV.value.replace(/\./g, '').replace(',', '.')) : Number(ESC.freelancer(fl).diaria || 0);
     if (!fl) { fl = ESC.novoId(); erro = await ESC.salvar('freelancers', { id: fl, nome: nomeNovo, funcao: nomeCargo(c), diaria: valor || 0, ativo: true }); if (erro) return 'O dia foi gravado, mas o freelancer não: ' + erro; }
+    if (FL.ehColab(fl)) { const r = await FL.virarFreelancer(fl, { funcao: nomeCargo(c), diaria: valor || 0 }); if (r.erro) return 'O dia foi gravado, mas o freelancer não: ' + r.erro; fl = r.id; }
     erro = await ESC.salvar('freela_diarias', { freelancer_id: fl, unidade_id: ESC.unId(c.unidade), data: d, entrada: f.flE.value || '11:00', saida: f.flS.value || '15:00',
       funcao: nomeCargo(c).slice(0, 40), motivo: dados.tipo === 'folga' ? 'folga' : 'falta', cobre_colaborador_id: c.id, valor: valor || 0, situacao: 'combinada' });
     return erro ? 'O dia foi gravado, mas a diária do freelancer não: ' + erro : '';
@@ -216,7 +217,7 @@ function editarDia(c, d) {
   f.querySelectorAll('[name=tipo]').forEach(x => x.addEventListener('change', () => { const t = x.checked && ESC.turno(x.value.slice(2));
     if (t) { f.ent.value = ESC.hm(t.entrada); f.sai.value = ESC.hm(t.saida); } else if (x.checked && x.value === 't:') f.ent.focus(); }));
   // freelancer: pesquisa ao digitar (quem já trabalhou nesta unidade primeiro); escolher traz a diária do cadastro
-  const busFl = campoBusca(f.flBusca, { itens: () => FL.itensBusca(c.unidade, d), vazio: 'Ninguém com esse nome. Digite o nome completo para cadastrar.',
+  const busFl = campoBusca(f.flBusca, { itens: () => FL.itensBusca(c.unidade, d).filter(i => i.id !== 'col:' + c.id), vazio: 'Ninguém com esse nome. Digite o nome completo para cadastrar.',
     novo: q => q.length >= 3 ? `+ Cadastrar novo freelancer: “${q}”` : '',
     aoEscolher: it => { const x = it && ESC.freelancer(it.id); if (x?.diaria && !f.flV.value) f.flV.value = numero(x.diaria, 2); } });
   ver();
