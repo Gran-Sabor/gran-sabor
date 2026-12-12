@@ -3,14 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Notas de entrada (XML)</title>
+<title>Notas de entrada (XML e recibo)</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../assets/css/estilo.css?v=13">
+<style>.janela [hidden] { display: none !important; }</style>
 </head>
 <body>
 <div class="tela">
-  <div class="tela-cab"><h1>Notas de entrada</h1><span class="sub">Importe o XML do fornecedor: dá entrada no estoque e lança as parcelas em contas a pagar</span>
+  <div class="tela-cab"><h1>Notas de entrada</h1><span class="sub">XML do fornecedor ou recibo (compra sem nota): dá entrada no estoque, no custo e em contas a pagar</span>
     <div class="dir"><span class="etiqueta exemplo" title="Dados fictícios: nada é gravado">exemplo</span>
+      <button type="button" class="btn btn-pri" id="btnRecibo">+ Compra com recibo</button>
       <button type="button" class="btn" id="btnExportar">Exportar</button></div></div>
   <div id="filtros"></div>
   <div id="avisoNota"></div>
@@ -24,6 +26,11 @@
       <div class="lista-linha"><div>Não tem um XML agora?<small>Teste com uma nota fictícia de mercearia para a Empresa 2</small></div>
         <button type="button" class="btn btn-mini dir" id="btnExemplo">Usar XML de exemplo</button></div>
       <div class="form-nota" style="padding:8px 12px">O sistema confere: CNPJ de destino (qual das 3 empresas), nota repetida, fornecedor cadastrado e itens ligados aos insumos.</div>
+      <div class="cartao-cab" style="border-top:1px solid var(--borda)"><h2>Compra sem nota fiscal (recibo)</h2></div>
+      <div class="lista-linha"><div>Fornecedor que só dá recibo<small>Fornecedor, produtos, quantidade, valor unitário e total. Entra no estoque, no custo médio, no CMV e vira UM título em Contas a pagar.</small></div>
+        <button type="button" class="btn btn-mini dir" id="btnRecibo2">Lançar recibo</button></div>
+      <label class="lista-linha" style="cursor:pointer"><div>Tem a foto do recibo?<small>O sistema lê a foto e preenche o lançamento; você confere tudo antes de lançar (letra de mão pode não sair).</small></div>
+        <span class="btn btn-mini dir">Ler foto do recibo</span><input type="file" id="fotoRecibo" accept="image/*" hidden></label>
     </section>
   </div>
 </div>
@@ -36,6 +43,7 @@
 <script src="../assets/js/tela.js?v=9"></script>
 <script src="../assets/js/exemplo.js?v=20"></script>
 <script src="../assets/js/cadastro.js?v=13"></script>
+<script src="../assets/js/recibo-foto.js?v=1"></script>
 <script>
 /* =====================================================================
    Notas de entrada pelo XML (NF-e do fornecedor)
@@ -52,6 +60,7 @@ if (REAL) { janela.nota = 'Grava no banco'; document.querySelector('.etiqueta.ex
   DB()?.garantir('insumo_codigos', 'categorias_financeiras', 'categorias_produto', 'contas_pagar').then(() => desenhar()).catch(() => {}); }
 const fornecedorDe = n => FORNECEDORES.find(f => f.id === n.fornecedor);
 const fornNome = n => (fornecedorDe(n) || {}).nome || n.fornNome || n.emitNome || '—';
+const ehRecibo = n => n.tipo === 'recibo';
 const qtdItens = n => Array.isArray(n.itens) ? n.itens.length : n.itens;
 const qtdParcelas = n => Array.isArray(n.parcelas) ? n.parcelas.length : n.parcelas;
 const vinculos = {};   // só no modo demonstração: "CNPJ|código" → insumo
@@ -62,7 +71,7 @@ const catFin = id => listaBanco('categorias_financeiras').find(c => c.id === id)
 
 function visiveis() {
   return notas.filter(n => noFiltro(filtro, n) && (!filtro.de || n.emissao >= filtro.de) && (!filtro.ate || n.emissao <= filtro.ate)
-    && casaBusca([fornNome(n), n.emitCnpj, fmtDoc(n.emitCnpj), (fornecedorDe(n) || {}).cnpj, n.numero, n.chave, nomeEmpresa(n.empresa), nomeUnidade(n.unidade), numero(n.valor, 2),
+    && casaBusca([fornNome(n), n.emitCnpj, fmtDoc(n.emitCnpj), n.fornDoc, ehRecibo(n) ? 'recibo' : 'nf xml', (fornecedorDe(n) || {}).cnpj, n.numero, n.chave, nomeEmpresa(n.empresa), nomeUnidade(n.unidade), numero(n.valor, 2),
       ...(Array.isArray(n.itens) ? n.itens.map(i => i.nome + ' ' + (i.insumoNome || '')) : [])].join(' '), filtro.busca))
     .sort((a, b) => b.emissao.localeCompare(a.emissao));
 }
@@ -75,7 +84,7 @@ function desenhar() {
   ].map(([t, val, c]) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor">${val}</div><div class="kpi-ctx">${c}</div></div>`).join('');
   $('contagem').textContent = `${v.length} nota(s) · clique para ver ou cancelar`;
   $('tab').innerHTML = `<thead><tr><th>Emissão</th><th>Nota</th><th>Fornecedor</th><th>Empresa · entrada em</th><th class="num">Itens</th><th class="num">Valor</th><th>Parcelas</th><th>Situação</th></tr></thead><tbody>${
-    v.map(n => `<tr data-id="${esc(n.id)}" tabindex="0"><td class="mono">${dataBR(n.emissao + 'T12:00')}</td><td class="mono">${esc(n.numero)}/${esc(n.serie)}</td><td><b>${esc(fornNome(n))}</b></td>
+    v.map(n => `<tr data-id="${esc(n.id)}" tabindex="0"><td class="mono">${dataBR(n.emissao + 'T12:00')}</td><td class="mono">${ehRecibo(n) ? `<span class="etiqueta">recibo</span> ${n.numero ? esc(n.numero) : 's/nº'}` : `${esc(n.numero)}/${esc(n.serie)}`}</td><td><b>${esc(fornNome(n))}</b></td>
       <td>${etqEmpresa(n.empresa)} <small class="sub">${esc(nomeUnidade(n.unidade))}</small></td><td class="num">${qtdItens(n)}</td><td class="num">${reais(n.valor)}</td><td>${qtdParcelas(n)}×</td>
       <td>${n.situacao === 'lançada' ? '<span class="etiqueta completa">lançada</span>' : `<span class="etiqueta pendente">${esc(n.situacao)}</span>`}</td></tr>`).join('')
     || '<tr><td colspan="8" class="vazio">Nenhuma nota com esses filtros.</td></tr>'}</tbody>`;
@@ -325,9 +334,10 @@ function verNota(n) {
   const itens = Array.isArray(n.itens) ? n.itens : [];
   const contas = listaBanco('contas_pagar').filter(c => String(c.chave_importacao || '').startsWith('xml|' + n.id + '|'));
   const pagas = contas.filter(c => c.pago_em);
-  janela(`NF ${n.numero}/${n.serie} · ${fornNome(n)}`, `
+  const rot = ehRecibo(n) ? `Recibo ${n.numero ? 'nº ' + n.numero : 's/nº'}` : `NF ${n.numero}/${n.serie}`;
+  janela(`${rot} · ${fornNome(n)}`, `
     <div class="form-grade">
-      <label class="c4">Fornecedor<span class="valor-fixo">${esc(fornNome(n))}<small>${fmtDoc(n.emitCnpj || (fornecedorDe(n) || {}).cnpj)}</small></span></label>
+      <label class="c4">Fornecedor<span class="valor-fixo">${esc(fornNome(n))}<small>${fmtDoc(n.emitCnpj || n.fornDoc || (fornecedorDe(n) || {}).cnpj)}</small></span></label>
       <label class="c4">Entrada<span class="valor-fixo">${etqEmpresa(n.empresa)}<small>${esc(nomeUnidade(n.unidade))}</small></span></label>
       <label class="c2">Emissão<span class="valor-fixo">${dataBR(n.emissao + 'T12:00')}</span></label>
       <label class="c2">Valor<span class="valor-fixo">${reais(n.valor)}</span></label></div>
@@ -339,8 +349,9 @@ function verNota(n) {
     ${REAL ? `<h3 class="sub-tit">Cancelar esta nota</h3>
       <div class="form-nota">Cancela a nota e estorna tudo: contas em aberto canceladas${pagas.length ? `, ${pagas.length} parcela(s) já paga(s) viram um acerto a receber do fornecedor (Contas a receber)` : ''}, estoque e custo médio voltam. Fica tudo no histórico (Configurações › Cancelados).</div>
       <label>Motivo do cancelamento<input name="motivo" class="campo" maxlength="300" placeholder="Ex.: fator de embalagem errado"></label>
-      <label class="marcar"><input type="checkbox" name="confirma"> Quero cancelar esta nota e estornar a cadeia</label>
-      <button type="button" class="btn" data-baixar-xml>Baixar o XML original</button>` : ''}`,
+      <label class="marcar"><input type="checkbox" name="confirma"> Quero cancelar esta ${ehRecibo(n) ? 'compra' : 'nota'} e estornar a cadeia</label>
+      ${ehRecibo(n) ? (n.temFoto ? '<button type="button" class="btn" data-ver-foto>Ver a foto do recibo</button>' : '') : '<button type="button" class="btn" data-baixar-xml>Baixar o XML original</button>'}` : ''}
+    ${n.obs ? `<div class="form-nota">Obs.: ${esc(n.obs)}</div>` : ''}`,
     REAL ? 'Cancelar nota' : 'Fechar', async f => {
       if (!REAL) return;
       if (!f.confirma.checked) return 'Para cancelar, marque a confirmação e escreva o motivo. Para só fechar, use o X.';
@@ -348,13 +359,194 @@ function verNota(n) {
       const { data, error } = await db.rpc('cancelar_nota_entrada', { p_id: n.id, p_motivo: f.motivo.value.trim() });
       if (error) return error.message;
       await DB()?.gravou('notas_entrada', 'contas_pagar', 'contas_receber', 'estoque', 'insumos', 'compra_itens');
-      aviso(`NF ${n.numero} cancelada: ${data.contas_canceladas} conta(s) cancelada(s)${data.acertos ? `, ${data.acertos} acerto(s) de ${reais(Number(data.valor_acerto))} em Contas a receber` : ''}; estoque e custo estornados.`);
+      aviso(`${rot} cancelado(a): ${data.contas_canceladas} conta(s) cancelada(s)${data.acertos ? `, ${data.acertos} acerto(s) de ${reais(Number(data.valor_acerto))} em Contas a receber` : ''}; estoque e custo estornados.`);
       desenhar();
-    }, v => v.querySelector('[data-baixar-xml]')?.addEventListener('click', async () => {
+    }, v => { v.querySelector('[data-ver-foto]')?.addEventListener('click', () => verFoto(n));
+      v.querySelector('[data-baixar-xml]')?.addEventListener('click', async () => {
       const { data, error } = await db.from('notas_entrada_xml').select('xml').eq('id', n.id).maybeSingle();
       if (error || !data) return janela('XML', '<p>Não foi possível ler o XML desta nota.</p>', 'Fechar', () => '');
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data.xml], { type: 'text/xml' })); a.download = `NF-${n.numero}-${n.chave || n.id}.xml`; a.click();
-    }));
+    }); });
+}
+async function verFoto(n) {
+  const { data, error } = REAL ? await db.from('notas_entrada_foto').select('imagem').eq('id', n.id).maybeSingle() : { data: n.foto ? { imagem: n.foto } : null };
+  if (error || !data) return janela('Foto do recibo', '<p>Não foi possível abrir a foto deste recibo.</p>', 'Fechar', () => '');
+  janela('Foto do recibo', `<img src="${esc(data.imagem)}" alt="Foto do recibo" style="max-width:100%;border:1px solid var(--borda);border-radius:6px">`, 'Fechar', () => '');
+}
+
+/* ---------- Compra com RECIBO (fornecedor sem nota fiscal) ----------
+   Mesma cadeia do XML numa ação só, no banco (lancar_recibo_compra): estoque, custo médio, histórico de preço,
+   CMV pela categoria financeira de cada insumo e UM título em Contas a pagar (mais de uma categoria = rateio na
+   mesma conta). A foto, se houver, é lida (OCR) só para preencher; a pessoa confere e marca que conferiu. */
+const UNIDADES_ESTOQUE = () => UNIDADES.filter(u => u.id !== 'todas' && (u.tipo ? u.tipo !== 'escritorio' : LOCAIS_ESTOQUE.includes(u.id)));
+const itensInsumo = () => INSUMOS.filter(x => x.ativo !== false).map(x => { const k = catFin(x.catFin);
+  return { id: x.id, nome: x.nome, sub: `${x.codigo || ''} · ${x.un}${k ? ' · ' + k.codigo + ' ' + k.nome : ''}`, busca: x.codigo }; });
+const itensFornecedor = () => FORNECEDORES.filter(f => f.ativo !== false).map(f => ({ id: f.id, nome: f.nome, sub: f.cnpj ? fmtDoc(f.cnpj) : 'sem CPF/CNPJ', busca: f.cnpj }));
+const r2 = v => Math.round(v * 100) / 100;
+
+function lancarRecibo(lido = null, foto = '') {
+  const uns = UNIDADES_ESTOQUE(), unAt = unidadeAtual(), hoje = hojeISO();
+  const unPadrao = uns.some(u => u.id === unAt) ? unAt : (filtro.unidade && uns.some(u => u.id === filtro.unidade) ? filtro.unidade : '');
+  if (lido && !lido.itens.length && !lido.fornecedor && !lido.data) lido = null;   // a foto não deu leitura: nada a conferir
+  let fotoAtual = foto, conferir = !!lido;
+  const v = janela('Compra com recibo (sem nota fiscal)', `
+    <div id="rcAviso">${lido ? '<div class="aviso">Lido da foto: confira cada campo com o recibo antes de lançar. O que não saiu, digite.</div>' : ''}</div>
+    <div class="form-grade">
+      <label class="c6">Fornecedor *<input name="forn" class="campo" placeholder="Digite o nome ou CPF/CNPJ" maxlength="120"></label>
+      <label class="c3" id="rcDocL" hidden>CPF/CNPJ (opcional)<input name="doc" class="campo" inputmode="numeric" maxlength="18" placeholder="só se tiver"></label>
+      <label class="c3">Nº do recibo<input name="numero" class="campo" maxlength="30" placeholder="se tiver"></label>
+      <label class="c3">Data do recibo *<input name="emissao" type="date" class="campo" max="${hoje}" value="${hoje}"></label>
+      <label class="c4">Entrada no estoque de *<select name="unidade" class="campo"><option value="">Escolha…</option>${uns.map(u => `<option value="${u.id}"${u.id === unPadrao ? ' selected' : ''}>${esc(u.nome)}</option>`).join('')}</select></label>
+      <label class="c3">Forma de pagamento *<select name="forma" class="campo"><option value="">Escolha…</option>${FORMAS.filter(x => x !== 'Boleto').map(x => `<option>${x}</option>`).join('')}</select></label>
+      <label class="c3">Vencimento *<input name="venc" type="date" class="campo" value="${hoje}" title="À vista: a data do pagamento"></label>
+      <label class="c6">Observação<input name="obs" class="campo" maxlength="300" placeholder="Ex.: verduras da semana"></label>
+    </div>
+    <h3 class="sub-tit">Produtos · a quantidade é na unidade do insumo (kg, un, cx…); a categoria financeira vem do cadastro do insumo</h3>
+    <div class="rolagem"><table class="tabela"><thead><tr><th>Produto (insumo) *</th><th class="num">Qtd *</th><th>Un.</th><th class="num">Valor unit.</th><th class="num">Total *</th><th>Categoria</th><th></th></tr></thead><tbody id="rcItens"></tbody></table></div>
+    <button type="button" class="btn btn-mini" id="rcMais">+ produto</button>
+    <div class="form-nota" id="rcResumo"></div>
+    <h3 class="sub-tit">Foto do recibo <span class="sub">opcional · fica guardada com o lançamento</span></h3>
+    <div class="lista-linha" style="border:0;padding-left:0"><div id="rcFotoInfo">${foto ? 'Foto anexada.' : 'Nenhuma foto.'}</div>
+      <label class="btn btn-mini dir" style="cursor:pointer">${foto ? 'Trocar foto' : 'Anexar e ler foto'}<input type="file" id="rcFoto" accept="image/*" hidden></label></div>
+    <div id="rcFotoVer">${foto ? `<img src="${esc(foto)}" alt="Foto do recibo" style="max-height:220px;max-width:100%;border:1px solid var(--borda);border-radius:6px">` : ''}</div>
+    <label class="marcar" id="rcConfL"${lido ? '' : ' hidden'}><input type="checkbox" name="conferi"> Conferi fornecedor, data, produtos, quantidades e valores com o recibo</label>
+    <label class="marcar" id="rcRepL" hidden><input type="checkbox" name="repetido"> É outro recibo (não é o mesmo já lançado)</label>`,
+    'Lançar compra', async f => {
+      const itens = lerItensRecibo(f); if (typeof itens === 'string') return itens;
+      const fornId = buscaForn.id(), fornTxt = f.forn.value.trim();
+      if (!fornId && fornTxt.length < 3) return 'Informe o fornecedor (escolha na lista ou digite o nome para cadastrar).';
+      const doc = f.doc.value.replace(/\D/g, '');
+      if (!fornId && doc) { const e = erroDoc(doc); if (e) return e; }
+      if (!f.emissao.value) return 'Informe a data do recibo.';
+      if (f.emissao.value > hoje) return 'A data do recibo não pode ser no futuro.';
+      if (!f.unidade.value) return 'Escolha onde a mercadoria entrou.';
+      if (!f.forma.value) return 'Informe a forma de pagamento.';
+      if (!f.venc.value) return 'Informe o vencimento (à vista: a data do pagamento).';
+      if (conferir && !f.conferi.checked) return 'Os dados vieram da foto: confira com o recibo e marque "Conferi…".';
+      const numero = f.numero.value.trim(), fid = fornId || '';
+      if (numero && fid && notas.some(n => ehRecibo(n) && n.fornecedor === fid && n.numero === numero)) { desenhar(); return `O recibo nº ${numero} deste fornecedor já foi lançado.`; }
+      const p = { fornecedor: fid, fornNovo: fid ? null : { nome: fornTxt, doc }, numero, emissao: f.emissao.value, vencimento: f.venc.value, forma: f.forma.value,
+        unidade: f.unidade.value, empresa: UNIDADE_EMPRESA[f.unidade.value] || '', obs: f.obs.value.trim(), repetidoOk: f.repetido.checked, itens, foto: fotoAtual };
+      if (!REAL) return lancarReciboDemo(p);
+      const { error } = await db.rpc('lancar_recibo_compra', { p });
+      if (error) {
+        await DB()?.gravou('notas_entrada');
+        if (error.code === 'P0002') v.querySelector('#rcRepL').hidden = false;
+        return error.code === '23505' ? 'Este recibo acabou de ser lançado em outro computador. Nada foi feito.' : error.message;
+      }
+      await DB()?.gravou('notas_entrada', 'contas_pagar', 'estoque', 'insumos', 'fornecedores', 'compra_itens');
+      aviso(`Recibo de ${fid ? (FORNECEDORES.find(x => x.id === fid) || {}).nome : fornTxt} lançado: ${reais(itens.reduce((a, i) => a + i.total, 0))} em UM título de Contas a pagar; estoque e custo atualizados.`);
+      desenhar();
+    }, () => {});
+  const f = v.querySelector('form'), corpo = v.querySelector('#rcItens');
+  const buscaForn = campoBusca(f.forn, { itens: itensFornecedor, vazio: 'Nenhum fornecedor com esse nome.',
+    novo: q => `+ Cadastrar fornecedor "${q}"`, aoEscolher: () => { v.querySelector('#rcDocL').hidden = !!buscaForn.id() || !f.forn.value.trim(); } });
+  f.forn.addEventListener('input', () => { v.querySelector('#rcDocL').hidden = !!buscaForn.id() || !f.forn.value.trim(); });
+  const buscas = new Map();   // linha → campoBusca do insumo
+  function linha(x = {}) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td><input class="campo campo-mini" data-ins placeholder="Digite o nome ou código" style="min-width:190px">${x.nome ? `<small class="sub" data-lido style="display:block">no recibo: ${esc(x.nome)}</small>` : ''}</td>
+      <td class="num"><input class="campo campo-mini" data-q inputmode="decimal" style="width:80px" value="${x.qtd ? numero(x.qtd, x.qtd % 1 ? 3 : 0) : ''}"></td><td data-un class="sub">—</td>
+      <td class="num"><input class="campo campo-mini" data-vu inputmode="decimal" style="width:90px" value="${x.vun ? numero(x.vun, 2) : ''}"></td>
+      <td class="num"><input class="campo campo-mini" data-t inputmode="decimal" style="width:100px" value="${x.total ? numero(x.total, 2) : ''}"></td>
+      <td data-cat class="sub">—</td><td><button type="button" class="btn btn-ico" aria-label="Tirar produto" data-tirar>${icone('fechar')}</button></td>`;
+    corpo.appendChild(tr);
+    const b = campoBusca(tr.querySelector('[data-ins]'), { itens: itensInsumo, vazio: 'Nenhum insumo com esse nome.',
+      novo: q => `+ Cadastrar insumo "${q}"`,
+      aoEscolher: (i, bruto) => {
+        if (bruto && bruto.novo && REAL) novoInsumo({ nome: bruto.nome }, id => { const pronto = () => INSUMOS.some(z => z.id === id) ? (b.definir(id), mostrar()) : setTimeout(pronto, 300); pronto(); });
+        mostrar(); } });
+    buscas.set(tr, b);
+    const sug = x.nome ? sugerirPorNome(x.nome) : x.insumo; if (sug) b.definir(sug);
+    return tr;
+  }
+  function mostrar() {
+    let soma = 0; const cats = {};
+    corpo.querySelectorAll('tr').forEach(tr => { const ins = INSUMOS.find(z => z.id === buscas.get(tr).id()), k = ins && catFin(ins.catFin), t = numBR(tr.querySelector('[data-t]').value);
+      tr.querySelector('[data-un]').textContent = ins ? ins.un : '—';
+      tr.querySelector('[data-cat]').innerHTML = k ? `<small>${esc(k.codigo + ' ' + k.nome)}</small>` : '—';
+      if (t > 0) { soma += t; const c = k ? k.codigo + ' ' + k.nome : 'sem insumo'; cats[c] = (cats[c] || 0) + t; } });
+    const partes = Object.entries(cats).sort((a, b) => b[1] - a[1]);
+    const lidoTot = lido && lido.total > 0 && Math.abs(lido.total - soma) > 0.009 ? ` <span class="desce">O total lido na foto é ${reais(lido.total)}: confira.</span>` : '';
+    v.querySelector('#rcResumo').innerHTML = `<b>Total do recibo ${reais(r2(soma))}</b> · vira UM título em Contas a pagar${partes.length > 1 ? `, dividido por categoria: ${partes.map(([c, x]) => `${esc(c)} ${reais(r2(x))}`).join(' · ')}` : partes.length ? ` na categoria ${esc(partes[0][0])}` : ''}.${lidoTot}`;
+  }
+  // qtd × unitário = total; digitou o total, o unitário acompanha
+  corpo.addEventListener('input', e => {
+    const tr = e.target.closest('tr'); if (!tr) return;
+    const q = numBR(tr.querySelector('[data-q]').value), vu = numBR(tr.querySelector('[data-vu]').value), t = numBR(tr.querySelector('[data-t]').value);
+    if ((e.target.matches('[data-q]') || e.target.matches('[data-vu]')) && q > 0 && vu > 0) tr.querySelector('[data-t]').value = numero(r2(q * vu), 2);
+    if (e.target.matches('[data-t]') && q > 0 && t > 0) tr.querySelector('[data-vu]').value = numero(Math.round(t / q * 10000) / 10000, 2);
+    mostrar();
+  });
+  corpo.addEventListener('click', e => { if (e.target.closest('[data-tirar]') && corpo.children.length > 1) { const tr = e.target.closest('tr'); buscas.delete(tr); tr.remove(); mostrar(); } });
+  v.querySelector('#rcMais').onclick = () => { linha().querySelector('[data-ins]').focus(); };
+  f.forma.addEventListener('change', () => { if (['Dinheiro', 'Pix', 'Cartão de débito'].includes(f.forma.value)) f.venc.value = f.emissao.value; });
+  f.emissao.addEventListener('change', () => { if (['Dinheiro', 'Pix', 'Cartão de débito', ''].includes(f.forma.value)) f.venc.value = f.emissao.value; });
+
+  function preencher(l) {
+    if (l.fornecedor || l.doc) {
+      const fx = (l.doc && FORNECEDORES.find(x => x.cnpj === l.doc)) || FORNECEDORES.find(x => normalizar(x.nome) === normalizar(l.fornecedor));
+      if (fx) buscaForn.definir(fx.id); else if (!f.forn.value.trim()) { f.forn.value = l.fornecedor; f.doc.value = l.doc ? fmtDoc(l.doc) : ''; v.querySelector('#rcDocL').hidden = false; }
+    }
+    if (l.numero && !f.numero.value) f.numero.value = l.numero;
+    if (l.data && l.data <= hoje) { f.emissao.value = l.data; f.venc.value = l.data; }
+    const vazias = [...corpo.querySelectorAll('tr')].every(tr => !buscas.get(tr).id() && !tr.querySelector('[data-t]').value);
+    if (l.itens.length && vazias) { corpo.innerHTML = ''; buscas.clear(); l.itens.forEach(linha); }
+    mostrar();
+  }
+  v.querySelector('#rcFoto').onchange = async e => {
+    const arq = e.target.files[0]; e.target.value = ''; if (!arq) return;
+    const info = v.querySelector('#rcFotoInfo');
+    try {
+      info.textContent = 'Preparando a foto…';
+      fotoAtual = await RFOTO.reduzir(arq);
+      v.querySelector('#rcFotoVer').innerHTML = `<img src="${esc(fotoAtual)}" alt="Foto do recibo" style="max-height:220px;max-width:100%;border:1px solid var(--borda);border-radius:6px">`;
+      const l = await RFOTO.ler(arq, t => { info.textContent = t; });
+      conferir = true; v.querySelector('#rcConfL').hidden = false; f.conferi.checked = false;
+      v.querySelector('#rcAviso').innerHTML = '<div class="aviso">Lido da foto: confira cada campo com o recibo antes de lançar. O que não saiu, digite.</div>';
+      lido = l; preencher(l);
+      info.textContent = l.itens.length ? `Foto anexada · ${l.itens.length} produto(s) lido(s): confira.` : 'Foto anexada · não deu para ler os produtos (letra de mão?): digite.';
+    } catch (x) { info.textContent = (fotoAtual ? 'Foto anexada, mas não deu para ler: ' : 'Não foi possível usar a foto: ') + x.message + '. Digite os dados.'; }
+  };
+  if (lido) preencher(lido); else linha();
+  if (!corpo.children.length) linha();
+  mostrar();
+  f.forn.focus();
+  return v;
+}
+function lerItensRecibo(f) {
+  const out = []; let n = 0;
+  for (const tr of f.querySelectorAll('#rcItens tr')) {
+    n++;
+    const inp = tr.querySelector('[data-ins]'), id = inp.dataset.id, q = numBR(tr.querySelector('[data-q]').value), t = numBR(tr.querySelector('[data-t]').value), vu = numBR(tr.querySelector('[data-vu]').value);
+    if (!id && !inp.value.trim() && !(t > 0)) continue;   // linha vazia
+    if (!id) return `Linha ${n}: escolha o produto na lista (ou "+ Cadastrar insumo").`;
+    if (!(q > 0)) return `Linha ${n}: informe a quantidade.`;
+    if (!(t > 0)) return `Linha ${n}: informe o valor (unitário ou total).`;
+    const ins = INSUMOS.find(z => z.id === id) || {}, lidoNome = tr.querySelector('[data-lido]')?.textContent.replace(/^\s*no recibo:\s*/, '') || '';
+    out.push({ insumo: id, nome: lidoNome || ins.nome || '', qtd: q, vun: vu > 0 ? vu : Math.round(t / q * 10000) / 10000, total: r2(t) });
+  }
+  return out.length ? out : 'Informe ao menos um produto.';
+}
+// Modo demonstração: a mesma cadeia, só na memória (um título só)
+function lancarReciboDemo(p) {
+  const forn = p.fornecedor ? FORNECEDORES.find(x => x.id === p.fornecedor) : cadastrarFornecedor({ emitNome: p.fornNovo.nome, emitCnpj: p.fornNovo.doc, numero: p.numero || 'recibo' }, p.empresa);
+  const id = 'r' + Date.now(), cats = {}, valor = r2(p.itens.reduce((a, i) => a + i.total, 0));
+  p.itens.forEach(it => { const ins = INSUMOS.find(x => x.id === it.insumo);
+    const total = ESTOQUE.filter(e => e.insumo === ins.id).reduce((a, e) => a + Math.max(0, e.saldo), 0);
+    ins.custo = total + it.qtd > 0 ? +((total * ins.custo + it.total) / (total + it.qtd)).toFixed(4) : ins.custo;
+    const e = ESTOQUE.find(x => x.insumo === ins.id && x.local === p.unidade);
+    if (e) e.saldo = +(e.saldo + it.qtd).toFixed(3); else ESTOQUE.push({ insumo: ins.id, local: p.unidade, saldo: +it.qtd.toFixed(3), min: 0, consumo: 0 });
+    cats[ins.catFin || '3.03'] = (cats[ins.catFin || '3.03'] || 0) + it.total; });
+  const maior = Object.entries(cats).sort((a, b) => b[1] - a[1])[0][0];
+  const doc = 'Recibo ' + (p.numero ? 'nº ' + p.numero : dataBR(p.emissao + 'T12:00'));
+  CONTAS_PAGAR.push({ id: 'cp' + Date.now(), favorecido: forn.nome, documento: doc, unidade: p.unidade, empresa: p.empresa, categoria: maior, valor, vencimento: p.vencimento, pagoEm: null, nota: id });
+  notas.unshift({ id, tipo: 'recibo', serie: 'REC', numero: p.numero, emissao: p.emissao, fornecedor: forn.id, fornNome: forn.nome, fornDoc: forn.cnpj || '', empresa: p.empresa, unidade: p.unidade,
+    valor, forma: p.forma, parcelas: [{ numero: '1', vencimento: p.vencimento, valor }], obs: p.obs, temFoto: !!p.foto, foto: p.foto,
+    itens: p.itens.map((i, k) => ({ ...i, n: k + 1, insumoNome: (INSUMOS.find(x => x.id === i.insumo) || {}).nome, un: (INSUMOS.find(x => x.id === i.insumo) || {}).un, fator: 1, custo: i.total, qtdEstoque: i.qtd })), situacao: 'lançada' });
+  avisarMudanca('notas_entrada', 'contas_pagar', 'estoque', 'insumos', 'fornecedores');
+  aviso(`${doc} lançado (exemplo): ${reais(valor)} em UM título de Contas a pagar; estoque e custo atualizados.`);
+  desenhar();
 }
 
 async function abrirArquivos(files) {
@@ -382,6 +574,16 @@ $('soltar').addEventListener('dragover', e => { e.preventDefault(); $('soltar').
 $('soltar').addEventListener('dragleave', () => $('soltar').classList.remove('sobre'));
 $('soltar').addEventListener('drop', e => { e.preventDefault(); $('soltar').classList.remove('sobre'); abrirArquivos(e.dataTransfer.files); });
 $('btnExemplo').onclick = () => abrirNF(lerXML(XML_EXEMPLO));
+$('btnRecibo').onclick = $('btnRecibo2').onclick = () => lancarRecibo();
+// foto direto do quadro: lê e abre o lançamento já preenchido (a pessoa confere)
+$('fotoRecibo').onchange = async e => {
+  const arq = e.target.files[0]; e.target.value = ''; if (!arq) return;
+  aviso('Lendo a foto do recibo (uns 10 a 30 segundos)…');
+  let foto = '', lido = null;
+  try { foto = await RFOTO.reduzir(arq); lido = await RFOTO.ler(arq, t => aviso(t)); $('avisoNota').innerHTML = ''; }
+  catch (x) { aviso((foto ? 'A foto foi anexada, mas não deu para ler: ' : 'Não foi possível usar a foto: ') + x.message + '. Digite os dados.'); }
+  lancarRecibo(lido || { fornecedor: '', doc: '', numero: '', data: '', total: 0, itens: [] }, foto);
+};
 // exporta o que está na tela (mesmo filtro, período e busca)
 $('btnExportar').onclick = () => exportarCSV('notas-de-entrada', ['Emissão', 'Número', 'Série', 'Fornecedor', 'CNPJ', 'Empresa', 'Unidade', 'Itens', 'Valor', 'Parcelas', 'Situação'],
   visiveis().map(n => [dataBR(n.emissao + 'T12:00'), n.numero, n.serie, fornNome(n), fmtDoc(n.emitCnpj || (fornecedorDe(n) || {}).cnpj), nomeEmpresa(n.empresa), nomeUnidade(n.unidade), qtdItens(n), numero(n.valor, 2), qtdParcelas(n), n.situacao]));
