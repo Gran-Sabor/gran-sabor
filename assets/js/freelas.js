@@ -143,7 +143,34 @@ const FL = (() => {
         sub: [y.funcao, y.diaria ? reais(y.diaria) : '', u ? `última ${ESC.dm(u.data)} ${nomeUnidade(unidade(u))}` : 'nunca chamado'].filter(Boolean).join(' · '),
         etq: (noDia ? ` <span class="etiqueta pendente" title="Já tem diária neste dia">já na ${esc(nomeUnidade(unidade(noDia)))} ${ESC.hm(noDia.entrada)}</span>` : '') + ' ' + etqHabitual(h),
         bloqueio: y.bloqueado && y.id !== atual.freelancer_id ? 'Bloqueado: ' + (y.motivo_bloqueio || 'não chamar') : '' };
-    }).sort((a, b) => a.ordem[0] - b.ordem[0] || a.ordem[1] - b.ordem[1] || b.ordem[2].localeCompare(a.ordem[2]) || a.nome.localeCompare(b.nome));
+    }).sort((a, b) => a.ordem[0] - b.ordem[0] || a.ordem[1] - b.ordem[1] || b.ordem[2].localeCompare(a.ordem[2]) || a.nome.localeCompare(b.nome))
+      .concat(colabsComoFreela(dia));
+  }
+  /* Funcionário também faz freelance (pedido do Alexandre, 12/12/2026): todo colaborador ativo aparece na busca, depois dos
+     freelancers, com id "col:<id>". Quem já tem cadastro de freelancer (mesmo CPF ou mesmo nome) não se repete.
+     Ao salvar, virarFreelancer cria o cadastro de freelancer com nome, CPF e Pix do colaborador. */
+  const docDe = v => String(v || '').replace(/\D/g, '');
+  const freelaDoColab = c => ESC.freelancers().find(y => (docDe(c.cpf) && docDe(y.cpf) === docDe(c.cpf)) || normalizar(y.nome) === normalizar(c.nome));
+  function colabsComoFreela(dia) {
+    return COLABORADORES.filter(c => c.ativo && !freelaDoColab(c)).map(c => {
+      const r = dia ? ESC.dia(c, dia) : null;
+      return { id: 'col:' + c.id, nome: c.nome, colab: true, busca: [c.cpf, c.matricula].join(' '),
+        sub: [CARGOS[c.cargo] || c.cargo, nomeUnidade(c.unidade), r && r.tipo === 'turno' ? 'trabalha ' + ESC.horario(r) + ' neste dia' : ''].filter(Boolean).join(' · '),
+        etq: ' <span class="etiqueta">funcionário</span>' + (r && r.tipo === 'turno' ? ' <span class="etiqueta pendente" title="Está na escala neste dia">na escala</span>' : '') };
+    }).sort((a, b) => a.nome.localeCompare(b.nome));
+  }
+  const ehColab = id => String(id || '').startsWith('col:');
+  // Devolve { id } do freelancer (cria a partir do colaborador se precisar) ou { erro }
+  async function virarFreelancer(id, extra = {}) {
+    if (!ehColab(id)) return { id };
+    const c = COLABORADORES.find(y => y.id === id.slice(4));
+    if (!c) return { erro: 'Colaborador não encontrado (saiu do cadastro?).' };
+    const ja = freelaDoColab(c); if (ja) return { id: ja.id };
+    const novo = ESC.novoId();
+    const erro = await ESC.salvar('freelancers', { id: novo, nome: c.nome, cpf: docDe(c.cpf).length === 11 ? docDe(c.cpf) : null, pix: c.pix || '',
+      funcao: (extra.funcao || CARGOS[c.cargo] || c.cargo || '').slice(0, 40), diaria: extra.diaria || 0, ativo: true,
+      obs: `Funcionário, matrícula ${c.matricula || '?'} (${nomeUnidade(c.unidade)})`.slice(0, 200) });
+    return erro ? { erro } : { id: novo };
   }
 
   /* ---------- Convite pelo WhatsApp (mensagem pronta) ---------- */
@@ -177,5 +204,5 @@ const FL = (() => {
   }
 
   return { REGRA, habitualidade, etqHabitual, avisoHabitual, pendencias, situacao, podeChamar, avaliacao, estrelas,
-    custo, soma, contaDe, gerarPagamentos, linkConvite, recibo, doFreela, itensBusca };
+    custo, soma, contaDe, gerarPagamentos, linkConvite, recibo, doFreela, itensBusca, ehColab, virarFreelancer };
 })();
