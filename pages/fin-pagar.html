@@ -16,7 +16,7 @@
   <div id="filtros"></div>
   <div class="filtros" id="filtros2" style="margin-top:-4px"><select class="campo" id="fCat" aria-label="Categoria"><option value="">Todas as categorias</option></select>
     <input class="campo" id="fFav" list="listaFav" placeholder="Favorecido…" aria-label="Favorecido" style="max-width:220px"><datalist id="listaFav"></datalist>
-    <select class="campo" id="fOrigem" aria-label="Origem"><option value="">Todas as origens</option><option value="tela">Lançadas à mão</option><option value="xml">Notas (XML)</option><option value="folha">Folha, férias, rescisão</option><option value="freela">Freelancers</option><option value="fluxo">Fluxo de caixa</option><option value="pdv">Taxas (PDV)</option></select></div>
+    <select class="campo" id="fOrigem" aria-label="Origem"><option value="">Todas as origens</option><option value="tela">Lançadas à mão</option><option value="xml">Notas (XML e recibo)</option><option value="folha">Folha, férias, rescisão</option><option value="freela">Freelancers</option><option value="fluxo">Fluxo de caixa</option><option value="pdv">Taxas (PDV)</option></select></div>
   <div id="avisoBanco"></div>
   <div class="abas-tela" id="abas">
     <button type="button" data-aba="aberto" class="ativa">Em aberto</button><button type="button" data-aba="vencidas">Vencidas</button>
@@ -79,7 +79,7 @@ const filtro = barraFiltros($('filtros'), { aoMudar: desenhar, periodo: true, pl
 // Período: conta paga pela data do PAGAMENTO; em aberto pelo vencimento (vencidas aparecem mesmo antes do período)
 const dataRef = c => c.pagoEm || c.vencimento;
 const noPeriodo = c => (!filtro.de || dataRef(c) >= filtro.de || (!c.pagoEm && c.vencimento < hoje)) && (!filtro.ate || dataRef(c) <= filtro.ate);
-const ORIGEM = { tela: 'lançada à mão', xml: 'nota de entrada (XML)', folha: 'folha, férias ou rescisão', freela: 'freelancer', fluxo: 'fluxo de caixa importado', pdv: 'taxa do recebimento (PDV)', pj: 'taxa do convênio PJ' };
+const ORIGEM = { tela: 'lançada à mão', xml: 'nota de entrada (XML ou recibo)', folha: 'folha, férias ou rescisão', freela: 'freelancer', fluxo: 'fluxo de caixa importado', pdv: 'taxa do recebimento (PDV)', pj: 'taxa do convênio PJ' };
 const extra = c => (!$('fCat').value || catsConta(c).includes($('fCat').value)) && (!$('fOrigem').value || c.origem === $('fOrigem').value)
   && (!$('fFav').value.trim() || casaBusca(c.favorecido || '', $('fFav').value));
 const conciliadas = () => REAL ? new Set(FIN.L('extrato_lancamentos').filter(x => x.conta_pagar_id).map(x => x.conta_pagar_id)) : new Set();
@@ -276,7 +276,7 @@ function nova(c) {
         if (['folha', 'ferias', 'rescisao', 'freela'].includes(c.origem))
           return 'Esta conta foi gerada pela folha (salários, férias, rescisão, freelancer): cancele pela tela de origem, para a folha ficar certa.';
         if (c.origem === 'xml')
-          return 'Esta conta veio do XML de uma nota de entrada: cancele a NOTA em Compras › Notas de entrada. Assim o estoque, o custo médio e as outras parcelas voltam junto.';
+          return 'Esta conta veio de uma nota de entrada (XML ou recibo): cancele-a em Compras › Notas de entrada. Assim o estoque, o custo médio e as outras parcelas voltam junto.';
         // Série: esta + as próximas em aberto (relidas agora; a que foi paga ou mudou enquanto a janela estava aberta fica de fora)
         if (f.cancSerie?.checked) {
           if (!REAL) { const ids = new Set(serieAbertas(c).abertas.map(x => x.id)); for (let i = CONTAS_PAGAR.length - 1; i >= 0; i--) if (ids.has(CONTAS_PAGAR[i].id)) CONTAS_PAGAR.splice(i, 1); desenhar(); return avisarMudanca('contas_pagar'); }
@@ -319,7 +319,7 @@ function nova(c) {
       // partes de cada conta (parcela): mesma proporção do rateio, a última parte leva os centavos
       const partesDe = total => rt ? FIN.partes({ rateio: rt.map(x => ({ unidade_id: x.unidade, categoria_id: x.categoria, valor: x.valor })) }, total).map(x => ({ unidade: x.unidade_id, categoria: x.categoria_id, valor: x.valor })) : null;
       const paraBanco = ps => ps ? ps.map(x => ({ unidade_id: FIN.unidadePorCodigo(x.unidade).id, categoria_id: x.categoria, valor: x.valor })) : null;
-      if (ed && c.origem === 'xml' && Math.abs(valor - c.valor) > 0.004) return 'O valor desta conta vem da nota de entrada (XML) e não muda aqui. Se a nota está errada, cancele-a em Compras › Notas de entrada e lance de novo.';
+      if (ed && c.origem === 'xml' && Math.abs(valor - c.valor) > 0.004) return 'O valor desta conta vem da nota de entrada (XML ou recibo) e não muda aqui. Se está errada, cancele-a em Compras › Notas de entrada e lance de novo.';
       if (!REAL) {
         const dados = { favorecido: f.favorecido.value.trim(), documento: f.documento.value.trim(), unidade: f.unidade.value, empresa: UNIDADE_EMPRESA[f.unidade.value], centro: f.centro.value, categoria: f.categoria.value };
         if (ed) { const mudou = mudouDesde(foto, CONTAS_PAGAR.find(x => x.id === c.id), ['valor', 'vencimento', 'pagoEm', 'favorecido'], 'Esta conta'); if (mudou) return mudou;

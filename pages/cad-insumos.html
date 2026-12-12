@@ -78,7 +78,7 @@ const SO_DIG = s => String(s || '').replace(/\D/g, '');
       ],
       novo: () => ({ codigo: proximo(), categoria: 'Mercearia', un: 'kg', ativo: true }),
       validar: (d, item) => { if (!item.id) d.codigo = proximo(); else d.codigo = item.codigo; return ''; },
-      rodapeForm: () => 'Código automático e sequencial. Insumo não se apaga: desmarque "Ativo". O custo médio será atualizado sozinho a cada nota de entrada (XML).'
+      rodapeForm: () => 'Código automático e sequencial. Insumo não se apaga: desmarque "Ativo". O custo médio será atualizado sozinho a cada nota de entrada (XML ou recibo).'
     });
     return;
   }
@@ -195,7 +195,7 @@ const SO_DIG = s => String(s || '').replace(/\D/g, '');
       if ((d.custo ?? 0) < 0 || (d.min ?? 0) < 0) return 'Custo e estoque mínimo não podem ser negativos.';
       return '';
     },
-    rodapeForm: () => 'O código é automático e sequencial e não muda. Insumo não se apaga: desmarque "Ativo". Despesa (limpeza, gás) normalmente não controla estoque, mas pode. O custo médio não se digita: ele é calculado sozinho a cada nota de entrada (XML), pela média ponderada do estoque.',
+    rodapeForm: () => 'O código é automático e sequencial e não muda. Insumo não se apaga: desmarque "Ativo". Despesa (limpeza, gás) normalmente não controla estoque, mas pode. O custo médio não se digita: ele é calculado sozinho a cada nota de entrada (XML ou recibo), pela média ponderada do estoque.',
     extraForm: listaCodigos,
     depoisForm: (v, item) => {
       aberto = { v, item };

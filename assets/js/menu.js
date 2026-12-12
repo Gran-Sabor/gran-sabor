@@ -29,7 +29,7 @@ const MENU = [
   ]},
   { grupo: 'Compras', icone: 'compras', itens: [
     { id: 'pedidos_compra', nome: 'Pedidos de compra' },
-    { id: 'notas_entrada',  nome: 'Notas de entrada (XML)', arquivo: 'pages/compras-xml.html' },
+    { id: 'notas_entrada',  nome: 'Notas de entrada (XML e recibo)', arquivo: 'pages/compras-xml.html' },
     { id: 'sugestao',       nome: 'Sugestão de compra' }
   ]},
   { grupo: 'Financeiro', icone: 'financeiro', itens: [

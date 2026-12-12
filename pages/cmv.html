@@ -87,7 +87,7 @@ function receitaSemPDV() {
     return a + Number(c.recebido_em && c.valor_recebido != null ? c.valor_recebido : c.valor);
   }, 0);
 }
-const ORIGEM_R = { tela: 'lançada à mão', xml: 'nota de entrada (XML)', fluxo: 'histórico da planilha (até 30/11)', folha: 'folha', freela: 'freelancer', pdv: 'PDV', pj: 'convênio PJ' };
+const ORIGEM_R = { tela: 'lançada à mão', xml: 'nota de entrada (XML ou recibo)', fluxo: 'histórico da planilha (até 30/11)', folha: 'folha', freela: 'freelancer', pdv: 'PDV', pj: 'convênio PJ' };
 // Rastreio do "CMV pelas compras": cada conta (ou parte do rateio) que forma o número
 function rastrearCompras() {
   const ls = compras().sort((a, b) => b.valor - a.valor), tot = ls.reduce((a, x) => a + x.valor, 0);

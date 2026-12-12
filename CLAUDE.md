@@ -81,6 +81,12 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   categoria (`origem 'xml'`, chave `xml|nota|parcela|categoria`) e `compra_itens` (central). `cancelar_nota_entrada(id, motivo)` estorna
   tudo: contas em aberto canceladas, parcela paga vira acerto em contas a receber, estoque e custo voltam. Conta de origem `xml` não se
   cancela nem muda de valor em Contas a pagar: cancela-se a nota.
+- Compra com RECIBO (fornecedor sem nota fiscal, pedido do Alexandre 12/12/2026): botão "+ Compra com recibo" na mesma tela. Fornecedor (campoBusca;
+  novo cadastra na mesma ação, CPF/CNPJ opcional), nº do recibo (opcional), data, unidade, forma, vencimento e linhas insumo × qtd (unidade do insumo) ×
+  unitário = total. UMA função do banco, `lancar_recibo_compra(p)`: mesma cadeia do XML (nota tipo `recibo` em `notas_entrada`, `nota_itens`, estoque,
+  movimentos, custo médio, compra_itens) e UM título em contas a pagar (origem `xml`, chave `xml|nota|1`; mais de uma categoria = `rateio` na mesma conta).
+  Repetido: fornecedor + nº (índice único); sem nº, mesma data e valor pede confirmação (erro P0002). Cancela-se como a nota (`cancelar_nota_entrada`).
+  Foto: `assets/js/recibo-foto.js` (RFOTO) reduz a imagem (guardada em `notas_entrada_foto`) e lê por OCR só para PREENCHER; lido da foto exige marcar "Conferi".
 - Pagar e receber (revisão grupo 4): pagamento só pela função `pagar_conta(p)` (conta bancária obrigatória, conferência por
   `atualizado_em`, desconto separado, juros/multa viram conta paga própria na categoria Juros bancários 9.05, pagamento parcial
   gera conta do saldo `...|saldo|n`; folha/férias/13º não aceitam parcial). Desfazer: `estornar_pagamento(id, motivo)` /
