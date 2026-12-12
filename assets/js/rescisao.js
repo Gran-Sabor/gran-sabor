@@ -1,6 +1,7 @@
 /* =====================================================================
    Gran Sabor · rescisao.js — A CONTA DA RESCISÃO, NUM LUGAR SÓ
-   A tela Rescisão (projeção, passivo e registradas) usa só estas funções.
+   Projeção de rescisão (simula, só Fernanda e Alexandre) e Rescisão (lançamento, financeiro:
+   lança o TRCT do contador) usam só estas funções.
    Reaproveita a folha (folha.js: INSS, IRRF, holerite do mês, 13º, férias)
    e a escala (faltas): nada é digitado de novo, tudo vem da origem.
    Regras CLT de EXEMPLO (o contador da Gran Sabor confirma):
@@ -212,50 +213,62 @@ const RESC = (() => {
     return '';
   }
 
-  async function registrar(foto, op, obs = '', parcelas = null) {
+  /* Lançar (tela Rescisão (lançamento), financeiro): os valores vêm do TRCT do CONTADOR, digitados.
+     v = { liquido, guiaFgts, inss, irrf, vencimento }. Relê o cadastro na hora e grava tudo de uma vez:
+     colaborador desligado + rescisão + contas a pagar (líquido à vista ou parcelado, FGTS, INSS, IRRF). */
+  const prazoDe = saida => somaDias(saida, 10);   // art. 477: até 10 dias depois do último dia
+  const guiaDe = saida => { const d = new Date(saida + 'T12:00'); d.setDate(1); d.setMonth(d.getMonth() + 1); d.setDate(20); return d.toISOString().slice(0, 10); };
+  function conferirLancamento(op, v) {
+    if (!TIPOS[op.tipo]) return 'Escolha o tipo de desligamento.';
+    if (!op.dataAviso || !op.saida) return 'Informe a data do aviso e o último dia trabalhado.';
+    if (op.saida < op.dataAviso) return 'O último dia não pode ser antes da data do aviso.';
+    if (['liquido', 'guiaFgts', 'inss', 'irrf'].some(k => !(v[k] >= 0))) return 'Informe os valores do TRCT do contador (zero quando não houver).';
+    if (!(v.liquido > 0) && !(v.guiaFgts > 0)) return 'Informe ao menos o líquido ou a guia do FGTS do TRCT.';
+    if (!v.vencimento) return 'Informe o vencimento.';
+    return '';
+  }
+  async function lancar(foto, op, v, obs = '', parcelas = null) {
     const c = COLABORADORES.find(x => x.id === foto.c.id);
-    const mudou = mudouDesde(foto.c, c, ['salario', 'admissao', 'situacao', 'dependentes', 'unidade', 'atualizado_em'], 'O cadastro do colaborador');
+    if (!c) return 'Colaborador não encontrado.';
+    const mudou = mudouDesde(foto.c, c, ['situacao', 'unidade', 'atualizado_em'], 'O cadastro do colaborador');
     if (mudou) return mudou;
     if (c.situacao === 'desligado') return 'Este colaborador já está desligado.';
     if (lista().some(r => r.colaborador_id === c.id)) return 'Já existe uma rescisão registrada para este colaborador.';
-    const agora = calcular(c, op);
-    if (agora.liquido !== foto.liquido || agora.guiaFgts !== foto.guiaFgts)
-      return `Os valores mudaram enquanto a janela estava aberta (líquido ${reais(foto.liquido)} → ${reais(agora.liquido)}). Nada foi gravado: confira e registre de novo.`;
+    const e0 = conferirLancamento(op, v); if (e0) return e0;
+    const r2v = k => FOLHA.r2(v[k] || 0), liq = r2v('liquido'), fg = r2v('guiaFgts'), vInss = r2v('inss'), vIrrf = r2v('irrf');
     const fav = `Rescisão · ${c.nome}`;
-    const ps = parcelas && parcelas.length ? parcelas : [{ vencimento: agora.prazo, valor: agora.liquido, forma: '' }];
-    if (agora.liquido > 0 && parcelas && parcelas.length) { const e = conferirParcelas(ps, agora.liquido); if (e) return e; }
+    const ps = parcelas && parcelas.length ? parcelas : [{ vencimento: v.vencimento, valor: liq, forma: '' }];
+    if (liq > 0 && parcelas && parcelas.length) { const e = conferirParcelas(ps, liq); if (e) return e; }
+    const aviso = avisosDo(op.tipo).includes(op.aviso) ? op.aviso : avisosDo(op.tipo)[0];
     if (REAL) {
       const cats = cb().lista('categorias_financeiras').filter(x => x.tipo === 'despesa' && x.ativo);
       const cat = cats.find(x => x.codigo === '4.10') || cats.find(x => /rescis/i.test(x.nome)) || cats.find(x => /sal[aá]rio|folha/i.test(x.nome)) || cats.find(x => /pessoal|folha/i.test(x.grupo)) || null;
       if (!cat) return 'Cadastre antes uma categoria financeira de folha (ex.: 4.10 Rescisões) em Cadastros › Categoria financeira: toda conta a pagar precisa de categoria.';
-      // Guias da rescisão (5.8): FGTS na categoria do FGTS; INSS (guia) e IRRF (DARF) em contas próprias
       const catFgts = FOLHA.categoriaFolha('fgts', cats), catInss = FOLHA.categoriaFolha('inss', cats), catIrrf = FOLHA.categoriaFolha('irrf', cats);
-      const vInss = FOLHA.r2(agora.inss + agora.inss13), vIrrf = FOLHA.r2(agora.irrf + agora.irrf13);
       if ((vInss > 0 && !catInss) || (vIrrf > 0 && !catIrrf)) return 'Cadastre antes as categorias financeiras 4.05 INSS e 2.04 Tributos federais (DARF): as guias da rescisão viram contas a pagar.';
-      const { error } = await banco().rpc('registrar_rescisao', { p_colaborador: c.id, p_visto_em: c.atualizado_em, p_tipo: op.tipo, p_aviso: agora.op.aviso,
-        p_data_aviso: op.dataAviso, p_data_saida: op.saida, p_saldo_fgts: agora.fgtsEstimado ? null : agora.saldoFgts, p_obs: obs.slice(0, 500),
-        p_liquido: agora.liquido, p_guia_fgts: agora.guiaFgts, p_categoria: cat?.id || null, p_favorecido: fav, p_vencimento: agora.prazo,
+      const { error } = await banco().rpc('registrar_rescisao', { p_colaborador: c.id, p_visto_em: c.atualizado_em, p_tipo: op.tipo, p_aviso: aviso,
+        p_data_aviso: op.dataAviso, p_data_saida: op.saida, p_saldo_fgts: null, p_obs: obs.slice(0, 500),
+        p_liquido: liq, p_guia_fgts: fg, p_categoria: cat.id, p_favorecido: fav, p_vencimento: v.vencimento,
         p_inss: vInss, p_irrf: vIrrf, p_cat_fgts: catFgts?.id || null, p_cat_inss: catInss?.id || null, p_cat_irrf: catIrrf?.id || null,
         p_parcelas: parcelas && parcelas.length ? ps.map(p => ({ vencimento: p.vencimento, valor: FOLHA.r2(p.valor), forma: p.forma })) : null });
       await cb().gravou('rescisoes', 'contas_pagar', 'colaboradores');
       if (error) return error.code === '23505' ? 'Alguém registrou a rescisão deste colaborador agora em outra tela.' : error.message;
       return '';
     }
-    const id = 'rs' + Date.now(), un = c.unidade, base = { fornecedor: null, categoria: '4.01', unidade: un, empresa: UNIDADE_EMPRESA[un], centro: null, vencimento: agora.prazo, pagoEm: null, valorPago: null, forma: '', origem: 'folha' };
-    const cf = agora.guiaFgts > 0 ? 'cg' + Date.now() : null;
+    const id = 'rs' + Date.now(), un = c.unidade, base = { fornecedor: null, categoria: '4.10', unidade: un, empresa: UNIDADE_EMPRESA[un], centro: null, vencimento: v.vencimento, pagoEm: null, valorPago: null, forma: '', origem: 'folha' };
+    const cf = fg > 0 ? 'cg' + Date.now() : null;
     let cp = null;
-    if (agora.liquido > 0) ps.slice().sort((a, b) => a.vencimento.localeCompare(b.vencimento)).forEach((p, i, l) => {
+    if (liq > 0) ps.slice().sort((a, b) => a.vencimento.localeCompare(b.vencimento)).forEach((p, i, l) => {
       const idc = 'cr' + Date.now() + '_' + i; if (!i) cp = idc;
       CONTAS_PAGAR.push({ ...base, id: idc, favorecido: fav, documento: l.length > 1 ? `Rescisão (TRCT) ${i + 1}/${l.length}` : 'Rescisão (TRCT)', valor: FOLHA.r2(p.valor), vencimento: p.vencimento, forma: p.forma,
-        obs: l.length > 1 ? `Rescisão parcelada, parcela ${i + 1} de ${l.length} (${p.forma}). Gerado pela tela Rescisão.` : 'Líquido da rescisão. Gerado pela tela Rescisão.',
+        obs: l.length > 1 ? `Rescisão parcelada, parcela ${i + 1} de ${l.length} (${p.forma}). Lançado na tela Rescisão (lançamento).` : 'Líquido do TRCT. Lançado na tela Rescisão (lançamento).',
         chave: l.length > 1 ? `rescisao-parc:${id}:${i + 1}` : `rescisao:${id}` }); });
-    if (cf) CONTAS_PAGAR.push({ ...base, id: cf, categoria: FOLHA.CAT.fgts[3], favorecido: 'FGTS rescisório', documento: 'Guia FGTS · rescisão', valor: agora.guiaFgts, forma: 'FGTS', obs: 'FGTS do mês, do aviso e do 13º + multa. ' + fav, chave: `rescisao-fgts:${id}` });
-    const guia = (() => { const d = new Date(op.saida + 'T12:00'); d.setMonth(d.getMonth() + 1, 20); return d.toISOString().slice(0, 10); })();
-    const vI = FOLHA.r2(agora.inss + agora.inss13), vR = FOLHA.r2(agora.irrf + agora.irrf13);
-    if (vI > 0) CONTAS_PAGAR.push({ ...base, id: 'ci' + Date.now(), categoria: FOLHA.CAT.inss[3], favorecido: 'Receita Federal (INSS)', documento: 'INSS · rescisão', forma: 'Guia', valor: vI, vencimento: guia, obs: fav, chave: 'rescisao-inss:' + id });
-    if (vR > 0) CONTAS_PAGAR.push({ ...base, id: 'cd' + Date.now(), categoria: FOLHA.CAT.irrf[3], favorecido: 'Receita Federal (IRRF)', documento: 'IRRF · rescisão (DARF)', forma: 'DARF', valor: vR, vencimento: guia, obs: fav, chave: 'rescisao-irrf:' + id });
-    memoria().push({ id, colaborador_id: c.id, tipo: op.tipo, aviso: agora.op.aviso, data_aviso: op.dataAviso, data_saida: op.saida,
-      saldo_fgts: agora.fgtsEstimado ? null : agora.saldoFgts, conta_pagar_id: cp, conta_fgts_id: cf, obs, criado_em: new Date().toISOString(), atualizado_em: new Date().toISOString() });
+    if (cf) CONTAS_PAGAR.push({ ...base, id: cf, categoria: FOLHA.CAT.fgts[3], favorecido: 'FGTS rescisório', documento: 'Guia FGTS · rescisão', valor: fg, forma: 'FGTS', obs: 'FGTS do mês, do aviso e do 13º + multa. ' + fav, chave: `rescisao-fgts:${id}` });
+    const guia = guiaDe(op.saida);
+    if (vInss > 0) CONTAS_PAGAR.push({ ...base, id: 'ci' + Date.now(), categoria: FOLHA.CAT.inss[3], favorecido: 'Receita Federal (INSS)', documento: 'INSS · rescisão', forma: 'Guia', valor: vInss, vencimento: guia, obs: fav, chave: 'rescisao-inss:' + id });
+    if (vIrrf > 0) CONTAS_PAGAR.push({ ...base, id: 'cd' + Date.now(), categoria: FOLHA.CAT.irrf[3], favorecido: 'Receita Federal (IRRF)', documento: 'IRRF · rescisão (DARF)', forma: 'DARF', valor: vIrrf, vencimento: guia, obs: fav, chave: 'rescisao-irrf:' + id });
+    memoria().push({ id, colaborador_id: c.id, tipo: op.tipo, aviso, data_aviso: op.dataAviso, data_saida: op.saida, saldo_fgts: null,
+      liquido: liq, guia_fgts: fg, inss: vInss, irrf: vIrrf, conta_pagar_id: cp, conta_fgts_id: cf, obs, criado_em: new Date().toISOString(), atualizado_em: new Date().toISOString() });
     Object.assign(c, { situacao: 'desligado', demissao: op.saida, ativo: false, atualizado_em: new Date().toISOString() });
     avisarMudanca('rescisoes', 'contas_pagar', 'colaboradores');
     return '';
@@ -278,5 +291,5 @@ const RESC = (() => {
     return '';
   }
 
-  return { REAL, TIPOS, AVISOS, avisosDo, avisoDias, calcular, tempoCasa, emExperiencia, lista, garantir, opDe, conta, contas, liquidoDe, FORMAS, sugerirParcelas, conferirParcelas, registrar, desfazer, somaDias };
+  return { REAL, TIPOS, AVISOS, avisosDo, avisoDias, calcular, tempoCasa, emExperiencia, lista, garantir, opDe, conta, contas, liquidoDe, FORMAS, sugerirParcelas, conferirParcelas, lancar, prazoDe, guiaDe, desfazer, somaDias };
 })();

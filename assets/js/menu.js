@@ -2,8 +2,9 @@
    Gran Sabor · menu.js — mapa das telas (menu lateral)
    arquivo: null → tela ainda não feita (abre o aviso "em construção").
    O id de cada tela será o mesmo usado nas permissões por perfil (fase final).
-   Exceção que perfil nenhum muda: 'rescisao' só aparece para quem tem
+   Exceção que perfil nenhum muda: 'rescisao' (Projeção de rescisão) só aparece para quem tem
    usuarios.acesso_rescisao (Fernanda e Alexandre); a casca esconde e o banco barra.
+   'rescisao_lanc' (lançar o TRCT do contador) segue o perfil (Financeiro).
    ===================================================================== */
 const MENU = [
   { id: 'inicio', nome: 'Início', icone: 'inicio', arquivo: 'pages/inicio.html' },
@@ -70,7 +71,8 @@ const MENU = [
     { id: 'decimo',         nome: '13º salário', arquivo: 'pages/rh-decimo.html' },
     { id: 'ferias',         nome: 'Férias', arquivo: 'pages/rh-ferias.html' },
     { id: 'experiencia',    nome: 'Contrato de experiência', arquivo: 'pages/rh-experiencia.html' },
-    { id: 'rescisao',       nome: 'Rescisão', arquivo: 'pages/rh-rescisao.html' },
+    { id: 'rescisao_lanc',  nome: 'Rescisão (lançamento)', arquivo: 'pages/rh-rescisao-lancar.html' },   // financeiro lança o TRCT do contador
+    { id: 'rescisao',       nome: 'Projeção de rescisão', arquivo: 'pages/rh-rescisao.html' },   // só Fernanda e Alexandre (marca acesso_rescisao)
     { id: 'ponto',          nome: 'Ponto e horas extras' },
     { id: 'eventos_folha',  nome: 'Eventos da folha', arquivo: 'pages/rh-eventos.html' }
   ]},
