@@ -1,7 +1,7 @@
 /* =====================================================================
    Gran Sabor · escala.js — A ESCALA NUM LUGAR SÓ
    Quem trabalha em cada dia, em qual turno e unidade, faltas, cobertura
-   mínima e freelancers. A tela Escala, a Configuração, Faltas e freelancers
+   mínima e freelancers. A tela Escala, a Configuração, Faltas, Freelancers
    e a folha (desconto de falta) usam estas mesmas funções.
    Regra do dia (da mais forte para a mais fraca):
      fora do contrato > férias > afastado > exceção do dia (troca, folga,
@@ -219,34 +219,7 @@ const ESC = (() => {
     if (REAL) { const c = cb().lista('contas_pagar').find(y => y.id === x.conta_pagar_id); return c ? { valor: Number(c.valor), pago: !!c.pago_em, pagoEm: c.pago_em, vencimento: c.vencimento } : null; }
     const c = CONTAS_PAGAR.find(y => y.id === x.conta_pagar_id); return c ? { valor: c.valor, pago: !!c.pagoEm, pagoEm: c.pagoEm, vencimento: c.vencimento } : null;
   }
-  // Uma conta a pagar por diária (chave freela:<id>: gerar de novo não duplica). Relê a diária antes.
-  async function gerarPagamento(foto, vencimento) { const e = await gerarPagamento0(foto, vencimento); redesenhar(); return e; }
-  async function gerarPagamento0(foto, vencimento) {
-    const atual = diarias().find(y => y.id === foto.id);
-    const mudou = mudouDesde(foto, atual, ['valor', 'situacao', 'conta_pagar_id', 'data', 'freelancer_id', 'unidade_id'], 'A diária');
-    if (mudou) return mudou;
-    if (atual.situacao !== 'trabalhou') return 'Só gera pagamento de diária marcada como "trabalhou".';
-    if (atual.conta_pagar_id) return 'Esta diária já tem conta a pagar.';
-    if (!(Number(atual.valor) > 0)) return 'Informe o valor da diária antes de gerar o pagamento.';
-    const fl = freelancer(atual.freelancer_id), un = unCod(atual.unidade_id), contaId = novoId();
-    const doc = `Diária ${dm(atual.data)}`, obs = `${fl.nome} · ${atual.funcao || 'freelancer'} · ${hm(atual.entrada)}–${hm(atual.saida)}${fl.pix ? ' · Pix ' + fl.pix : ''}`;
-    if (REAL) {
-      const cats = cb().lista('categorias_financeiras').filter(c => c.tipo === 'despesa' && c.ativo);
-      const cat = cats.find(c => /freela|diarist/i.test(c.nome)) || cats.find(c => /folha/i.test(c.grupo)) || null;
-      if (!cat) return 'Cadastre antes a categoria financeira de freelancers (ex.: 4.09 Freelancers) em Cadastros › Categoria financeira: todo pagamento precisa de categoria.';
-      const { error } = await banco().from('contas_pagar').insert({ id: contaId, unidade_id: atual.unidade_id, categoria_id: cat?.id || null, favorecido: ('Freelancer · ' + fl.nome).slice(0, 120),
-        documento: doc, valor: Number(atual.valor), vencimento, obs: obs.slice(0, 500), origem: 'freela', chave_importacao: 'freela:' + atual.id });
-      if (error) { await cb().gravou('freela_diarias', 'contas_pagar'); return traduz(error); }
-      const { data, error: e2 } = await banco().from('freela_diarias').update({ conta_pagar_id: contaId }).eq('id', atual.id).eq('atualizado_em', atual.atualizado_em).select('id');
-      await cb().gravou('freela_diarias', 'contas_pagar');
-      if (e2 || !data.length) return 'A conta a pagar foi criada, mas a diária mudou em outra tela. Confira as duas.';
-      return '';
-    }
-    CONTAS_PAGAR.push({ id: contaId, fornecedor: null, favorecido: 'Freelancer · ' + fl.nome, categoria: '4.01', unidade: un, empresa: UNIDADE_EMPRESA[un], centro: null,
-      documento: doc, valor: Number(atual.valor), vencimento, pagoEm: null, valorPago: null, forma: '', obs, origem: 'freela' });
-    Object.assign(atual, { conta_pagar_id: contaId, atualizado_em: new Date().toISOString() });
-    avisarMudanca('freela_diarias', 'contas_pagar'); return '';
-  }
+  // Gerar o pagamento (uma ou várias diárias numa conta, tudo ou nada) mora em freelas.js: FL.gerarPagamentos
 
   /* ---------- Jornada do colaborador (entrada, almoço, saída e folgas), em texto ---------- */
   const DOMINGO = { folga: 'folga todo domingo', trabalha: 'trabalha todo domingo', alternado: 'domingo alternado', dois_um: 'trabalha 2 domingos, folga 1' };
@@ -266,58 +239,135 @@ const ESC = (() => {
   const api = { REAL, DOMINGO, textoFolgas, jornada, SEM, SEMANA, NOME, somaDias, difDias, dow, hm, dm, faixa, hhmm, unCod, unId, unidadesEscala,
     turnos, turno, funcionamento, padraoDe, excecao, feriados, freelancers, freelancer, diarias, valeDiaria,
     dia, padrao, trabalha, sigla, horas, horario, cobertura, textoBuracos, valeAusencia, faltasEntre, faltasNoMes, alertas,
-    lista: L, salvar, apagar, avisar, salvarColaborador, novoId, garantirPagar, contaDe, gerarPagamento, aoGravar: null };
+    lista: L, salvar, apagar, avisar, salvarColaborador, novoId, garantirPagar, contaDe, aoGravar: null };
   return api;
 })();
 
-/* ---------- Janela da diária de freelancer (usada na Escala e em Faltas e freelancers) ----------
-   preset: { unidade, data, motivo, cobre, entrada, saida } para nova diária. */
+/* ---------- Janela da diária de freelancer (usada na Escala e em RH › Freelancers) ----------
+   preset: { unidade, data, motivo, cobre, entrada, saida } para nova diária.
+   Pesquisa ao digitar (campoBusca em tela.js): freelancer por nome, função, telefone ou CPF; "cobrindo quem" mostra
+   primeiro quem está fora naquele dia (falta, folga, atestado, férias) e já acerta o motivo e o horário da pessoa. */
 ESC.MOTIVOS = { falta: 'Cobrir falta', folga: 'Cobrir folga', ferias: 'Cobrir férias', demanda: 'Movimento alto', evento: 'Evento', outro: 'Outro' };
 ESC.SITUACOES = { combinada: 'Combinada', trabalhou: 'Trabalhou', nao_veio: 'Não veio', cancelada: 'Cancelada' };
+// Motivo da diária conforme o dia de quem é coberto
+ESC.MOTIVO_DO_DIA = { falta: 'falta', atestado: 'falta', abonada: 'falta', folga: 'folga', ferias: 'ferias', afastado: 'falta' };
 ESC.janelaDiaria = function (atual, preset = {}) {
   const x = atual || { unidade_id: ESC.unId(preset.unidade || 'loja1'), data: preset.data || hojeISO(), entrada: preset.entrada || '11:00', saida: preset.saida || '15:00',
     motivo: preset.motivo || 'demanda', cobre_colaborador_id: preset.cobre || null, situacao: 'combinada', valor: null, funcao: '', obs: '', freelancer_id: '' };
   const foto = atual ? JSON.parse(JSON.stringify(atual)) : null, temConta = !!x.conta_pagar_id, ro = temConta ? ' disabled' : '';
-  const fls = ESC.freelancers().filter(f => f.ativo || f.id === x.freelancer_id);
+  // precisa de freelas.js (FL) na página: regras de bloqueio, frequência e ficha moram lá
   const un = ESC.unCod(x.unidade_id);
   const opUn = ESC.unidadesEscala().map(u => `<option value="${u.id}"${u.id === un ? ' selected' : ''}>${esc(u.nome)}</option>`).join('');
-  const opCol = cod => `<option value="">— ninguém —</option>` + COLABORADORES.filter(c => c.ativo && c.unidade === cod).map(c => `<option value="${c.id}"${c.id === x.cobre_colaborador_id ? ' selected' : ''}>${esc(c.nome)}</option>`).join('');
   const corpo = `<div class="form-grade">
-    <label class="c6">Freelancer<select name="fl" class="campo"${ro}><option value="">— escolha ou cadastre ao lado —</option>${fls.map(f => `<option value="${f.id}"${f.id === x.freelancer_id ? ' selected' : ''}>${esc(f.nome)}${f.funcao ? ' · ' + esc(f.funcao) : ''}</option>`).join('')}</select></label>
-    <label class="c6">ou novo freelancer (nome)<input name="novo" class="campo" maxlength="80" placeholder="Nome completo"${ro}></label>
+    <label class="c6">Freelancer *<input name="flBusca" class="campo" maxlength="80" placeholder="Digite nome, função, telefone ou CPF"${ro}></label>
+    <div class="c6 ficha-escolhida" id="flFicha" aria-live="polite">Escolha da lista ou digite o nome de alguém novo.</div>
     <label class="c4">Unidade<select name="un" class="campo"${ro}>${opUn}</select></label>
     <label class="c4">Dia<input name="data" type="date" class="campo" value="${x.data}"${ro}></label>
     <label class="c2">Entrada<input name="ent" type="time" class="campo" value="${ESC.hm(x.entrada)}"></label>
     <label class="c2">Saída<input name="sai" type="time" class="campo" value="${ESC.hm(x.saida)}"></label>
     <label class="c4">Motivo<select name="motivo" class="campo">${Object.entries(ESC.MOTIVOS).map(([k, n]) => `<option value="${k}"${k === x.motivo ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
-    <label class="c8">Cobrindo quem<select name="cobre" class="campo">${opCol(un)}</select></label>
+    <label class="c8">Cobrindo quem<input name="cobreBusca" class="campo" maxlength="80" placeholder="Ninguém · digite para procurar"></label>
     <label class="c4">Função<input name="funcao" class="campo" maxlength="40" value="${esc(x.funcao)}" placeholder="Ex.: Ajud. cozinha"></label>
     <label class="c4">Valor (R$)<input name="valor" class="campo" inputmode="decimal" value="${x.valor != null ? numero(x.valor, 2) : ''}"${ro}></label>
     <label class="c4">Situação<select name="sit" class="campo"${ro}>${Object.entries(ESC.SITUACOES).map(([k, n]) => `<option value="${k}"${k === x.situacao ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+    <label class="c4">Chegou às<input name="entR" type="time" class="campo" value="${ESC.hm(x.entrada_real)}"></label>
+    <label class="c4">Saiu às<input name="saiR" type="time" class="campo" value="${ESC.hm(x.saida_real)}"></label>
+    <label class="c4">Avaliação do dia<select name="nota" class="campo"><option value="">—</option>${[5, 4, 3, 2, 1].map(n => `<option value="${n}"${Number(x.avaliacao) === n ? ' selected' : ''}>${'★'.repeat(n)} ${n}</option>`).join('')}</select></label>
     <label class="c12">Observação<input name="obs" class="campo" maxlength="200" value="${esc(x.obs)}"></label></div>
     <div class="form-nota">${temConta ? 'Pagamento já gerado em Contas a pagar: valor, dia e situação ficam travados. Diferença? Ajuste em Contas a pagar, com acerto visível.'
-      : 'Depois que o freelancer trabalhar, marque "Trabalhou" e gere o pagamento em Faltas e freelancers: vira conta a pagar na hora.'}
+      : 'Depois que o freelancer trabalhar, marque "Trabalhou" (chegada, saída e avaliação) e gere o pagamento em RH › Freelancers: vira conta a pagar na hora.'}
     ${atual && !temConta ? ' <button type="button" class="btn btn-mini" data-excluir>Cancelar diária</button>' : ''}</div>`;
   const v = janela(atual ? `Diária · ${ESC.freelancer(x.freelancer_id).nome}` : 'Novo freelancer na escala', corpo, 'Salvar', async f => {
     const valor = f.valor.value.trim() === '' ? 0 : Number(f.valor.value.replace(/\./g, '').replace(',', '.'));
-    if (!f.fl.value && !f.novo.value.trim()) return 'Escolha o freelancer ou digite o nome de um novo.';
+    const nomeNovo = f.flBusca.value.trim();
+    let fl = busFl.id();
+    // digitou o nome inteiro de quem já existe sem clicar na lista: usa o cadastro (não duplica)
+    if (!fl && nomeNovo) { const igual = ESC.freelancers().find(y => normalizar(y.nome) === normalizar(nomeNovo)); if (igual) fl = igual.id; }
+    if (!fl && nomeNovo.length < 3) return 'Escolha o freelancer na lista (digite parte do nome) ou o nome completo de alguém novo.';
+    if (!fl && !busFl.novo() && FL.itensBusca(f.un.value, f.data.value, x).some(i => casaBusca([i.nome, i.sub, i.busca].join(' '), nomeNovo)))
+      return `Já existe freelancer com “${nomeNovo}”: escolha na lista. Se for outra pessoa, escolha “+ Cadastrar novo”.`;
     if (!f.data.value || !f.ent.value || !f.sai.value) return 'Informe dia, entrada e saída.';
     if (!(valor >= 0)) return 'Valor inválido.';
+    if (f.cobreBusca.value.trim() && !busCob.id()) return 'Em "Cobrindo quem", escolha a pessoa na lista (ou apague o texto).';
     if (atual) { const agora = ESC.diarias().find(y => y.id === atual.id); const m = mudouDesde(foto, agora, Object.keys(foto), 'A diária'); if (m) return m; }
-    let fl = f.fl.value;
+    if (fl && fl !== x.freelancer_id && !FL.podeChamar(ESC.freelancers().find(y => y.id === fl))) return 'Este freelancer está bloqueado ou inativo.';
+    // mesmo freelancer em outra diária no mesmo dia, em horário que encosta: não deixa marcar duas vezes
+    if (fl && f.sit.value !== 'cancelada') {
+      const [a, b] = ESC.faixa(f.ent.value, f.sai.value) || [0, 0];
+      const choque = ESC.diarias().find(y => y.id !== x.id && y.freelancer_id === fl && y.data === f.data.value && ESC.valeDiaria(y) && (() => { const [c, d] = ESC.faixa(y.entrada, y.saida) || [0, 0]; return a < d && c < b; })());
+      if (choque) return `${ESC.freelancer(fl).nome} já está na escala neste dia: ${nomeUnidade(ESC.unCod(choque.unidade_id))}, ${ESC.hm(choque.entrada)}–${ESC.hm(choque.saida)}.`;
+    }
+    // Frequência alta (risco de vínculo): avisa uma vez; Salvar de novo confirma
+    const aviso = fl && !temConta && f.sit.value !== 'cancelada' && (!atual || f.data.value !== x.data || fl !== x.freelancer_id) ? FL.avisoHabitual(fl, f.data.value) : '';
+    if (aviso && f.dataset.avisado !== aviso) { f.dataset.avisado = aviso; return '⚠ ' + aviso + ' Para marcar mesmo assim, clique em Salvar de novo.'; }
+    if ((f.entR.value || f.saiR.value || f.nota.value) && f.sit.value !== 'trabalhou') return 'Chegada, saída e avaliação só valem para quem trabalhou: marque a situação "Trabalhou".';
     if (!fl) {
       fl = ESC.novoId();
-      const e = await ESC.salvar('freelancers', { id: fl, nome: f.novo.value.trim(), funcao: f.funcao.value.trim(), diaria: valor, ativo: true });
+      const e = await ESC.salvar('freelancers', { id: fl, nome: nomeNovo, funcao: f.funcao.value.trim(), diaria: valor, ativo: true });
       if (e) return e;
     }
-    const dados = { entrada: f.ent.value, saida: f.sai.value, motivo: f.motivo.value, cobre_colaborador_id: f.cobre.value || null, funcao: f.funcao.value.trim(), obs: f.obs.value.trim() };
+    const dados = { entrada: f.ent.value, saida: f.sai.value, motivo: f.motivo.value, cobre_colaborador_id: busCob.id() || null, funcao: f.funcao.value.trim(), obs: f.obs.value.trim(),
+      entrada_real: f.entR.value || null, saida_real: f.saiR.value || null, avaliacao: f.nota.value ? Number(f.nota.value) : null };
     if (!temConta) Object.assign(dados, { freelancer_id: fl, unidade_id: ESC.unId(f.un.value), data: f.data.value, valor, situacao: f.sit.value });
     return ESC.salvar('freela_diarias', dados, atual);
   });
-  const f = v.querySelector('form');
-  // valor sugerido = diária do cadastro; trocar a unidade troca a lista de quem é coberto
-  f.fl.onchange = () => { const d = ESC.freelancer(f.fl.value); if (d.diaria && !f.valor.value) f.valor.value = numero(d.diaria, 2); if (d.funcao && !f.funcao.value) f.funcao.value = d.funcao; };
-  f.un.onchange = () => { f.cobre.innerHTML = opCol(f.un.value); };
+  const f = v.querySelector('form'), ficha = v.querySelector('#flFicha');
+
+  let valorAuto = '', funcaoAuto = '';
+  function mostrarFicha(fl, item) {
+    if (!fl) { ficha.innerHTML = item?.novo || (f.flBusca.value.trim().length >= 3 && !busFl.id())
+      ? `<span class="etiqueta destaque">novo</span> <b>${esc(f.flBusca.value.trim())}</b> será cadastrado ao salvar. Complete a ficha (CPF, Pix, termo) em RH › Freelancers.`
+      : 'Escolha da lista ou digite o nome de alguém novo.'; return; }
+    const p = FL.pendencias(fl), av = FL.avaliacao(fl.id), h = FL.habitualidade(fl.id, f.data.value || hojeISO());
+    ficha.innerHTML = [fl.funcao && esc(fl.funcao), fl.diaria ? 'diária ' + reais(fl.diaria) : '', fl.telefone && esc(fl.telefone),
+      av ? `<span class="estrelas" title="Média das avaliações">${FL.estrelas(av.media)}</span>` : '', `${h.trinta} diária(s) em 30 dias`,
+      p.length ? `<span class="etiqueta pendente" title="Falta na ficha: ${esc(p.join(', '))}">ficha incompleta</span>` : '', FL.etqHabitual(h)].filter(Boolean).join(' · ');
+  }
+  const busFl = campoBusca(f.flBusca, { itens: () => FL.itensBusca(f.un.value, f.data.value, x), vazio: 'Ninguém com esse nome. Digite o nome completo para cadastrar.',
+    novo: q => q.length >= 3 ? `+ Cadastrar novo freelancer: “${q}”` : '',
+    aoEscolher: (it, bruto) => {
+      const fl = it ? ESC.freelancers().find(y => y.id === it.id) : null;
+      // valor e função vêm do cadastro (só troca o que ainda não foi mexido à mão)
+      if (fl && !temConta) {
+        if (fl.diaria && (!f.valor.value || f.valor.value === valorAuto)) f.valor.value = valorAuto = numero(fl.diaria, 2);
+        if (fl.funcao && (!f.funcao.value || f.funcao.value === funcaoAuto)) f.funcao.value = funcaoAuto = fl.funcao;
+      }
+      mostrarFicha(fl, bruto);
+    } });
+  // digitando: diz quantos já existem com esse texto (evita cadastrar de novo quem já está na lista)
+  f.flBusca.addEventListener('input', () => { if (busFl.id()) return; const q = f.flBusca.value.trim();
+    const n = q ? FL.itensBusca(f.un.value, f.data.value, x).filter(i => casaBusca([i.nome, i.sub, i.busca].join(' '), q)).length : 0;
+    if (n) ficha.innerHTML = `${n} freelancer(s) com “${esc(q)}”: escolha na lista. Se for alguém novo, digite o nome completo e escolha “+ Cadastrar novo”.`; else mostrarFicha(null); });
+  if (x.freelancer_id) { busFl.definir(x.freelancer_id); if (!busFl.id()) { f.flBusca.value = ESC.freelancer(x.freelancer_id).nome; f.flBusca.dataset.id = x.freelancer_id; } mostrarFicha(ESC.freelancers().find(y => y.id === x.freelancer_id)); }
+
+  /* Cobrindo quem: colaboradores da unidade; quem está fora no dia (falta, atestado, folga, férias) vem primeiro */
+  const itensCob = () => {
+    const unSel = f.un.value, dia = f.data.value;
+    return COLABORADORES.filter(c => (c.ativo && c.unidade === unSel) || c.id === x.cobre_colaborador_id).map(c => {
+      const r = dia ? ESC.dia(c, dia) : { tipo: '' }, fora = !!ESC.MOTIVO_DO_DIA[r.tipo];
+      return { id: c.id, nome: c.nome, fora, tipo: r.tipo, r,
+        sub: [CARGOS?.[c.cargo] || c.cargo, r.tipo === 'turno' ? 'trabalha ' + ESC.horario(r) : ESC.NOME[r.tipo]].filter(Boolean).join(' · '),
+        etq: fora ? ` <span class="etiqueta ${r.tipo === 'falta' ? 'perigo' : 'pendente'}">${esc(ESC.NOME[r.tipo])}</span>` : '' };
+    }).sort((a, b) => b.fora - a.fora || a.nome.localeCompare(b.nome));
+  };
+  const busCob = campoBusca(f.cobreBusca, { itens: itensCob, vazio: 'Ninguém desta unidade com esse nome.',
+    aoEscolher: it => {
+      if (!it) return;
+      // o motivo segue o dia da pessoa; o horário vem do dia em que ela trabalharia (escala padrão)
+      if (ESC.MOTIVO_DO_DIA[it.tipo]) f.motivo.value = ESC.MOTIVO_DO_DIA[it.tipo];
+      // (na folga o padrão do dia não tem horário: usa a jornada do cadastro)
+      const c = COLABORADORES.find(y => y.id === it.id), p = c && f.data.value ? ESC.padrao(c, f.data.value) : null, hs = p && ESC.horas(p), j = c && ESC.jornada(c);
+      const ent = hs ? ESC.hm(hs.entrada) : j?.entrada, sai = hs ? ESC.hm(hs.saida) : j?.saida;
+      if (ent && sai && !atual) { f.ent.value = ent; f.sai.value = sai; }
+    } });
+  if (x.cobre_colaborador_id) busCob.definir(x.cobre_colaborador_id);
+  // trocou unidade ou dia: quem era coberto e não é mais da unidade sai do campo
+  const conferirCob = () => { if (busCob.id() && !itensCob().some(i => i.id === busCob.id())) busCob.definir(''); };
+  f.un.addEventListener('change', conferirCob);
+  f.data.addEventListener('change', () => { conferirCob(); mostrarFicha(ESC.freelancers().find(y => y.id === busFl.id())); });
+  // nova diária: já abre a lista de freelancers
+  if (!atual) setTimeout(() => f.flBusca.focus(), 0);
+
   v.querySelector('[data-excluir]')?.addEventListener('click', async () => {
     const e = await ESC.apagar('freela_diarias', atual); if (e) v.querySelector('#fMsg').textContent = e; else v.remove(); });
   return v;

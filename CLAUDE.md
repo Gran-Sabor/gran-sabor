@@ -35,6 +35,14 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   `assets/js/escala.js` (ESC) é a regra da escala num lugar só (dia de cada pessoa, cobertura mínima, faltas, pagamento de freelancer);
   a folha desconta falta direto da escala (`ESC.faltasNoMes`), sem lançamento. `UNIDADE_EMPRESA` mora em menu.js.
   Colaboradores reais entram pela tela (Novo ou "Importar planilha"), nunca pelo repositório.
+- Freelancers (tela RH › Freelancers, `pages/rh-freelancers.html`, pedido do Alexandre 12/12/2026): `assets/js/freelas.js` (FL) tem a regra num lugar só:
+  ficha de contratação (documentos, termo), bloqueio, frequência alta (risco de vínculo, `FL.REGRA`, exemplo), avaliação, custo (`FL.custo(filtro)`)
+  e pagamento (`FL.gerarPagamentos` → função do banco `gerar_pagamento_freela`: uma conta a pagar para uma ou mais diárias do mesmo freelancer e
+  unidade, tudo ou nada, categoria 4.09 obrigatória). "Faltas e atestados" (`rh-faltas-freelas.html`) ficou só com faltas. Tela que chama
+  `ESC.janelaDiaria` carrega freelas.js. Pesquisa ao digitar: `campoBusca(input, op)` em tela.js (lista com setas/Enter, item bloqueado
+  aparece sem poder escolher, "+ Cadastrar novo"); freelancer pela lista `FL.itensBusca(unidade, dia)` (quem já trabalhou na unidade primeiro,
+  "já na Loja X" se tem diária no dia); "Cobrindo quem" mostra primeiro quem está fora no dia e acerta motivo e horário. Usar campoBusca em
+  todo campo de escolha com lista grande.
 - Folha do contador: `eventos_folha` (códigos do contador, tipo, incidências, categoria financeira, "revisado") e `holerites_contador`
   (um holerite por pessoa × mês × tipo, itens em jsonb). Entram pela tela RH › Holerites do contador › "Importar holerites (PDF)":
   `assets/js/holerites-pdf.js` (HPDF) lê a "Folha de Pagamento Analítica" no navegador (pdf.js) e confere cada holerite com o

@@ -31,6 +31,84 @@ function casaBusca(texto, q) {
   return termos.every(t => h.includes(t) || (/[0-9]/.test(t) && hd.includes(t.replace(/[^0-9a-z]/g, ''))));
 }
 
+/* ---------- Campo de pesquisa com sugestão ao digitar (combobox) ----------
+   campoBusca(input, op): ao focar ou digitar abre a lista; setas + Enter escolhem, Esc fecha.
+   op.itens()  → [{ id, nome, sub, etq, busca, bloqueio }] na ordem de preferência (bloqueio = texto: aparece, mas não escolhe)
+   op.aoEscolher(item | null) → chamado ao escolher e ao apagar o texto
+   op.novo(texto) → rótulo da linha "cadastrar novo" (ou '' para não oferecer); escolher deixa input.dataset.novo = '1'
+   op.livre: o texto digitado vale como está (ex.: função); escolher só completa
+   O id escolhido fica em input.dataset.id. Devolve { id(), definir(id), abrir(), fechar() }. */
+function campoBusca(input, op) {
+  const lista = document.createElement('div'); lista.className = 'sugestoes'; lista.hidden = true; lista.setAttribute('role', 'listbox');
+  lista.id = 'sug' + Math.random().toString(36).slice(2, 8);
+  Object.assign(input, { autocomplete: 'off', spellcheck: false });
+  input.setAttribute('role', 'combobox'); input.setAttribute('aria-autocomplete', 'list'); input.setAttribute('aria-controls', lista.id); input.setAttribute('aria-expanded', 'false');
+  document.body.appendChild(lista);
+  const max = op.max || 8;
+  let vistos = [], ativo = -1;
+  const escolhido = () => (op.itens() || []).find(i => i.id === input.dataset.id) || null;
+  function posicionar() {
+    const r = input.getBoundingClientRect(), baixo = innerHeight - r.bottom;
+    Object.assign(lista.style, { left: r.left + 'px', width: Math.max(r.width, 260) + 'px' });
+    if (baixo < 220 && r.top > baixo) Object.assign(lista.style, { top: '', bottom: (innerHeight - r.top + 2) + 'px', maxHeight: Math.min(320, r.top - 8) + 'px' });
+    else Object.assign(lista.style, { bottom: '', top: (r.bottom + 2) + 'px', maxHeight: Math.min(320, baixo - 8) + 'px' });
+  }
+  function abrir() {
+    if (input.disabled || input.readOnly) return;
+    const q = input.value.trim(), qn = normalizar(q), todos = op.itens() || [];
+    // com o nome escolhido no campo, mostra todos (para trocar); digitando, filtra: primeiro quem começa com o texto, depois quem tem o texto inteiro no nome
+    const filtra = q && !(input.dataset.id && escolhido()?.nome === q);
+    const achados = filtra ? todos.filter(i => casaBusca([i.nome, i.sub, i.busca].join(' '), q))
+      .map((i, n) => { const nn = normalizar(i.nome); return [i, nn.startsWith(qn) ? 0 : nn.includes(qn) ? 1 : 2, n]; }).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]) : todos;
+    vistos = achados.slice(0, max);
+    const novo = q && op.novo && !todos.some(i => normalizar(i.nome) === qn) ? op.novo(q) : '';
+    if (novo) vistos.push({ id: '', novo: true, nome: q, rot: novo });
+    ativo = vistos.findIndex(i => !i.bloqueio && (!i.novo || vistos.length === 1));
+    lista.innerHTML = vistos.map((i, n) => i.novo ? `<div class="sug novo" role="option" data-n="${n}">${esc(i.rot)}</div>`
+      : `<div class="sug${i.bloqueio ? ' bloq' : ''}" role="option" data-n="${n}"${i.bloqueio ? ` aria-disabled="true" title="${esc(i.bloqueio)}"` : ''}>
+        <div class="sug-l1"><b>${esc(i.nome)}</b>${i.etq || ''}</div>${i.sub || i.bloqueio ? `<div class="sug-l2">${esc(i.bloqueio || i.sub)}</div>` : ''}</div>`).join('')
+      + (achados.length > max ? `<div class="sug-mais">mais ${achados.length - max}: continue digitando</div>` : '')
+      + (!vistos.length ? `<div class="sug-mais">${esc(op.vazio || 'Nada encontrado.')}</div>` : '');
+    marcar(); posicionar(); lista.hidden = false; input.setAttribute('aria-expanded', 'true');
+  }
+  function fechar() { lista.hidden = true; input.setAttribute('aria-expanded', 'false'); }
+  function marcar() { lista.querySelectorAll('.sug').forEach((el, n) => el.classList.toggle('ativo', n === ativo)); lista.querySelector('.sug.ativo')?.scrollIntoView({ block: 'nearest' }); }
+  function escolher(i) {
+    if (!i || i.bloqueio) return;
+    input.dataset.id = i.id || ''; input.dataset.novo = i.novo ? '1' : '';
+    input.value = i.nome; fechar(); op.aoEscolher?.(i.novo ? null : i, i);
+  }
+  input.addEventListener('focus', abrir);
+  input.addEventListener('click', abrir);
+  input.addEventListener('input', () => {
+    if (!op.livre || input.dataset.id) { const tinha = input.dataset.id; input.dataset.id = ''; input.dataset.novo = ''; if (tinha || !input.value.trim()) op.aoEscolher?.(null, null); }
+    abrir();
+  });
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !lista.hidden) { e.stopPropagation(); fechar(); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault(); if (lista.hidden) return abrir();
+      const passo = e.key === 'ArrowDown' ? 1 : -1; let n = ativo;
+      for (let k = 0; k < vistos.length; k++) { n = (n + passo + vistos.length) % vistos.length; if (!vistos[n].bloqueio) break; }
+      ativo = n; marcar();
+    }
+    if (e.key === 'Enter' && !lista.hidden && vistos[ativo]) { e.preventDefault(); escolher(vistos[ativo]); }
+    if (e.key === 'Tab' && !lista.hidden && input.value.trim() && !input.dataset.id && !op.livre && vistos[ativo] && !vistos[ativo].novo) escolher(vistos[ativo]);
+  });
+  input.addEventListener('blur', () => setTimeout(fechar, 120));
+  lista.addEventListener('mousedown', e => { e.preventDefault(); const el = e.target.closest('[data-n]'); if (el) escolher(vistos[+el.dataset.n]); });
+  addEventListener('resize', () => { if (!lista.hidden) posicionar(); });
+  document.addEventListener('scroll', () => { if (!lista.hidden) posicionar(); }, true);
+  // a lista some junto com a janela que tem o campo
+  new MutationObserver((_, ob) => { if (!input.isConnected) { lista.remove(); ob.disconnect(); } }).observe(document.body, { childList: true, subtree: true });
+  return {
+    id: () => input.dataset.id || '',
+    novo: () => input.dataset.novo === '1',
+    definir(id) { const i = (op.itens() || []).find(x => x.id === id); input.dataset.id = i ? id : ''; input.dataset.novo = ''; input.value = i ? i.nome : ''; },
+    abrir, fechar
+  };
+}
+
 /* ---------- Barra de filtros padrão: Empresa · Unidade · (período) · Busca ----------
    As 3 empresas sempre separadas. Começa pela unidade escolhida no topo. */
 // empresa: false esconde o seletor de empresa (tela cujo cadastro não é de uma empresa: insumos, categorias...)
