@@ -19,7 +19,9 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
 - Financeiro no banco: `categorias_financeiras`, `contas_bancarias`, `contas_pagar`, `contas_receber`, `extrato_lancamentos`.
   `assets/js/dados-banco.js` (na casca) lê cada tabela uma vez, guarda para todas as abas e escuta `dados_versao` pelo Realtime
   (um gatilho por tabela sobe a versão a cada gravação); `assets/js/financeiro.js` converte, grava e importa (fluxo de caixa xlsx,
-  extrato OFX/CSV). Gravação com conferência: `update ... eq('atualizado_em', foto)`; se não voltou linha, alguém mudou antes.
+  extrato OFX/CSV/PDF; o PDF "Extrato por período" da Caixa é lido no navegador por `assets/js/extrato-pdf.js` (EPDF):
+  texto pelo pdf.js ou, se for imagem, OCR Tesseract em português + 2ª leitura só dos números, e cada valor é confirmado pelo saldo da linha;
+  devolve as mesmas chaves do CSV, então não duplica). Gravação com conferência: `update ... eq('atualizado_em', foto)`; se não voltou linha, alguém mudou antes.
   Tabela nova que precisa ser ao vivo: gatilho `subir_versao` + linha em `dados_versao` + entrada em `TABELAS_BANCO`.
 - Produto × insumo: `produtos` = só o que se VENDE (cardápio, código da Saipos); `insumos` = o que se COMPRA (matéria-prima,
   revenda, embalagem, limpeza), código automático `I0001` bloqueado. `categorias_produto` (código sequencial próprio, uso
