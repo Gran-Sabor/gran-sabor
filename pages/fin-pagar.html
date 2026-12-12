@@ -14,13 +14,11 @@
       <button type="button" class="btn" id="btnExportar">Exportar</button>
       <button type="button" class="btn btn-pri" id="btnNovo">+ Nova conta</button></div></div>
   <div id="filtros"></div>
-  <div class="filtros" id="filtros2" style="margin-top:-4px"><select class="campo" id="fCat" aria-label="Categoria"><option value="">Todas as categorias</option></select>
+  <div class="filtros" id="filtros2" style="margin-top:-4px"><select class="campo" id="abas" aria-label="Situação" style="max-width:160px"><option value="aberto">Em aberto</option><option value="vencidas">Vencidas</option><option value="pagas">Pagas</option><option value="todas">Todas</option></select>
+    <select class="campo" id="fCat" aria-label="Categoria"><option value="">Todas as categorias</option></select>
     <input class="campo" id="fFav" list="listaFav" placeholder="Favorecido…" aria-label="Favorecido" style="max-width:220px"><datalist id="listaFav"></datalist>
     <select class="campo" id="fOrigem" aria-label="Origem"><option value="">Todas as origens</option><option value="tela">Lançadas à mão</option><option value="xml">Notas (XML e recibo)</option><option value="folha">Folha, férias, rescisão</option><option value="freela">Freelancers</option><option value="fluxo">Fluxo de caixa</option><option value="pdv">Taxas (PDV)</option></select></div>
   <div id="avisoBanco"></div>
-  <div class="abas-tela" id="abas">
-    <button type="button" data-aba="aberto" class="ativa">Em aberto</button><button type="button" data-aba="vencidas">Vencidas</button>
-    <button type="button" data-aba="pagas">Pagas</button><button type="button" data-aba="todas">Todas</button></div>
   <section class="kpis" id="kpis"></section>
   <div class="grade-2 largo">
     <section class="cartao"><div class="cartao-cab"><h2>Contas</h2><span class="dir sub" id="contagem"></span></div>
@@ -421,7 +419,8 @@ function colabRateado(nome) {
   return comeco.length === 1 ? comeco[0] : null;
 }
 $('btnNovo').onclick = () => nova();
-$('abas').onclick = e => { const b = e.target.closest('[data-aba]'); if (!b) return; aba = b.dataset.aba; $('abas').querySelectorAll('button').forEach(x => x.classList.toggle('ativa', x === b)); desenhar(); };
+// Situação em lista (pedido do Alexandre, 12/12/2026): Em aberto | Vencidas | Pagas | Todas
+$('abas').onchange = () => { aba = $('abas').value; desenhar(); };
 $('tab').addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; const c = acharConta(tr.dataset.id); if (!c) return;
   if (e.target.closest('[data-baixar]')) baixar(c); else if (c.pagoEm) verPaga(c); else nova(c); });
 $('tab').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.closest('tr[data-id]')?.click(); });
