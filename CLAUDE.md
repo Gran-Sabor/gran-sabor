@@ -197,7 +197,8 @@ explique em passos simples, clique a clique, e chame Pull Request de "pacote".
   `<tabela>_perfil_*` com `pode_alguma(telas)`. Tela nova que lê/grava uma tabela = somar o id da tela na regra dessa tabela.
   Regra permissiva de gravação NUNCA só `usuario_ativo()`: também exige a tela (`pode_alguma`), igual à restritiva (migração
   20261203020000; a migração para se sobrar alguma). Conferir depois de tabela nova: `select * from regras_gravacao_sem_tela()` (vazio = certo).
-  Sem tela de RH, `colaboradores` vem de `colaboradores_basico` (sem salário, CPF, Pix). Rescisão segue só pela marca `acesso_rescisao`.
+  Sem tela de RH, `colaboradores` vem de `colaboradores_basico` (sem salário, CPF, Pix; view `security_invoker`, o recorte vem da função
+  `privado.colaboradores_basico()`, esquema fora da API). View nova: sempre `security_invoker = true`; o que precisa passar por cima da RLS vai para função em `privado`. Rescisão segue só pela marca `acesso_rescisao`.
 - Auditoria (grupo 8): tabela `auditoria` gravada SÓ pelo gatilho `auditar()` (<tabela>_auditoria, after insert/update em todas as tabelas
   menos auditoria/dados_versao/dados_apagados): quem, quando, tabela, registro, ação (incluiu/alterou/cancelou/pagou/recebeu/estornou/inativou)
   e só os campos que mudaram (`mudancas` {campo: [de, para]}, espelho compara dentro de `dados`). Imutável (gatilho). Ver só com `pode_rescisao()`.
